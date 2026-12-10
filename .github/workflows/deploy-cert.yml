@@ -111,7 +111,7 @@ jobs:
         run: |
           URL="${{ steps.deploy.outputs.url }}"
           for attempt in 1 2 3 4 5; do
-            if curl -fsS "${URL}/healthz" && curl -fsS "${URL}/api/v1/health"; then
+            if curl -fsS "${URL}/health" && curl -fsS "${URL}/api/v1/health"; then
               exit 0
             fi
             sleep 3
