@@ -5,7 +5,7 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    location = /healthz {
+    location = /health {
         access_log off;
         default_type application/json;
         return 200 '{"status":"ok","service":"fractanomics-front"}';
