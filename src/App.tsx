@@ -81,7 +81,7 @@ export function App() {
   const staleWarning = candlesData?.warning ?? marketsWarning ?? null;
   const statusTone = showChartError
     ? "error"
-    : isStale
+    : isStale || Boolean(candlesError) || Boolean(marketsError)
       ? "stale"
       : "healthy";
 

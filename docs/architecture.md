@@ -52,7 +52,7 @@ flowchart LR
 | Functionality / User Flow | Entry Point | Target System | When Called / Trigger | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
 | Container boot proxy config | `15-fractanomics.envsh` ([`nginx/15-fractanomics.envsh`](../nginx/15-fractanomics.envsh)) | Nginx config template | Container startup prior to Nginx master process | Renders `/etc/nginx/conf.d/default.conf` with `PORT`, `BACKEND_URL`, and `BACKEND_HOST` |
-| Container readiness probe | `/healthz` ([`nginx/default.conf.template`](../nginx/default.conf.template)) | Nginx static response | Cloud Run health check & post-deploy smoke test | Returns `200 {"status":"ok"}` without hitting backend |
+| Container readiness probe | `/healthz` ([`nginx/default.conf.template`](../nginx/default.conf.template)) | Nginx static response | Cloud Run health check & post-deploy smoke test | Returns `200 {"status":"ok","service":"fractanomics-front"}` without hitting backend |
 | Watchlist & candle loading | `useMarketData` -> `fetchMarkets` / `fetchCandles` ([`src/hooks/useMarketData.ts`](../src/hooks/useMarketData.ts)) | Nginx `/api/*` -> `fractanomics-back` | Initial mount, symbol/interval switch, manual refresh, and 60s visible-tab timer | Loads Core 5 prices & OHLCV bars cleanly with `AbortController` race cancellation |
 | Client-side chart & overlays | `MarketChart` & `buildIndicatorMap` ([`src/components/MarketChart.tsx`](../src/components/MarketChart.tsx)) | Browser Canvas (`lightweight-charts` v5) | Candle update, Candles/Line switch, Volume/SMA 20/EMA 50 toggles, crosshair move | Renders interactive chart and updates OHLCV crosshair legend |
 

@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-COPY index.html tsconfig.json tsconfig.app.json tsconfig.node.json tailwind.config.js postcss.config.js vite.config.ts ./
+COPY index.html tsconfig.json tsconfig.app.json tsconfig.node.json tailwind.config.js postcss.config.js vite.config.ts vitest.config.ts ./
 COPY src ./src
 
 RUN npm run build

@@ -128,27 +128,28 @@ export function useMarketData(initialSymbol = "US500", initialInterval: Interval
     return () => candlesAbortRef.current?.abort();
   }, [activeSymbol, interval, loadCandles, refreshTick]);
 
-  // 60s visibility-aware auto-refresh
+  // 60s visibility-aware auto-refresh tick
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.hidden) return;
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          void loadMarkets(true);
-          void loadCandles(activeSymbol, interval, true);
-          return AUTO_REFRESH_SECONDS;
-        }
-        return prev - 1;
-      });
+      setCountdown((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [activeSymbol, interval, loadMarkets, loadCandles]);
+  }, []);
+
+  useEffect(() => {
+    if (countdown !== 0) return;
+    setCountdown(AUTO_REFRESH_SECONDS);
+    void loadMarkets(true);
+    void loadCandles(activeSymbol, interval, true);
+  }, [countdown, activeSymbol, interval, loadMarkets, loadCandles]);
 
   const setActiveSymbol = useCallback(
     (symbol: string) => {
       if (symbol === activeSymbol) return;
       setActiveSymbolState(symbol);
+      setCandlesLoading(true);
       setCandlesData(null);
       setCandlesError(null);
       setCountdown(AUTO_REFRESH_SECONDS);
@@ -160,6 +161,7 @@ export function useMarketData(initialSymbol = "US500", initialInterval: Interval
     (nextInterval: Interval) => {
       if (nextInterval === interval) return;
       setIntervalState(nextInterval);
+      setCandlesLoading(true);
       setCandlesData(null);
       setCandlesError(null);
       setCountdown(AUTO_REFRESH_SECONDS);
