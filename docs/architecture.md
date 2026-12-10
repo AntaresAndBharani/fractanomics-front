@@ -1,0 +1,110 @@
+# Architecture & Infrastructure — `fractanomics-front`
+
+> Canonical system, runtime, cloud infrastructure, and CI/CD delivery documentation for `fractanomics-front` (synchronized under Global Rule 4).
+
+## Overview
+
+`fractanomics-front` is a React 19 + TypeScript + Vite + Tailwind CSS trading terminal powered by TradingView `lightweight-charts`. It renders a responsive 5-asset watchlist (`US500`, `US100`, `XAUUSD`, `XAGUSD`, `BTCUSD`) and an interactive candlestick/line terminal with volume, client-side SMA 20 / EMA 50 overlays, Dark/Light theme switching, and 60-second visibility-aware auto-refresh. The container builds once and uses Nginx runtime template substitution (`BACKEND_URL`) to proxy `/api/*` requests directly to `fractanomics-back`.
+
+## View 1 — Runtime & Cloud Infrastructure
+
+```mermaid
+flowchart LR
+  subgraph Browser["Client Browser (SPA Runtime)"]
+    App["App & State Hooks (src/App.tsx, useMarketData.ts, useTheme.ts)"]
+    Chart["MarketChart (src/components/MarketChart.tsx, lightweight-charts v5)"]
+    Indicators["Indicator Math (src/utils/indicators.ts: SMA 20 / EMA 50)"]
+    ApiClient["API Client (src/api/client.ts, AbortController)"]
+    Storage["Browser localStorage (fractanomics.theme)"]
+  end
+
+  subgraph FrontCloudRun["Google Cloud Run: fractanomics-front-cert / prod (europe-west1)"]
+    Entrypoint["15-fractanomics.envsh + 20-envsubst-on-templates.sh"]
+    Nginx["Unprivileged Nginx (:8080, /healthz, SPA /dist)"]
+    ApiProxy["Nginx /api/* Reverse Proxy (SNI + Host header)"]
+  end
+
+  subgraph BackService["Backend Service"]
+    BackRun["Cloud Run: fractanomics-back-cert / prod"]
+  end
+
+  App -->|"Reads/persists theme"| Storage
+  App -->|"Computes overlays client-side"| Indicators
+  App -->|"Renders canvas & crosshair"| Chart
+  App -->|"Fetches /api/v1/markets & candles"| ApiClient
+  ApiClient -->|"Same-origin HTTPS GET /api/*"| ApiProxy
+  App -->|"Initial SPA & static assets"| Nginx
+  Entrypoint -->|"Renders default.conf on boot using BACKEND_URL & PORT"| Nginx
+  ApiProxy -->|"HTTPS proxy_pass (BACKEND_URL + proxy_ssl_server_name on)"| BackRun
+```
+
+### System & Infrastructure Inventory
+
+| System | Hosting / Provider | Auth / Secret Names | Guardrails / Notes | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `fractanomics-front-cert` / `fractanomics-front-prod` | Google Cloud Run (`europe-west1`, `nginxinc/nginx-unprivileged:1.27-alpine`) | Public `--allow-unauthenticated` (V1); runtime env vars `PORT`, `BACKEND_URL`, `NGINX_ENVSUBST_FILTER` | Build-once immutable container image; scales to zero (`--min-instances=0`); bounded max instances (`3` cert / `5` prod) | Serves compiled SPA static assets and `/healthz` |
+| Nginx `/api/*` Reverse Proxy | Embedded inside `fractanomics-front` container | None (uses public backend Cloud Run URL via `BACKEND_URL`) | `15-fractanomics.envsh` derives `BACKEND_HOST` and enables TLS SNI (`proxy_ssl_server_name on`), 5s connect / 30s read / 20s send timeouts | Eliminates browser CORS and keeps `/api/*` same-origin across previews, `cert`, and `prod` |
+| `fractanomics-back-cert` / `fractanomics-back-prod` | Google Cloud Run (`europe-west1`) | None (V1 public market proxy) | Resolved dynamically during deploy via `gcloud run services describe` (or optional `BACKEND_CERT_URL` / `BACKEND_PROD_URL` override) | Supplies normalized quotes and OHLCV candle payloads |
+| Browser `localStorage` | User browser storage | None | Key `fractanomics.theme` (`dark` default, wrapped in try/catch) | Persists Light/Dark terminal theme preference |
+
+### Functionality → System Call Matrix
+
+| Functionality / User Flow | Entry Point | Target System | When Called / Trigger | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| Container boot proxy config | `15-fractanomics.envsh` ([`nginx/15-fractanomics.envsh`](../nginx/15-fractanomics.envsh)) | Nginx config template | Container startup prior to Nginx master process | Renders `/etc/nginx/conf.d/default.conf` with `PORT`, `BACKEND_URL`, and `BACKEND_HOST` |
+| Container readiness probe | `/healthz` ([`nginx/default.conf.template`](../nginx/default.conf.template)) | Nginx static response | Cloud Run health check & post-deploy smoke test | Returns `200 {"status":"ok","service":"fractanomics-front"}` without hitting backend |
+| Watchlist & candle loading | `useMarketData` -> `fetchMarkets` / `fetchCandles` ([`src/hooks/useMarketData.ts`](../src/hooks/useMarketData.ts)) | Nginx `/api/*` -> `fractanomics-back` | Initial mount, symbol/interval switch, manual refresh, and 60s visible-tab timer | Loads Core 5 prices & OHLCV bars cleanly with `AbortController` race cancellation |
+| Client-side chart & overlays | `MarketChart` & `buildIndicatorMap` ([`src/components/MarketChart.tsx`](../src/components/MarketChart.tsx)) | Browser Canvas (`lightweight-charts` v5) | Candle update, Candles/Line switch, Volume/SMA 20/EMA 50 toggles, crosshair move | Renders interactive chart and updates OHLCV crosshair legend |
+
+## View 2 — Delivery & Dev/AI Automation Infrastructure
+
+```mermaid
+flowchart LR
+  subgraph Repo["GitHub Repository (SHA-256 Git + Trunk Protection)"]
+    PR["Pull Request -> main"]
+    Merge["Squash Merge to main"]
+    ManualProd["Manual workflow_dispatch (prod gate)"]
+  end
+
+  subgraph Workflows["GitHub Actions (actions/checkout@v7)"]
+    CI["ci.yml (eslint, tsc, vitest, vite build, docker build)"]
+    Preview["pr-preview.yml (--no-traffic --tag pr-N)"]
+    Cleanup["pr-preview-cleanup.yml (--remove-tags pr-N)"]
+    DeployCert["deploy-cert.yml (env: cert)"]
+    PromoteProd["promote-prod.yml (env: prod)"]
+  end
+
+  subgraph GCP["Google Cloud Platform (europe-west1)"]
+    WIF["Workload Identity Federation (github-actions / github-oidc)"]
+    AR["Artifact Registry (fractanomics/fractanomics-front)"]
+    BackLookup["Cloud Run Describe (fractanomics-back-cert / prod URL)"]
+    RunCert["Cloud Run: fractanomics-front-cert"]
+    RunProd["Cloud Run: fractanomics-front-prod"]
+  end
+
+  PR -->|"Required status check: CI"| CI
+  PR -->|"Same-repo PRs only"| Preview
+  PR -->|"On PR close"| Cleanup
+  Merge -->|"Immutable @sha256 digest"| DeployCert
+  ManualProd -->|"Zero-rebuild digest promotion"| PromoteProd
+  Preview -->|"OIDC token exchange"| WIF
+  DeployCert -->|"OIDC token exchange"| WIF
+  PromoteProd -->|"OIDC token exchange"| WIF
+  WIF -->|"Push/verify image"| AR
+  Preview -->|"Resolve BACKEND_URL"| BackLookup
+  DeployCert -->|"Resolve BACKEND_URL"| BackLookup
+  PromoteProd -->|"Resolve BACKEND_URL"| BackLookup
+  Preview -->|"Deploy tagged revision + /healthz"| RunCert
+  DeployCert -->|"Deploy + /healthz & /api/v1/health"| RunCert
+  PromoteProd -->|"Promote cert digest + /healthz & /api/v1/health"| RunProd
+```
+
+### Automation & Pipeline Matrix
+
+| Workflow / Script | Trigger / Schedule | External Systems Called | Purpose |
+| :--- | :--- | :--- | :--- |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`CI`) | `pull_request` (`main`), `push` (`main`), `workflow_dispatch` | GitHub Actions, npm registry (cached), local Docker build | Enforces `eslint`, `tsc --noEmit`, `vitest`, `vite build`, and multi-stage Docker build |
+| [`.github/workflows/pr-preview.yml`](../.github/workflows/pr-preview.yml) | `pull_request` (`opened`, `synchronize`, `reopened`, same-repo only) | GCP WIF (`WIF_PROVIDER`, `WIF_SERVICE_ACCOUNT`), Artifact Registry (`ARTIFACT_REGISTRY_REPO`), Cloud Run (`GCP_PROJECT_ID`, `GCP_REGION`), GitHub PR Comments API | Deploys zero-traffic `--tag pr-N` preview on `fractanomics-front-cert` wired to `fractanomics-back-cert` |
+| [`.github/workflows/pr-preview-cleanup.yml`](../.github/workflows/pr-preview-cleanup.yml) | `pull_request` (`closed`, same-repo only) | GCP WIF, Cloud Run, GitHub PR Comments API | Removes `pr-N` Cloud Run traffic tag when the PR closes |
+| [`.github/workflows/deploy-cert.yml`](../.github/workflows/deploy-cert.yml) | `push` (`main`), `workflow_dispatch` (env: `cert`) | GCP WIF, Artifact Registry, Cloud Run `fractanomics-back-cert` & `fractanomics-front-cert` | Builds immutable `@sha256` digest, injects backend URL, deploys `cert`, verifies `/healthz` + `/api/v1/health` |
+| [`.github/workflows/promote-prod.yml`](../.github/workflows/promote-prod.yml) | `workflow_dispatch` (env: `prod` manual approval) | GCP WIF, Artifact Registry, Cloud Run `fractanomics-back-prod`, `fractanomics-front-cert` & `fractanomics-front-prod` | Promotes verified `cert` image digest to `prod` with zero rebuild and verifies end-to-end health |

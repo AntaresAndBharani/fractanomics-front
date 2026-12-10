@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, fetchCandles, fetchMarkets } from "../api/client";
+import type { CandlesResponse, InstrumentSummary, Interval } from "../types/market";
+
+const AUTO_REFRESH_SECONDS = 60;
+
+export interface MarketDataState {
+  activeSymbol: string;
+  interval: Interval;
+  instruments: InstrumentSummary[];
+  marketsLoading: boolean;
+  marketsStale: boolean;
+  marketsWarning: string | null;
+  marketsError: string | null;
+  candlesData: CandlesResponse | null;
+  candlesLoading: boolean;
+  candlesError: string | null;
+  lastUpdated: string | null;
+  countdown: number;
+  setActiveSymbol: (symbol: string) => void;
+  setIntervalValue: (interval: Interval) => void;
+  refresh: () => void;
+}
+
+function toErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    return err.code ? `${err.status} ${err.code} — ${err.message}` : err.message;
+  }
+  if (err instanceof Error) {
+    return err.message;
+  }
+  return "Unexpected network error";
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}
+
+export function useMarketData(initialSymbol = "US500", initialInterval: Interval = "1H"): MarketDataState {
+  const [activeSymbol, setActiveSymbolState] = useState(initialSymbol);
+  const [interval, setIntervalState] = useState<Interval>(initialInterval);
+
+  const [instruments, setInstruments] = useState<InstrumentSummary[]>([]);
+  const [marketsLoading, setMarketsLoading] = useState(true);
+  const [marketsStale, setMarketsStale] = useState(false);
+  const [marketsWarning, setMarketsWarning] = useState<string | null>(null);
+  const [marketsError, setMarketsError] = useState<string | null>(null);
+
+  const [candlesData, setCandlesData] = useState<CandlesResponse | null>(null);
+  const [candlesLoading, setCandlesLoading] = useState(true);
+  const [candlesError, setCandlesError] = useState<string | null>(null);
+
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [countdown, setCountdown] = useState(AUTO_REFRESH_SECONDS);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  const marketsAbortRef = useRef<AbortController | null>(null);
+  const candlesAbortRef = useRef<AbortController | null>(null);
+
+  const loadMarkets = useCallback(async (background: boolean) => {
+    marketsAbortRef.current?.abort();
+    const controller = new AbortController();
+    marketsAbortRef.current = controller;
+
+    if (!background) {
+      setMarketsLoading(true);
+    }
+
+    try {
+      const res = await fetchMarkets(controller.signal);
+      if (controller.signal.aborted) return;
+      setInstruments(res.instruments);
+      setMarketsStale(res.stale);
+      setMarketsWarning(res.warning ?? null);
+      setMarketsError(null);
+      setLastUpdated(res.updated_at);
+    } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) return;
+      setMarketsError(toErrorMessage(err));
+    } finally {
+      if (!controller.signal.aborted) {
+        setMarketsLoading(false);
+      }
+    }
+  }, []);
+
+  const loadCandles = useCallback(
+    async (symbol: string, tf: Interval, background: boolean) => {
+      candlesAbortRef.current?.abort();
+      const controller = new AbortController();
+      candlesAbortRef.current = controller;
+
+      if (!background) {
+        setCandlesLoading(true);
+        setCandlesError(null);
+      }
+
+      try {
+        const res = await fetchCandles(symbol, tf, controller.signal);
+        if (controller.signal.aborted) return;
+        setCandlesData(res);
+        setCandlesError(null);
+        setLastUpdated(res.updated_at);
+      } catch (err) {
+        if (isAbortError(err) || controller.signal.aborted) return;
+        setCandlesError(toErrorMessage(err));
+        if (!background) {
+          setCandlesData(null);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setCandlesLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  // Initial & manual markets fetch
+  useEffect(() => {
+    void loadMarkets(false);
+    return () => marketsAbortRef.current?.abort();
+  }, [loadMarkets, refreshTick]);
+
+  // Candles fetch on symbol/interval/manual refresh
+  useEffect(() => {
+    void loadCandles(activeSymbol, interval, false);
+    return () => candlesAbortRef.current?.abort();
+  }, [activeSymbol, interval, loadCandles, refreshTick]);
+
+  // 60s visibility-aware auto-refresh tick
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      setCountdown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (countdown !== 0) return;
+    setCountdown(AUTO_REFRESH_SECONDS);
+    void loadMarkets(true);
+    void loadCandles(activeSymbol, interval, true);
+  }, [countdown, activeSymbol, interval, loadMarkets, loadCandles]);
+
+  const setActiveSymbol = useCallback(
+    (symbol: string) => {
+      if (symbol === activeSymbol) return;
+      setActiveSymbolState(symbol);
+      setCandlesLoading(true);
+      setCandlesData(null);
+      setCandlesError(null);
+      setCountdown(AUTO_REFRESH_SECONDS);
+    },
+    [activeSymbol]
+  );
+
+  const setIntervalValue = useCallback(
+    (nextInterval: Interval) => {
+      if (nextInterval === interval) return;
+      setIntervalState(nextInterval);
+      setCandlesLoading(true);
+      setCandlesData(null);
+      setCandlesError(null);
+      setCountdown(AUTO_REFRESH_SECONDS);
+    },
+    [interval]
+  );
+
+  const refresh = useCallback(() => {
+    setCountdown(AUTO_REFRESH_SECONDS);
+    setRefreshTick((t) => t + 1);
+  }, []);
+
+  return {
+    activeSymbol,
+    interval,
+    instruments,
+    marketsLoading,
+    marketsStale,
+    marketsWarning,
+    marketsError,
+    candlesData,
+    candlesLoading,
+    candlesError,
+    lastUpdated,
+    countdown,
+    setActiveSymbol,
+    setIntervalValue,
+    refresh,
+  };
+}

@@ -1,0 +1,127 @@
+name: Promote Prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_digest:
+        description: "Optional image@sha256:... or sha256:... digest from cert. Leave blank to promote live cert image."
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: deploy-prod-front
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  promote:
+    name: Promote Immutable Digest to Prod
+    runs-on: ubuntu-latest
+    environment:
+      name: prod
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      CERT_SERVICE_NAME: fractanomics-front-cert
+      PROD_SERVICE_NAME: fractanomics-front-prod
+      BACKEND_PROD_SERVICE: fractanomics-back-prod
+      IMAGE_NAME: fractanomics-front
+    steps:
+      - name: Verify GCP variables configured
+        run: |
+          if [ -z "${{ vars.GCP_PROJECT_ID }}" ] || [ -z "${{ vars.WIF_PROVIDER }}" ] || [ -z "${{ vars.WIF_SERVICE_ACCOUNT }}" ]; then
+            echo "Error: GCP repository variables are not configured. Run fractanomics-back/infra/bootstrap-gcp-github.sh first." >&2
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud (WIF)
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Resolve immutable digest and backend prod URL
+        id: resolve
+        run: |
+          REGION="${{ vars.GCP_REGION || 'europe-west1' }}"
+          AR_REPO="${{ vars.ARTIFACT_REGISTRY_REPO || 'fractanomics' }}"
+          IMAGE_BASE="${REGION}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${AR_REPO}/${IMAGE_NAME}"
+          RAW_INPUT="${{ inputs.image_digest }}"
+
+          if [ -z "$RAW_INPUT" ]; then
+            IMAGE_REF="$(gcloud run services describe "$CERT_SERVICE_NAME" \
+              --region="$REGION" \
+              --project="${{ vars.GCP_PROJECT_ID }}" \
+              --format='value(spec.template.spec.containers[0].image)')"
+          elif [[ "$RAW_INPUT" == sha256:* ]]; then
+            IMAGE_REF="${IMAGE_BASE}@${RAW_INPUT}"
+          elif [[ "$RAW_INPUT" == "${IMAGE_BASE}@sha256:"* ]]; then
+            IMAGE_REF="$RAW_INPUT"
+          else
+            echo "Error: image_digest must be empty, 'sha256:<hex>', or '${IMAGE_BASE}@sha256:<hex>'." >&2
+            exit 1
+          fi
+
+          if [[ "$IMAGE_REF" != *"@sha256:"* ]]; then
+            echo "Error: Resolved image '${IMAGE_REF}' is not pinned by immutable @sha256 digest." >&2
+            exit 1
+          fi
+
+          gcloud artifacts docker images describe "$IMAGE_REF" --project="${{ vars.GCP_PROJECT_ID }}" >/dev/null
+
+          BACKEND_URL="${{ vars.BACKEND_PROD_URL }}"
+          if [ -z "$BACKEND_URL" ]; then
+            BACKEND_URL="$(gcloud run services describe "$BACKEND_PROD_SERVICE" \
+              --region="$REGION" \
+              --project="${{ vars.GCP_PROJECT_ID }}" \
+              --format='value(status.url)' 2>/dev/null || true)"
+          fi
+          if [ -z "$BACKEND_URL" ]; then
+            echo "Error: Could not resolve ${BACKEND_PROD_SERVICE} URL. Promote fractanomics-back to prod first." >&2
+            exit 1
+          fi
+
+          echo "image_ref=${IMAGE_REF}" >> "$GITHUB_OUTPUT"
+          echo "backend_url=${BACKEND_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy exact digest to fractanomics-front-prod
+        id: deploy
+        run: |
+          REGION="${{ vars.GCP_REGION || 'europe-west1' }}"
+          gcloud run deploy "$PROD_SERVICE_NAME" \
+            --image="${{ steps.resolve.outputs.image_ref }}" \
+            --region="$REGION" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --port=8080 \
+            --memory=256Mi \
+            --cpu=1 \
+            --min-instances=0 \
+            --max-instances=5 \
+            --set-env-vars="BACKEND_URL=${{ steps.resolve.outputs.backend_url }}"
+
+          SERVICE_URL="$(gcloud run services describe "$PROD_SERVICE_NAME" \
+            --region="$REGION" \
+            --project="${{ vars.GCP_PROJECT_ID }}" \
+            --format='value(status.url)')"
+          echo "url=${SERVICE_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test prod frontend and /api proxy
+        run: |
+          URL="${{ steps.deploy.outputs.url }}"
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS "${URL}/healthz" && curl -fsS "${URL}/api/v1/health"; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Prod smoke test failed for ${URL}" >&2
+          exit 1

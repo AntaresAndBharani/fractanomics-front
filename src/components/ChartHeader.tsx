@@ -1,0 +1,138 @@
+import type { Candle, InstrumentSummary } from "../types/market";
+import { formatPrice, formatSignedChange, formatSignedPercent } from "../utils/format";
+
+interface ChartHeaderProps {
+  symbol: string;
+  instrument: InstrumentSummary | undefined;
+  candles: readonly Candle[];
+  loading: boolean;
+  error: string | null;
+  isStale: boolean;
+  provider?: string;
+  upstreamSymbol?: string;
+  category?: string;
+  decimals?: number;
+}
+
+export function ChartHeader({
+  symbol,
+  instrument,
+  candles,
+  loading,
+  error,
+  isStale,
+  provider,
+  upstreamSymbol,
+  category,
+  decimals: propDecimals,
+}: ChartHeaderProps) {
+  if (loading && !candles.length && !instrument) {
+    return (
+      <div className="p-4 border-b border-slate-200 dark:border-slate-800 animate-pulse flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-2">
+          <div className="h-5 w-48 rounded bg-slate-200 dark:bg-slate-800" />
+          <div className="h-3.5 w-36 rounded bg-slate-200 dark:bg-slate-800" />
+        </div>
+        <div className="space-y-2">
+          <div className="h-7 w-32 rounded bg-slate-200 dark:bg-slate-800" />
+          <div className="h-3.5 w-24 rounded bg-slate-200 dark:bg-slate-800 ml-auto" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !candles.length && !instrument) {
+    return (
+      <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">{symbol}</h2>
+          <p className="text-xs text-rose-600 dark:text-rose-400">
+            Connection error — awaiting retry
+          </p>
+        </div>
+        <span className="px-2.5 py-1 rounded-md border border-rose-500/70 text-rose-600 dark:text-rose-400 text-xs font-mono">
+          OFFLINE
+        </span>
+      </div>
+    );
+  }
+
+  const decimals = instrument?.decimals ?? propDecimals ?? 2;
+  const latestCandle = candles.length ? candles[candles.length - 1] : null;
+  const price = instrument?.price ?? latestCandle?.close ?? null;
+  const change = instrument?.change ?? 0;
+  const changePercent = instrument?.change_percent ?? 0;
+  const isPositive = changePercent >= 0;
+
+  const badgeColors = isPositive
+    ? "text-emerald-600 dark:text-emerald-400 border-emerald-500/60"
+    : "text-rose-600 dark:text-rose-400 border-rose-500/60";
+
+  let highRange: number | null = null;
+  let lowRange: number | null = null;
+  for (const bar of candles) {
+    if (highRange === null || bar.high > highRange) highRange = bar.high;
+    if (lowRange === null || bar.low < lowRange) lowRange = bar.low;
+  }
+
+  const feedLabel = provider ?? instrument?.provider ?? "market";
+  const tickerLabel = upstreamSymbol ?? instrument?.upstream_symbol ?? symbol;
+  const displayCategory = category ?? instrument?.category ?? "Market";
+
+  return (
+    <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {symbol}
+          </h2>
+          {instrument?.name && (
+            <span className="text-sm text-slate-500 dark:text-slate-400">{instrument.name}</span>
+          )}
+          <span className="px-2 py-0.5 rounded text-xs font-mono border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+            {feedLabel} • {tickerLabel}
+          </span>
+          {isStale && (
+            <span className="px-2 py-0.5 rounded text-xs font-medium border border-amber-500 text-amber-600 dark:text-amber-400">
+              STALE
+            </span>
+          )}
+        </div>
+
+        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+          <span>{displayCategory}</span>
+          {highRange !== null && lowRange !== null && (
+            <>
+              <span>
+                Range H:{" "}
+                <strong className="text-slate-900 dark:text-slate-100">
+                  {formatPrice(highRange, decimals)}
+                </strong>
+              </span>
+              <span>
+                L:{" "}
+                <strong className="text-slate-900 dark:text-slate-100">
+                  {formatPrice(lowRange, decimals)}
+                </strong>
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-baseline gap-3 font-mono tabular-nums">
+        <span
+          data-testid="active-price"
+          className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
+        >
+          {formatPrice(price, decimals)}
+        </span>
+        {instrument && (
+          <span className={`px-2 py-0.5 rounded-md border text-xs font-semibold ${badgeColors}`}>
+            {formatSignedChange(change, decimals)} ({formatSignedPercent(changePercent)})
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
