@@ -1,0 +1,13 @@
+.git
+.github
+.gitignore
+.gitattributes
+.editorconfig
+node_modules
+dist
+coverage
+docs
+*.md
+.env
+.env.*
+.DS_Store
