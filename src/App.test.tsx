@@ -4,11 +4,41 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { Candle, CandlesResponse, Interval, MarketsResponse } from "./types/market";
 
-const { mockCreateChart, mockSeries, mockTimeScale, mockRightPriceScale } = vi.hoisted(() => {
+const {
+  mockCreateChart,
+  mockSeries,
+  mockSeriesCalls,
+  mockCreatePriceLine,
+  mockTimeScale,
+  mockRightPriceScale,
+  mockSubPanePriceScale,
+  mockPanes,
+  mockRemovePane,
+  mockResetPanes,
+} = vi.hoisted(() => {
+  const seriesCalls: Array<{
+    type: unknown;
+    options: Record<string, unknown> | undefined;
+    paneIndex: number;
+    data: unknown[];
+  }> = [];
+  const createPriceLine = vi.fn(() => ({}));
+  const removePriceLine = vi.fn();
   const series = {
-    setData: vi.fn(),
+    setData: vi.fn((data: unknown[]) => {
+      const latest = seriesCalls[seriesCalls.length - 1];
+      if (latest) {
+        latest.data = data;
+      }
+    }),
     priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
+    createPriceLine,
+    removePriceLine,
   };
+  const pane0 = { setStretchFactor: vi.fn() };
+  const pane1 = { setStretchFactor: vi.fn() };
+  let activePaneCount = 1;
+
   const timeScale = {
     fitContent: vi.fn(),
     setVisibleLogicalRange: vi.fn(),
@@ -18,20 +48,49 @@ const { mockCreateChart, mockSeries, mockTimeScale, mockRightPriceScale } = vi.h
   const rightPriceScale = {
     applyOptions: vi.fn(),
   };
+  const subPanePriceScale = {
+    applyOptions: vi.fn(),
+  };
+  const panes = vi.fn(() => (activePaneCount > 1 ? [pane0, pane1] : [pane0]));
+  const removePane = vi.fn((idx: number) => {
+    if (idx > 0 && activePaneCount > 1) {
+      activePaneCount -= 1;
+    }
+  });
+  const resetPanes = () => {
+    activePaneCount = 1;
+    seriesCalls.length = 0;
+  };
   const chart = {
-    addSeries: vi.fn(() => series),
+    addSeries: vi.fn((type: unknown, options?: Record<string, unknown>, paneIndex = 0) => {
+      if (paneIndex >= 1) {
+        activePaneCount = 2;
+      }
+      seriesCalls.push({ type, options, paneIndex, data: [] });
+      return series;
+    }),
     removeSeries: vi.fn(),
     applyOptions: vi.fn(),
     subscribeCrosshairMove: vi.fn(),
     timeScale: vi.fn(() => timeScale),
-    priceScale: vi.fn(() => rightPriceScale),
+    priceScale: vi.fn((_id: string, paneIndex = 0) =>
+      paneIndex === 1 ? subPanePriceScale : rightPriceScale
+    ),
+    panes,
+    removePane,
     remove: vi.fn(),
   };
   return {
     mockCreateChart: vi.fn(() => chart),
     mockSeries: series,
+    mockSeriesCalls: seriesCalls,
+    mockCreatePriceLine: createPriceLine,
     mockTimeScale: timeScale,
     mockRightPriceScale: rightPriceScale,
+    mockSubPanePriceScale: subPanePriceScale,
+    mockPanes: panes,
+    mockRemovePane: removePane,
+    mockResetPanes: resetPanes,
   };
 });
 
@@ -42,6 +101,7 @@ vi.mock("lightweight-charts", () => ({
   HistogramSeries: "HistogramSeries",
   ColorType: { Solid: "solid" },
   CrosshairMode: { Normal: 0 },
+  LineStyle: { Solid: 0, Dotted: 1, Dashed: 2, LargeDashed: 3, SparseDotted: 4 },
   PriceScaleMode: { Normal: 0, Logarithmic: 1 },
   TickMarkType: { Year: 0, Month: 1, DayOfMonth: 2, Time: 3, TimeWithSeconds: 4 },
   isBusinessDay: (t: unknown) => typeof t === "object" && t !== null && "year" in t,
@@ -162,6 +222,7 @@ function makeCandlesPayload(
 describe("App Trading Terminal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockResetPanes();
   });
 
   afterEach(() => {
@@ -413,5 +474,181 @@ describe("App Trading Terminal", () => {
     await waitFor(() => {
       expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
     });
+  });
+
+  it("supports Heikin Ashi candles, SMA 200/1000 defaults, and synced linear Index Normalization sub-pane isolated from Log scale", async () => {
+    const user = userEvent.setup();
+    const bars1050 = makeDenseCandles(6084.5, 1050);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/v1/markets") {
+          return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify(makeCandlesPayload("US500", "1D", { candles: bars1050 })), {
+            status: 200,
+          })
+        );
+      })
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
+    });
+
+    // Verify default toggle states: Vol, SMA 20, SMA 200 ON; EMA 50, SMA 1000, Idx Norm OFF
+    expect(screen.getByRole("button", { name: "Vol" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "SMA 20" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "SMA 200" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "EMA 50" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "SMA 1000" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Idx Norm" })).toHaveAttribute("aria-pressed", "false");
+
+    const initialLegend = screen.getByTestId("ohlc-legend").textContent ?? "";
+    expect(initialLegend).toContain("SMA20:");
+    expect(initialLegend).toContain("SMA200:");
+    expect(initialLegend).not.toContain("Real C");
+
+    // Switch to Heikin Ashi (HA) and verify HA legend + Real C while SMA values match real OHLC
+    mockSeriesCalls.length = 0;
+    await user.click(screen.getByRole("button", { name: "HA" }));
+    expect(screen.getByRole("button", { name: "HA" })).toHaveAttribute("aria-pressed", "true");
+
+    const haLegend = screen.getByTestId("ohlc-legend");
+    expect(haLegend).toHaveTextContent("HA");
+    expect(haLegend).toHaveTextContent("Real C 6,084.50");
+    // Real SMA20/SMA200 in legend remain identical between Candles and HA
+    expect(haLegend.textContent).toContain(
+      initialLegend.match(/SMA20:\s*[\d,.]+/)?.[0] ?? "SMA20:"
+    );
+    expect(haLegend.textContent).toContain(
+      initialLegend.match(/SMA200:\s*[\d,.]+/)?.[0] ?? "SMA200:"
+    );
+
+    const haCandleSeries = mockSeriesCalls.find((call) => call.type === "CandlestickSeries");
+    expect(haCandleSeries).toBeDefined();
+    const lastHaBar = haCandleSeries!.data[haCandleSeries!.data.length - 1] as {
+      open: number;
+      close: number;
+    };
+    const lastRealBar = bars1050[bars1050.length - 1];
+    const expectedHaClose =
+      (lastRealBar.open + lastRealBar.high + lastRealBar.low + lastRealBar.close) / 4;
+    expect(lastHaBar.close).toBeCloseTo(expectedHaClose, 6);
+
+    // Enable SMA 1000 and Idx Norm (50, 200, 1000)
+    await user.click(screen.getByRole("button", { name: "SMA 1000" }));
+    expect(screen.getByRole("button", { name: "SMA 1000" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("ohlc-legend")).toHaveTextContent("SMA1000:");
+
+    mockSeriesCalls.length = 0;
+    mockCreatePriceLine.mockClear();
+    mockSubPanePriceScale.applyOptions.mockClear();
+
+    await user.click(screen.getByRole("button", { name: "Idx Norm" }));
+    expect(screen.getByRole("button", { name: "Idx Norm" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "50" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "200" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "1000" })).toHaveAttribute("aria-pressed", "true");
+
+    const normLegend = screen.getByTestId("norm-legend");
+    expect(normLegend).toHaveTextContent("Norm50:");
+    expect(normLegend).toHaveTextContent("Norm200:");
+    expect(normLegend).toHaveTextContent("Norm1000:");
+
+    const pane1Series = mockSeriesCalls.filter((c) => c.paneIndex === 1);
+    expect(pane1Series).toHaveLength(3);
+    expect(mockCreatePriceLine).toHaveBeenCalledTimes(1);
+    expect(mockCreatePriceLine).toHaveBeenCalledWith(
+      expect.objectContaining({
+        price: 1,
+        lineStyle: 2,
+        title: "1.000",
+      })
+    );
+    expect(mockSubPanePriceScale.applyOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 0 })
+    );
+
+    // Switch Pane 0 to Log scale — Pane 1 MUST stay Linear (mode: 0)
+    mockRightPriceScale.applyOptions.mockClear();
+    mockSubPanePriceScale.applyOptions.mockClear();
+    await user.click(screen.getByRole("button", { name: "Log" }));
+    expect(mockRightPriceScale.applyOptions).toHaveBeenCalledWith({ mode: 1 });
+    expect(mockSubPanePriceScale.applyOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 0 })
+    );
+
+    // Turning off individual periods and turning off the last one closes Idx Norm cleanly
+    await user.click(screen.getByRole("button", { name: "50" }));
+    await user.click(screen.getByRole("button", { name: "200" }));
+    expect(screen.getByRole("button", { name: "Idx Norm" })).toHaveAttribute("aria-pressed", "true");
+
+    mockRemovePane.mockClear();
+    await user.click(screen.getByRole("button", { name: "1000" }));
+    expect(screen.getByRole("button", { name: "Idx Norm" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("norm-legend")).not.toBeInTheDocument();
+    expect(mockRemovePane).toHaveBeenCalled();
+    expect(mockPanes()).toHaveLength(1);
+
+    // Preserved logical range across toggles
+    expect(mockTimeScale.setVisibleLogicalRange).toHaveBeenCalledWith({ from: 10, to: 120 });
+  });
+
+  it("shows non-blocking insufficient-bars notice on short-history 3Y instead of empty sub-pane", async () => {
+    const user = userEvent.setup();
+    const bars3Y = makeDenseCandles(6084.5, 34);
+    const bars1D = makeDenseCandles(6084.5, 300);
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/markets") {
+        return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+      }
+      const tf = (new URL(url, "http://localhost").searchParams.get("interval") || "1D") as Interval;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify(
+            makeCandlesPayload("US500", tf, {
+              candles: tf === "3Y" ? bars3Y : bars1D,
+            })
+          ),
+          { status: 200 }
+        )
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "3Y" }));
+    await waitFor(() => {
+      expect(screen.getByText(/34 bars/i)).toBeInTheDocument();
+    });
+
+    mockSeriesCalls.length = 0;
+    await user.click(screen.getByRole("button", { name: "Idx Norm" }));
+
+    expect(screen.getByTestId("norm-insufficient-notice")).toHaveTextContent(
+      "Index Normalization unavailable on 3Y — 34 bars loaded (needs ≥50 bars)."
+    );
+    expect(mockSeriesCalls.filter((c) => c.paneIndex === 1)).toHaveLength(0);
+    expect(mockPanes()).toHaveLength(1);
+
+    // Quick-switch action returns to 1D and renders sub-pane
+    await user.click(screen.getByRole("button", { name: "Switch to 1D" }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("norm-insufficient-notice")).not.toBeInTheDocument();
+    });
+    expect(mockSeriesCalls.filter((c) => c.paneIndex === 1).length).toBeGreaterThan(0);
   });
 });

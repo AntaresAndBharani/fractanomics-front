@@ -3,6 +3,7 @@ import {
   epochSecondsToIsoDate,
   formatHistorySpan,
   formatPrice,
+  formatRatio,
   formatSignedChange,
   formatSignedPercent,
   formatUtcTimeOnly,
@@ -16,6 +17,16 @@ describe("format utilities", () => {
     expect(formatPrice(6084.5, 2)).toBe("6,084.50");
     expect(formatPrice(31.845, 3)).toBe("31.845");
     expect(formatPrice(null, 2)).toBe("—");
+  });
+
+  it("formats normalization ratios with 3 decimals and non-finite fallback", () => {
+    expect(formatRatio(1)).toBe("1.000");
+    expect(formatRatio(1.0419)).toBe("1.042");
+    expect(formatRatio(0.95, 3)).toBe("0.950");
+    expect(formatRatio(null)).toBe("—");
+    expect(formatRatio(undefined)).toBe("—");
+    expect(formatRatio(Number.NaN)).toBe("—");
+    expect(formatRatio(Number.POSITIVE_INFINITY)).toBe("—");
   });
 
   it("formats signed change and percentage values", () => {

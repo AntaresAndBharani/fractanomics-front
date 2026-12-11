@@ -13,7 +13,12 @@ import { OhlcLegend } from "./components/OhlcLegend";
 import { WatchlistRail } from "./components/WatchlistRail";
 import { useMarketData } from "./hooks/useMarketData";
 import { useTheme } from "./hooks/useTheme";
-import type { ChartType, CrosshairReadout, PriceScaleModeOption } from "./types/market";
+import type {
+  ChartType,
+  CrosshairReadout,
+  NormPeriod,
+  PriceScaleModeOption,
+} from "./types/market";
 import { formatUtcTimeOnly } from "./utils/format";
 import { computeIndicators } from "./utils/indicators";
 
@@ -43,6 +48,12 @@ export function App() {
   const [showVolume, setShowVolume] = useState(true);
   const [showSma20, setShowSma20] = useState(true);
   const [showEma50, setShowEma50] = useState(false);
+  const [showSma200, setShowSma200] = useState(true);
+  const [showSma1000, setShowSma1000] = useState(false);
+  const [showIndexNorm, setShowIndexNorm] = useState(false);
+  const [showNorm50, setShowNorm50] = useState(true);
+  const [showNorm200, setShowNorm200] = useState(true);
+  const [showNorm1000, setShowNorm1000] = useState(true);
   const [hoveredReadout, setHoveredReadout] = useState<CrosshairReadout | null>(null);
 
   const activeInstrument = useMemo(
@@ -58,6 +69,7 @@ export function App() {
     if (!candles.length) return null;
     const latest = candles[candles.length - 1];
     const ind = indicators.lookup.get(latest.time);
+    const haPoint = indicators.heikinAshiByTime.get(latest.time);
     return {
       time: latest.time,
       open: latest.open,
@@ -65,10 +77,23 @@ export function App() {
       low: latest.low,
       close: latest.close,
       volume: latest.volume,
+      ha: haPoint
+        ? {
+            open: haPoint.open,
+            high: haPoint.high,
+            low: haPoint.low,
+            close: haPoint.close,
+          }
+        : null,
       sma20: ind?.sma20 ?? null,
       ema50: ind?.ema50 ?? null,
+      sma200: ind?.sma200 ?? null,
+      sma1000: ind?.sma1000 ?? null,
+      norm50: ind?.norm50 ?? null,
+      norm200: ind?.norm200 ?? null,
+      norm1000: ind?.norm1000 ?? null,
     };
-  }, [candles, indicators.lookup]);
+  }, [candles, indicators.lookup, indicators.heikinAshiByTime]);
 
   const showChartLoading =
     candlesLoading &&
@@ -78,6 +103,63 @@ export function App() {
   const showChartError = !showChartLoading && Boolean(candlesError) && candles.length === 0;
   const showChartEmpty =
     !showChartLoading && !showChartError && candlesData !== null && candles.length === 0;
+
+  const hasVisibleNormData =
+    showIndexNorm &&
+    ((showNorm50 && indicators.norm50.length > 0) ||
+      (showNorm200 && indicators.norm200.length > 0) ||
+      (showNorm1000 && indicators.norm1000.length > 0));
+
+  const showNormInsufficientNotice =
+    showIndexNorm &&
+    !hasVisibleNormData &&
+    candles.length > 0 &&
+    !showChartLoading &&
+    !showChartError &&
+    !showChartEmpty;
+
+  const minSelectedNormPeriod = useMemo(() => {
+    const selected: number[] = [];
+    if (showNorm50) selected.push(50);
+    if (showNorm200) selected.push(200);
+    if (showNorm1000) selected.push(1000);
+    return selected.length > 0 ? Math.min(...selected) : 50;
+  }, [showNorm50, showNorm200, showNorm1000]);
+
+  const handleToggleIndexNorm = () => {
+    if (!showIndexNorm) {
+      setShowIndexNorm(true);
+      if (!showNorm50 && !showNorm200 && !showNorm1000) {
+        setShowNorm50(true);
+        setShowNorm200(true);
+        setShowNorm1000(true);
+      }
+      return;
+    }
+    setShowIndexNorm(false);
+  };
+
+  const handleToggleNormPeriod = (period: NormPeriod) => {
+    if (!showIndexNorm) {
+      setShowIndexNorm(true);
+      setShowNorm50(period === 50);
+      setShowNorm200(period === 200);
+      setShowNorm1000(period === 1000);
+      return;
+    }
+
+    const next50 = period === 50 ? !showNorm50 : showNorm50;
+    const next200 = period === 200 ? !showNorm200 : showNorm200;
+    const next1000 = period === 1000 ? !showNorm1000 : showNorm1000;
+
+    setShowNorm50(next50);
+    setShowNorm200(next200);
+    setShowNorm1000(next1000);
+
+    if (!next50 && !next200 && !next1000) {
+      setShowIndexNorm(false);
+    }
+  };
 
   const isStale = Boolean(candlesData?.stale || marketsStale);
   const staleWarning = candlesData?.warning ?? marketsWarning ?? null;
@@ -92,6 +174,11 @@ export function App() {
     : activeInstrument
       ? `Feed: ${activeInstrument.provider} (${activeInstrument.upstream_symbol})`
       : "Feed: Market Data Proxy";
+
+  const chartStageHeight =
+    hasVisibleNormData && !showChartLoading && !showChartError && !showChartEmpty
+      ? "h-[520px] sm:h-[600px]"
+      : "h-[380px] sm:h-[440px]";
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 transition-colors duration-150">
@@ -150,18 +237,35 @@ export function App() {
               onToggleSma20={() => setShowSma20((v) => !v)}
               showEma50={showEma50}
               onToggleEma50={() => setShowEma50((v) => !v)}
+              showSma200={showSma200}
+              onToggleSma200={() => setShowSma200((v) => !v)}
+              showSma1000={showSma1000}
+              onToggleSma1000={() => setShowSma1000((v) => !v)}
+              showIndexNorm={showIndexNorm}
+              onToggleIndexNorm={handleToggleIndexNorm}
+              showNorm50={showNorm50}
+              showNorm200={showNorm200}
+              showNorm1000={showNorm1000}
+              onToggleNormPeriod={handleToggleNormPeriod}
             />
 
             <OhlcLegend
               readout={hoveredReadout ?? defaultReadout}
               interval={interval}
               decimals={decimals}
+              chartType={chartType}
               showVolume={showVolume}
               showSma20={showSma20}
               showEma50={showEma50}
+              showSma200={showSma200}
+              showSma1000={showSma1000}
+              showIndexNorm={showIndexNorm}
+              showNorm50={showNorm50}
+              showNorm200={showNorm200}
+              showNorm1000={showNorm1000}
             />
 
-            <div className="relative w-full h-[380px] sm:h-[440px]">
+            <div className={`relative w-full ${chartStageHeight}`}>
               {!showChartLoading && !showChartError && !showChartEmpty && (
                 <MarketChart
                   symbol={activeSymbol}
@@ -176,6 +280,12 @@ export function App() {
                   showVolume={showVolume}
                   showSma20={showSma20}
                   showEma50={showEma50}
+                  showSma200={showSma200}
+                  showSma1000={showSma1000}
+                  showIndexNorm={showIndexNorm}
+                  showNorm50={showNorm50}
+                  showNorm200={showNorm200}
+                  showNorm1000={showNorm1000}
                   onCrosshairChange={setHoveredReadout}
                 />
               )}
@@ -198,6 +308,30 @@ export function App() {
                 />
               )}
             </div>
+
+            {showNormInsufficientNotice && (
+              <div
+                data-testid="norm-insufficient-notice"
+                className="px-4 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono"
+              >
+                <span>
+                  Index Normalization unavailable on {interval} — {candles.length.toLocaleString("en-US")}{" "}
+                  bars loaded (needs ≥{minSelectedNormPeriod} bars).
+                </span>
+                {interval !== "1D" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHoveredReadout(null);
+                      setIntervalValue("1D");
+                    }}
+                    className="font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    Switch to 1D
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
               <div className="flex flex-wrap items-center gap-3">

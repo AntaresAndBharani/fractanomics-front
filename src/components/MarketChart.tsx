@@ -5,6 +5,7 @@ import {
   CrosshairMode,
   HistogramSeries,
   LineSeries,
+  LineStyle,
   PriceScaleMode,
   TickMarkType,
   createChart,
@@ -27,7 +28,7 @@ import {
   formatUtcTimestamp,
   isoDateToEpochSeconds,
 } from "../utils/format";
-import type { ComputedIndicators } from "../utils/indicators";
+import type { ComputedIndicators, LinePoint } from "../utils/indicators";
 
 interface MarketChartProps {
   symbol: string;
@@ -42,6 +43,12 @@ interface MarketChartProps {
   showVolume: boolean;
   showSma20: boolean;
   showEma50: boolean;
+  showSma200: boolean;
+  showSma1000: boolean;
+  showIndexNorm: boolean;
+  showNorm50: boolean;
+  showNorm200: boolean;
+  showNorm1000: boolean;
   onCrosshairChange: (readout: CrosshairReadout | null) => void;
 }
 
@@ -101,16 +108,17 @@ function formatAxisTickMark(time: Time, tickMarkType: TickMarkType): string | nu
   return null;
 }
 
-function getChartOptions(
-  theme: ThemeMode,
-  priceScaleMode: PriceScaleModeOption,
-  intervalRef: { current: Interval }
-) {
+function getChartOptions(theme: ThemeMode, intervalRef: { current: Interval }) {
   const isDark = theme === "dark";
   return {
     layout: {
       background: { type: ColorType.Solid, color: isDark ? "#131b2b" : "#ffffff" },
       textColor: isDark ? "#94a3b8" : "#475569",
+      panes: {
+        enableResize: true,
+        separatorColor: isDark ? "#243047" : "#cbd5e1",
+        separatorHoverColor: isDark ? "rgba(59, 130, 246, 0.45)" : "rgba(37, 99, 235, 0.35)",
+      },
     },
     grid: {
       vertLines: { color: isDark ? "#1e293d" : "#e2e8f0" },
@@ -118,7 +126,6 @@ function getChartOptions(
     },
     rightPriceScale: {
       borderColor: isDark ? "#243047" : "#cbd5e1",
-      mode: priceScaleMode === "log" ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
     },
     timeScale: {
       borderColor: isDark ? "#243047" : "#cbd5e1",
@@ -154,21 +161,31 @@ export function MarketChart({
   showVolume,
   showSma20,
   showEma50,
+  showSma200,
+  showSma1000,
+  showIndexNorm,
+  showNorm50,
+  showNorm200,
+  showNorm1000,
   onCrosshairChange,
 }: MarketChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
 
-  const candleByIsoDate = useMemo(() => {
-    const map = new Map<string, Candle>();
+  const { candleByIsoDate, isoDateByTime } = useMemo(() => {
+    const byIso = new Map<string, Candle>();
+    const toTime = new Map<number, Time>();
     for (const c of candles) {
-      map.set(epochSecondsToIsoDate(c.time), c);
+      const iso = epochSecondsToIsoDate(c.time);
+      byIso.set(iso, c);
+      toTime.set(c.time, iso as Time);
     }
-    return map;
+    return { candleByIsoDate: byIso, isoDateByTime: toTime };
   }, [candles]);
 
   const candleByIsoDateRef = useRef(candleByIsoDate);
   const indicatorLookupRef = useRef(indicators.lookup);
+  const heikinAshiByTimeRef = useRef(indicators.heikinAshiByTime);
   const onCrosshairRef = useRef(onCrosshairChange);
   const intervalRef = useRef<Interval>(interval);
   const lastDatasetKeyRef = useRef<string | null>(null);
@@ -178,9 +195,16 @@ export function MarketChart({
   useEffect(() => {
     candleByIsoDateRef.current = candleByIsoDate;
     indicatorLookupRef.current = indicators.lookup;
+    heikinAshiByTimeRef.current = indicators.heikinAshiByTime;
     onCrosshairRef.current = onCrosshairChange;
     intervalRef.current = interval;
-  }, [candleByIsoDate, indicators.lookup, onCrosshairChange, interval]);
+  }, [
+    candleByIsoDate,
+    indicators.lookup,
+    indicators.heikinAshiByTime,
+    onCrosshairChange,
+    interval,
+  ]);
 
   // Create chart instance once per mount
   useEffect(() => {
@@ -190,9 +214,13 @@ export function MarketChart({
     const chart = createChart(container, {
       width: container.clientWidth || 640,
       height: container.clientHeight || 400,
-      ...getChartOptions(theme, priceScaleMode, intervalRef),
+      ...getChartOptions(theme, intervalRef),
     });
     chartRef.current = chart;
+
+    chart.priceScale("right", 0).applyOptions({
+      mode: priceScaleMode === "log" ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
+    });
 
     chart.subscribeCrosshairMove((param) => {
       const t = param.time;
@@ -211,6 +239,7 @@ export function MarketChart({
         return;
       }
       const ind = indicatorLookupRef.current.get(bar.time);
+      const haPoint = heikinAshiByTimeRef.current.get(bar.time);
       onCrosshairRef.current({
         time: bar.time,
         open: bar.open,
@@ -218,8 +247,21 @@ export function MarketChart({
         low: bar.low,
         close: bar.close,
         volume: bar.volume,
+        ha: haPoint
+          ? {
+              open: haPoint.open,
+              high: haPoint.high,
+              low: haPoint.low,
+              close: haPoint.close,
+            }
+          : null,
         sma20: ind?.sma20 ?? null,
         ema50: ind?.ema50 ?? null,
+        sma200: ind?.sma200 ?? null,
+        sma1000: ind?.sma1000 ?? null,
+        norm50: ind?.norm50 ?? null,
+        norm200: ind?.norm200 ?? null,
+        norm1000: ind?.norm1000 ?? null,
       });
     });
 
@@ -244,14 +286,20 @@ export function MarketChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update theme, localization, and price scale mode immediately without rebuilding series
+  // Update theme, localization, and Pane 0 Lin/Log scale without leaking Log into Pane 1
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    chart.applyOptions(getChartOptions(theme, priceScaleMode, intervalRef));
-    chart.priceScale("right").applyOptions({
+    chart.applyOptions(getChartOptions(theme, intervalRef));
+    chart.priceScale("right", 0).applyOptions({
       mode: priceScaleMode === "log" ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
     });
+    if (chart.panes().length > 1) {
+      chart.priceScale("right", 1).applyOptions({
+        mode: PriceScaleMode.Normal,
+        borderColor: theme === "dark" ? "#243047" : "#cbd5e1",
+      });
+    }
   }, [theme, priceScaleMode, interval]);
 
   // Fit full asset history immediately when user clicks "All"
@@ -272,6 +320,11 @@ export function MarketChart({
     const chart = chartRef.current;
     if (!chart) return;
 
+    const containerHeight = containerRef.current?.clientHeight;
+    if (containerHeight && containerHeight > 0) {
+      chart.applyOptions({ height: Math.floor(containerHeight) });
+    }
+
     const activeSeries: ISeriesApi<"Candlestick" | "Line" | "Histogram">[] = [];
     const datasetKey = `${symbol}:${interval}`;
     const isNewDataset = lastDatasetKeyRef.current !== datasetKey;
@@ -287,18 +340,24 @@ export function MarketChart({
         precision: decimals,
         minMove,
       };
+      const toChartTime = (epochSeconds: number): Time =>
+        isoDateByTime.get(epochSeconds) ?? (epochSecondsToIsoDate(epochSeconds) as Time);
 
       if (showVolume) {
-        const volSeries = chart.addSeries(HistogramSeries, {
-          priceFormat: { type: "volume" },
-          priceScaleId: "",
-        });
+        const volSeries = chart.addSeries(
+          HistogramSeries,
+          {
+            priceFormat: { type: "volume" },
+            priceScaleId: "",
+          },
+          0
+        );
         volSeries.priceScale().applyOptions({
           scaleMargins: { top: 0.8, bottom: 0 },
         });
         volSeries.setData(
           candles.map((c) => ({
-            time: epochSecondsToIsoDate(c.time) as Time,
+            time: toChartTime(c.time),
             value: c.volume,
             color:
               c.close >= c.open ? "rgba(16, 185, 129, 0.28)" : "rgba(239, 68, 68, 0.28)",
@@ -307,18 +366,23 @@ export function MarketChart({
         activeSeries.push(volSeries);
       }
 
-      if (chartType === "candlestick") {
-        const candleSeries = chart.addSeries(CandlestickSeries, {
-          upColor: "#10b981",
-          downColor: "#ef4444",
-          borderVisible: false,
-          wickUpColor: "#10b981",
-          wickDownColor: "#ef4444",
-          priceFormat,
-        });
+      if (chartType === "candlestick" || chartType === "heikinAshi") {
+        const candleSeries = chart.addSeries(
+          CandlestickSeries,
+          {
+            upColor: "#10b981",
+            downColor: "#ef4444",
+            borderVisible: false,
+            wickUpColor: "#10b981",
+            wickDownColor: "#ef4444",
+            priceFormat,
+          },
+          0
+        );
+        const bars = chartType === "heikinAshi" ? indicators.heikinAshi : candles;
         candleSeries.setData(
-          candles.map((c) => ({
-            time: epochSecondsToIsoDate(c.time) as Time,
+          bars.map((c) => ({
+            time: toChartTime(c.time),
             open: c.open,
             high: c.high,
             low: c.low,
@@ -327,50 +391,139 @@ export function MarketChart({
         );
         activeSeries.push(candleSeries);
       } else {
-        const lineSeries = chart.addSeries(LineSeries, {
-          color: theme === "dark" ? "#3b82f6" : "#2563eb",
-          lineWidth: 2,
-          priceFormat,
-        });
+        const lineSeries = chart.addSeries(
+          LineSeries,
+          {
+            color: theme === "dark" ? "#3b82f6" : "#2563eb",
+            lineWidth: 2,
+            priceFormat,
+          },
+          0
+        );
         lineSeries.setData(
           candles.map((c) => ({
-            time: epochSecondsToIsoDate(c.time) as Time,
+            time: toChartTime(c.time),
             value: c.close,
           }))
         );
         activeSeries.push(lineSeries);
       }
 
-      if (showSma20) {
-        const smaSeries = chart.addSeries(LineSeries, {
-          color: theme === "dark" ? "#38bdf8" : "#0284c7",
-          lineWidth: 1,
-          priceLineVisible: false,
-          lastValueVisible: false,
-        });
-        smaSeries.setData(
-          indicators.sma20.map((p) => ({
-            time: epochSecondsToIsoDate(p.time) as Time,
+      const addPriceMaOverlay = (
+        points: readonly LinePoint[],
+        color: string,
+        lineWidth: 1 | 2
+      ) => {
+        if (points.length === 0) return;
+        const maSeries = chart.addSeries(
+          LineSeries,
+          {
+            color,
+            lineWidth,
+            priceLineVisible: false,
+            lastValueVisible: false,
+          },
+          0
+        );
+        maSeries.setData(
+          points.map((p) => ({
+            time: toChartTime(p.time),
             value: p.value,
           }))
         );
-        activeSeries.push(smaSeries);
+        activeSeries.push(maSeries);
+      };
+
+      if (showSma20) {
+        addPriceMaOverlay(indicators.sma20, theme === "dark" ? "#38bdf8" : "#0284c7", 1);
+      }
+      if (showEma50) {
+        addPriceMaOverlay(indicators.ema50, theme === "dark" ? "#f59e0b" : "#d97706", 1);
+      }
+      if (showSma200) {
+        addPriceMaOverlay(indicators.sma200, theme === "dark" ? "#a78bfa" : "#7c3aed", 2);
+      }
+      if (showSma1000) {
+        addPriceMaOverlay(indicators.sma1000, theme === "dark" ? "#f472b6" : "#db2777", 2);
       }
 
-      if (showEma50) {
-        const emaSeries = chart.addSeries(LineSeries, {
-          color: theme === "dark" ? "#f59e0b" : "#d97706",
-          lineWidth: 1,
-          priceLineVisible: false,
-          lastValueVisible: false,
-        });
-        emaSeries.setData(
-          indicators.ema50.map((p) => ({
-            time: epochSecondsToIsoDate(p.time) as Time,
-            value: p.value,
-          }))
+      // Synced Index Normalization Sub-Pane (Pane 1, always Linear)
+      if (showIndexNorm) {
+        const normConfigs: ReadonlyArray<{
+          enabled: boolean;
+          points: readonly LinePoint[];
+          color: string;
+        }> = [
+          {
+            enabled: showNorm50,
+            points: indicators.norm50,
+            color: theme === "dark" ? "#2dd4bf" : "#0d9488",
+          },
+          {
+            enabled: showNorm200,
+            points: indicators.norm200,
+            color: theme === "dark" ? "#fb923c" : "#ea580c",
+          },
+          {
+            enabled: showNorm1000,
+            points: indicators.norm1000,
+            color: theme === "dark" ? "#818cf8" : "#4f46e5",
+          },
+        ];
+
+        const activeNormSeriesList = normConfigs.filter(
+          (item) => item.enabled && item.points.length > 0
         );
-        activeSeries.push(emaSeries);
+
+        if (activeNormSeriesList.length > 0) {
+          let baselineAttached = false;
+          for (const item of activeNormSeriesList) {
+            const normSeries = chart.addSeries(
+              LineSeries,
+              {
+                color: item.color,
+                lineWidth: 2,
+                priceFormat: {
+                  type: "price",
+                  precision: 3,
+                  minMove: 0.001,
+                },
+                priceLineVisible: false,
+                lastValueVisible: true,
+              },
+              1
+            );
+            normSeries.setData(
+              item.points.map((p) => ({
+                time: toChartTime(p.time),
+                value: p.value,
+              }))
+            );
+            if (!baselineAttached) {
+              normSeries.createPriceLine({
+                price: 1,
+                color: "#64748b",
+                lineWidth: 1,
+                lineStyle: LineStyle.Dashed,
+                axisLabelVisible: true,
+                title: "1.000",
+              });
+              baselineAttached = true;
+            }
+            activeSeries.push(normSeries);
+          }
+
+          chart.priceScale("right", 1).applyOptions({
+            mode: PriceScaleMode.Normal,
+            borderColor: theme === "dark" ? "#243047" : "#cbd5e1",
+          });
+
+          const panes = chart.panes();
+          if (panes.length > 1) {
+            panes[0].setStretchFactor(3);
+            panes[1].setStretchFactor(1);
+          }
+        }
       }
 
       if (isNewDataset || !savedLogicalRangeRef.current) {
@@ -401,17 +554,31 @@ export function MarketChart({
           // Chart may already be disposed on unmount
         }
       }
+      try {
+        while (chart.panes().length > 1) {
+          chart.removePane(chart.panes().length - 1);
+        }
+      } catch {
+        // Ignore if chart is disposed or pane was auto-removed
+      }
     };
   }, [
     symbol,
     interval,
     candles,
+    isoDateByTime,
     indicators,
     chartType,
     decimals,
     showVolume,
     showSma20,
     showEma50,
+    showSma200,
+    showSma1000,
+    showIndexNorm,
+    showNorm50,
+    showNorm200,
+    showNorm1000,
     theme,
   ]);
 

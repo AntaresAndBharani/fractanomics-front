@@ -12,7 +12,9 @@ export const SUPPORTED_INTERVALS: readonly Interval[] = [
   "3Y",
 ];
 
-export type ChartType = "candlestick" | "line";
+export type ChartType = "candlestick" | "heikinAshi" | "line";
+
+export type NormPeriod = 50 | 200 | 1000;
 
 export type PriceScaleModeOption = "linear" | "log";
 
@@ -25,6 +27,13 @@ export interface Candle {
   low: number;
   close: number;
   volume: number;
+}
+
+export interface HeikinAshiOhlc {
+  open: number;
+  high: number;
+  low: number;
+  close: number;
 }
 
 export interface InstrumentSummary {
@@ -69,6 +78,12 @@ export interface CrosshairReadout {
   low: number;
   close: number;
   volume: number;
+  ha: HeikinAshiOhlc | null;
   sma20: number | null;
   ema50: number | null;
+  sma200: number | null;
+  sma1000: number | null;
+  norm50: number | null;
+  norm200: number | null;
+  norm1000: number | null;
 }
