@@ -13,7 +13,7 @@ const {
   mockRightPriceScale,
   mockSubPanePriceScale,
   mockPanes,
-  mockRemovePane,
+  mockGetPaneScaleMode,
   mockResetPanes,
 } = vi.hoisted(() => {
   const seriesCalls: Array<{
@@ -35,9 +35,49 @@ const {
     createPriceLine,
     removePriceLine,
   };
-  const pane0 = { setStretchFactor: vi.fn() };
-  const pane1 = { setStretchFactor: vi.fn() };
-  let activePaneCount = 1;
+
+  interface MockPaneState {
+    series: Set<object>;
+    preserveEmpty: boolean;
+    scaleMode: number;
+    scaleApi: { applyOptions: ReturnType<typeof vi.fn> };
+    api: {
+      setStretchFactor: ReturnType<typeof vi.fn>;
+      setPreserveEmptyPane: (preserve: boolean) => void;
+    };
+  }
+
+  const rightPriceScale = {
+    applyOptions: vi.fn(),
+  };
+  const subPanePriceScale = {
+    applyOptions: vi.fn(),
+  };
+
+  function makePane(scaleApi: { applyOptions: ReturnType<typeof vi.fn> }): MockPaneState {
+    const pane: MockPaneState = {
+      series: new Set<object>(),
+      preserveEmpty: false,
+      scaleMode: 0,
+      scaleApi: {
+        applyOptions: vi.fn((opts?: { mode?: number }) => {
+          scaleApi.applyOptions(opts);
+          if (opts && typeof opts.mode === "number") {
+            pane.scaleMode = opts.mode;
+          }
+        }),
+      },
+      api: {
+        setStretchFactor: vi.fn(),
+        setPreserveEmptyPane: (preserve: boolean) => {
+          pane.preserveEmpty = preserve;
+        },
+      },
+    };
+    return pane;
+  }
+
+  let paneList: MockPaneState[] = [makePane(rightPriceScale)];
 
   const timeScale = {
     fitContent: vi.fn(),
@@ -45,37 +85,58 @@ const {
     getVisibleLogicalRange: vi.fn(() => ({ from: 10, to: 120 })),
     applyOptions: vi.fn(),
   };
-  const rightPriceScale = {
-    applyOptions: vi.fn(),
-  };
-  const subPanePriceScale = {
-    applyOptions: vi.fn(),
-  };
-  const panes = vi.fn(() => (activePaneCount > 1 ? [pane0, pane1] : [pane0]));
+  const panes = vi.fn(() => paneList.map((p) => p.api));
   const removePane = vi.fn((idx: number) => {
-    if (idx > 0 && activePaneCount > 1) {
-      activePaneCount -= 1;
+    if (paneList.length > 1 && idx >= 0 && idx < paneList.length) {
+      paneList.splice(idx, 1);
     }
   });
   const resetPanes = () => {
-    activePaneCount = 1;
+    paneList = [makePane(rightPriceScale)];
     seriesCalls.length = 0;
   };
+  const getPaneScaleMode = (paneIndex: number) => paneList[paneIndex]?.scaleMode ?? null;
+
   const chart = {
     addSeries: vi.fn((type: unknown, options?: Record<string, unknown>, paneIndex = 0) => {
-      if (paneIndex >= 1) {
-        activePaneCount = 2;
+      while (paneList.length <= paneIndex) {
+        paneList.push(makePane(subPanePriceScale));
       }
-      seriesCalls.push({ type, options, paneIndex, data: [] });
-      return series;
+      const entry = { type, options, paneIndex, data: [] as unknown[] };
+      seriesCalls.push(entry);
+      const instance = {
+        setData: (data: unknown[]) => {
+          entry.data = data;
+          series.setData(data);
+        },
+        priceScale: series.priceScale,
+        createPriceLine: series.createPriceLine,
+        removePriceLine: series.removePriceLine,
+      };
+      paneList[paneIndex].series.add(instance);
+      return instance;
     }),
-    removeSeries: vi.fn(),
+    removeSeries: vi.fn((instance: object) => {
+      for (let i = 0; i < paneList.length; i++) {
+        const pane = paneList[i];
+        if (pane.series.delete(instance)) {
+          if (pane.series.size === 0 && !pane.preserveEmpty && paneList.length > 1) {
+            paneList.splice(i, 1);
+          }
+          break;
+        }
+      }
+    }),
     applyOptions: vi.fn(),
     subscribeCrosshairMove: vi.fn(),
     timeScale: vi.fn(() => timeScale),
-    priceScale: vi.fn((_id: string, paneIndex = 0) =>
-      paneIndex === 1 ? subPanePriceScale : rightPriceScale
-    ),
+    priceScale: vi.fn((_id: string, paneIndex = 0) => {
+      const target = paneList[paneIndex];
+      if (target) {
+        return target.scaleApi;
+      }
+      return paneIndex === 1 ? subPanePriceScale : rightPriceScale;
+    }),
     panes,
     removePane,
     remove: vi.fn(),
@@ -89,7 +150,7 @@ const {
     mockRightPriceScale: rightPriceScale,
     mockSubPanePriceScale: subPanePriceScale,
     mockPanes: panes,
-    mockRemovePane: removePane,
+    mockGetPaneScaleMode: getPaneScaleMode,
     mockResetPanes: resetPanes,
   };
 });
@@ -583,18 +644,29 @@ describe("App Trading Terminal", () => {
     expect(mockSubPanePriceScale.applyOptions).toHaveBeenCalledWith(
       expect.objectContaining({ mode: 0 })
     );
+    expect(mockGetPaneScaleMode(0)).toBe(1);
+    expect(mockGetPaneScaleMode(1)).toBe(0);
 
-    // Turning off individual periods and turning off the last one closes Idx Norm cleanly
+    // Regression: toggling series/overlays/theme while Log + Idx Norm are active MUST NOT reset Pane 0 to Linear
+    await user.click(screen.getByRole("button", { name: "Candles" }));
+    expect(mockGetPaneScaleMode(0)).toBe(1);
+    expect(mockGetPaneScaleMode(1)).toBe(0);
+
+    await user.click(screen.getByRole("button", { name: "Toggle dark or light theme" }));
+    expect(mockGetPaneScaleMode(0)).toBe(1);
+    expect(mockGetPaneScaleMode(1)).toBe(0);
+
+    // Turning off individual periods and turning off the last one closes Idx Norm cleanly and preserves Pane 0 Log scale
     await user.click(screen.getByRole("button", { name: "50" }));
+    expect(mockGetPaneScaleMode(0)).toBe(1);
     await user.click(screen.getByRole("button", { name: "200" }));
     expect(screen.getByRole("button", { name: "Idx Norm" })).toHaveAttribute("aria-pressed", "true");
 
-    mockRemovePane.mockClear();
     await user.click(screen.getByRole("button", { name: "1000" }));
     expect(screen.getByRole("button", { name: "Idx Norm" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByTestId("norm-legend")).not.toBeInTheDocument();
-    expect(mockRemovePane).toHaveBeenCalled();
     expect(mockPanes()).toHaveLength(1);
+    expect(mockGetPaneScaleMode(0)).toBe(1);
 
     // Preserved logical range across toggles
     expect(mockTimeScale.setVisibleLogicalRange).toHaveBeenCalledWith({ from: 10, to: 120 });

@@ -188,6 +188,7 @@ export function MarketChart({
   const heikinAshiByTimeRef = useRef(indicators.heikinAshiByTime);
   const onCrosshairRef = useRef(onCrosshairChange);
   const intervalRef = useRef<Interval>(interval);
+  const priceScaleModeRef = useRef<PriceScaleModeOption>(priceScaleMode);
   const lastDatasetKeyRef = useRef<string | null>(null);
   const savedLogicalRangeRef = useRef<LogicalRange | null>(null);
   const lastFitAllTickRef = useRef(fitAllTick);
@@ -198,12 +199,14 @@ export function MarketChart({
     heikinAshiByTimeRef.current = indicators.heikinAshiByTime;
     onCrosshairRef.current = onCrosshairChange;
     intervalRef.current = interval;
+    priceScaleModeRef.current = priceScaleMode;
   }, [
     candleByIsoDate,
     indicators.lookup,
     indicators.heikinAshiByTime,
     onCrosshairChange,
     interval,
+    priceScaleMode,
   ]);
 
   // Create chart instance once per mount
@@ -218,6 +221,7 @@ export function MarketChart({
     });
     chartRef.current = chart;
 
+    chart.panes()[0]?.setPreserveEmptyPane(true);
     chart.priceScale("right", 0).applyOptions({
       mode: priceScaleMode === "log" ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
     });
@@ -526,6 +530,13 @@ export function MarketChart({
         }
       }
 
+      chart.priceScale("right", 0).applyOptions({
+        mode:
+          priceScaleModeRef.current === "log"
+            ? PriceScaleMode.Logarithmic
+            : PriceScaleMode.Normal,
+      });
+
       if (isNewDataset || !savedLogicalRangeRef.current) {
         lastDatasetKeyRef.current = datasetKey;
         if (DENSE_INITIAL_WINDOW_INTERVALS.has(interval) && candles.length > INITIAL_BAR_WINDOW) {
@@ -547,9 +558,9 @@ export function MarketChart({
       } catch {
         savedLogicalRangeRef.current = null;
       }
-      for (const series of activeSeries) {
+      for (let i = activeSeries.length - 1; i >= 0; i--) {
         try {
-          chart.removeSeries(series);
+          chart.removeSeries(activeSeries[i]);
         } catch {
           // Chart may already be disposed on unmount
         }
