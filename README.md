@@ -9,7 +9,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the canonical runtime, Ng
 ## Features
 
 - **Core 5 Watchlist Rail:** Live price & session/24h change for `US500` (`^GSPC`), `US100` (`^NDX`), `XAUUSD` (`GC=F`), `XAGUSD` (`SI=F`), and `BTCUSD` (`BTCUSDT`) via `/api/v1/markets`.
-- **Full-History Multi-Decade Charts (`1D`–`3Y`):** Candlestick & Line views across `1D` (default), `1W`, `2W`, `1M`, `2M`, `3M`, `1Y`, `2Y`, and `3Y` timeframes spanning inception to present (including `1927–present` on `US500`), with one-click **`All`** fit, **Linear / Logarithmic** price scaling, Volume histogram, single-pass **SMA 20** / **EMA 50** overlays, and zoom/pan preservation across toggles.
+- **Full-History Multi-Decade Charts (`1D`–`3Y`):** Candlestick, **Heikin Ashi (`HA`)**, and Line views across `1D` (default), `1W`, `2W`, `1M`, `2M`, `3M`, `1Y`, `2Y`, and `3Y` timeframes spanning inception to present (including `1927–present` on `US500`), with one-click **`All`** fit, **Linear / Logarithmic** price scaling, Volume histogram, single-pass **SMA 20 / EMA 50 / SMA 200 / SMA 1000** overlays, a synced linear **Index Normalization (`50`/`200`/`1000`)** sub-pane, and zoom/pan preservation across toggles.
 - **Resilience & UX:** Dark mode default with Light toggle (`localStorage`), 60-second visibility-aware live watchlist refresh, GZip-compressed proxy payloads, and explicit **Loading**, **Stale Snapshot**, **Empty**, and **Error/Retry** states.
 - **Build-Once Container:** Nginx derives `BACKEND_HOST` and configures `/api/*` reverse proxying at startup from `BACKEND_URL` without rebuilding images across environments.
 

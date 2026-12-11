@@ -27,6 +27,13 @@ export function formatPrice(value: number | null | undefined, decimals = 2): str
   });
 }
 
+export function formatRatio(value: number | null | undefined, decimals = 3): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  return value.toFixed(decimals);
+}
+
 export function formatSignedChange(value: number, decimals = 2): string {
   const sign = value >= 0 ? "+" : "-";
   return `${sign}${formatPrice(Math.abs(value), decimals)}`;
