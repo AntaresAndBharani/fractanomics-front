@@ -1,8 +1,16 @@
-import { SUPPORTED_INTERVALS, type ChartType, type Interval } from "../types/market";
+import {
+  SUPPORTED_INTERVALS,
+  type ChartType,
+  type Interval,
+  type PriceScaleModeOption,
+} from "../types/market";
 
 interface ChartToolbarProps {
   interval: Interval;
   onIntervalChange: (interval: Interval) => void;
+  onFitAll: () => void;
+  priceScaleMode: PriceScaleModeOption;
+  onPriceScaleModeChange: (mode: PriceScaleModeOption) => void;
   chartType: ChartType;
   onChartTypeChange: (type: ChartType) => void;
   showVolume: boolean;
@@ -16,6 +24,9 @@ interface ChartToolbarProps {
 export function ChartToolbar({
   interval,
   onIntervalChange,
+  onFitAll,
+  priceScaleMode,
+  onPriceScaleModeChange,
   chartType,
   onChartTypeChange,
   showVolume,
@@ -53,6 +64,45 @@ export function ChartToolbar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onFitAll}
+          aria-label="Fit entire asset history"
+          className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 text-xs font-semibold transition-colors"
+        >
+          All
+        </button>
+
+        <div
+          className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] p-0.5"
+          role="group"
+          aria-label="Price scale mode"
+        >
+          {(
+            [
+              { id: "linear", label: "Lin" },
+              { id: "log", label: "Log" },
+            ] as const
+          ).map((item) => {
+            const active = priceScaleMode === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onPriceScaleModeChange(item.id)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                  active
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
         <div
           className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] p-0.5"
           role="group"

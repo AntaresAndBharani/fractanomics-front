@@ -17,7 +17,9 @@ export function StaleBanner({
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-medium">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{warning || "Upstream market feed delayed — displaying cached market data."}</span>
+          <span>
+            {warning || "Daily history snapshot or market feed delayed — displaying cached data."}
+          </span>
         </div>
         <button
           type="button"
@@ -32,7 +34,18 @@ export function StaleBanner({
 }
 
 export function ChartLoadingState() {
-  const heights = ["h-2/5", "h-3/5", "h-1/2", "h-4/5", "h-2/3", "h-3/4", "h-5/6", "h-3/5", "h-4/5", "h-2/3"];
+  const heights = [
+    "h-2/5",
+    "h-3/5",
+    "h-1/2",
+    "h-4/5",
+    "h-2/3",
+    "h-3/4",
+    "h-5/6",
+    "h-3/5",
+    "h-4/5",
+    "h-2/3",
+  ];
   return (
     <div
       data-testid="chart-loading"
@@ -47,7 +60,7 @@ export function ChartLoadingState() {
         ))}
       </div>
       <div className="text-center text-xs text-slate-500 dark:text-slate-400 pb-2">
-        Fetching normalized OHLCV candles…
+        Loading normalized daily history…
       </div>
     </div>
   );
@@ -76,10 +89,10 @@ export function ChartEmptyState({
         No candle data for this interval
       </h3>
       <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mb-4">
-        The market feed returned zero OHLCV bars for{" "}
+        The daily history snapshot returned zero OHLCV bars for{" "}
         <span className="font-mono text-slate-900 dark:text-slate-100">{symbol}</span> (
-        <span className="font-mono text-slate-900 dark:text-slate-100">{interval}</span>). Markets
-        may be in a maintenance window.
+        <span className="font-mono text-slate-900 dark:text-slate-100">{interval}</span>). Ensure the
+        scheduled daily sync job has populated storage.
       </p>
       <div className="flex flex-wrap items-center justify-center gap-2">
         {interval !== "1D" && (

@@ -5,6 +5,17 @@ export interface LinePoint {
   value: number;
 }
 
+export interface IndicatorReadout {
+  sma20: number | null;
+  ema50: number | null;
+}
+
+export interface ComputedIndicators {
+  sma20: LinePoint[];
+  ema50: LinePoint[];
+  lookup: Map<number, IndicatorReadout>;
+}
+
 export function calculateSMA(candles: readonly Candle[], period: number): LinePoint[] {
   if (period <= 0 || candles.length < period) {
     return [];
@@ -46,21 +57,24 @@ export function calculateEMA(candles: readonly Candle[], period: number): LinePo
   return result;
 }
 
-export function buildIndicatorMap(
-  candles: readonly Candle[]
-): Map<number, { sma20: number | null; ema50: number | null }> {
-  const smaPoints = calculateSMA(candles, 20);
-  const emaPoints = calculateEMA(candles, 50);
+export function computeIndicators(candles: readonly Candle[]): ComputedIndicators {
+  const sma20 = calculateSMA(candles, 20);
+  const ema50 = calculateEMA(candles, 50);
 
-  const smaByTime = new Map(smaPoints.map((p) => [p.time, p.value]));
-  const emaByTime = new Map(emaPoints.map((p) => [p.time, p.value]));
+  const smaByTime = new Map(sma20.map((p) => [p.time, p.value]));
+  const emaByTime = new Map(ema50.map((p) => [p.time, p.value]));
 
-  const lookup = new Map<number, { sma20: number | null; ema50: number | null }>();
+  const lookup = new Map<number, IndicatorReadout>();
   for (const candle of candles) {
     lookup.set(candle.time, {
       sma20: smaByTime.get(candle.time) ?? null,
       ema50: emaByTime.get(candle.time) ?? null,
     });
   }
-  return lookup;
+
+  return { sma20, ema50, lookup };
+}
+
+export function buildIndicatorMap(candles: readonly Candle[]): Map<number, IndicatorReadout> {
+  return computeIndicators(candles).lookup;
 }

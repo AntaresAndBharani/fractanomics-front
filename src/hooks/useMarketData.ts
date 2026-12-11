@@ -36,7 +36,10 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
 
-export function useMarketData(initialSymbol = "US500", initialInterval: Interval = "1H"): MarketDataState {
+export function useMarketData(
+  initialSymbol = "US500",
+  initialInterval: Interval = "1D"
+): MarketDataState {
   const [activeSymbol, setActiveSymbolState] = useState(initialSymbol);
   const [interval, setIntervalState] = useState<Interval>(initialInterval);
 
@@ -100,7 +103,7 @@ export function useMarketData(initialSymbol = "US500", initialInterval: Interval
         if (controller.signal.aborted) return;
         setCandlesData(res);
         setCandlesError(null);
-        setLastUpdated(res.updated_at);
+        setLastUpdated((prev) => prev ?? res.updated_at);
       } catch (err) {
         if (isAbortError(err) || controller.signal.aborted) return;
         setCandlesError(toErrorMessage(err));
@@ -128,7 +131,7 @@ export function useMarketData(initialSymbol = "US500", initialInterval: Interval
     return () => candlesAbortRef.current?.abort();
   }, [activeSymbol, interval, loadCandles, refreshTick]);
 
-  // 60s visibility-aware auto-refresh tick
+  // 60s visibility-aware auto-refresh tick (live watchlist quotes only)
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.hidden) return;
@@ -142,8 +145,7 @@ export function useMarketData(initialSymbol = "US500", initialInterval: Interval
     if (countdown !== 0) return;
     setCountdown(AUTO_REFRESH_SECONDS);
     void loadMarkets(true);
-    void loadCandles(activeSymbol, interval, true);
-  }, [countdown, activeSymbol, interval, loadMarkets, loadCandles]);
+  }, [countdown, loadMarkets]);
 
   const setActiveSymbol = useCallback(
     (symbol: string) => {

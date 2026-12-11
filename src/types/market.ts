@@ -1,14 +1,20 @@
-export type Interval = "15m" | "1H" | "4H" | "1D" | "1W";
+export type Interval = "1D" | "1W" | "2W" | "1M" | "2M" | "3M" | "1Y" | "2Y" | "3Y";
 
 export const SUPPORTED_INTERVALS: readonly Interval[] = [
-  "15m",
-  "1H",
-  "4H",
   "1D",
   "1W",
+  "2W",
+  "1M",
+  "2M",
+  "3M",
+  "1Y",
+  "2Y",
+  "3Y",
 ];
 
 export type ChartType = "candlestick" | "line";
+
+export type PriceScaleModeOption = "linear" | "log";
 
 export type ThemeMode = "dark" | "light";
 

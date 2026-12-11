@@ -25,13 +25,40 @@ describe("API client", () => {
     );
   });
 
+  it("fetches candles payload for higher timeframes", async () => {
+    const payload = {
+      symbol: "US500",
+      name: "S&P 500 Index",
+      category: "Equity Index",
+      interval: "3M",
+      provider: "yahoo",
+      upstream_symbol: "^GSPC",
+      decimals: 2,
+      stale: false,
+      warning: null,
+      updated_at: "2026-12-10T00:15:00Z",
+      candles: [],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payload), { status: 200 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await fetchCandles("US500", "3M");
+    expect(res).toEqual(payload);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/markets/US500/candles?interval=3M",
+      expect.objectContaining({ method: "GET" })
+    );
+  });
+
   it("extracts structured FastAPI detail errors into ApiError", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
           detail: {
-            code: "UPSTREAM_UNAVAILABLE",
-            message: "Primary and fallback failed",
+            code: "HISTORY_UNAVAILABLE",
+            message: "Snapshot not synced yet",
           },
         }),
         { status: 503 }
@@ -39,15 +66,15 @@ describe("API client", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(fetchCandles("US500", "1H")).rejects.toMatchObject({
+    await expect(fetchCandles("US500", "1D")).rejects.toMatchObject({
       name: "ApiError",
       status: 503,
-      code: "UPSTREAM_UNAVAILABLE",
-      message: "Primary and fallback failed",
+      code: "HISTORY_UNAVAILABLE",
+      message: "Snapshot not synced yet",
     });
 
     try {
-      await fetchCandles("US500", "1H");
+      await fetchCandles("US500", "1D");
     } catch (err) {
       expect(err).toBeInstanceOf(ApiError);
     }

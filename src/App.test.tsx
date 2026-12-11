@@ -1,25 +1,37 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import type { CandlesResponse, Interval, MarketsResponse } from "./types/market";
+import type { Candle, CandlesResponse, Interval, MarketsResponse } from "./types/market";
 
-const { mockCreateChart, mockSeries } = vi.hoisted(() => {
+const { mockCreateChart, mockSeries, mockTimeScale, mockRightPriceScale } = vi.hoisted(() => {
   const series = {
     setData: vi.fn(),
     priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
+  };
+  const timeScale = {
+    fitContent: vi.fn(),
+    setVisibleLogicalRange: vi.fn(),
+    getVisibleLogicalRange: vi.fn(() => ({ from: 10, to: 120 })),
+    applyOptions: vi.fn(),
+  };
+  const rightPriceScale = {
+    applyOptions: vi.fn(),
   };
   const chart = {
     addSeries: vi.fn(() => series),
     removeSeries: vi.fn(),
     applyOptions: vi.fn(),
     subscribeCrosshairMove: vi.fn(),
-    timeScale: vi.fn(() => ({ fitContent: vi.fn() })),
+    timeScale: vi.fn(() => timeScale),
+    priceScale: vi.fn(() => rightPriceScale),
     remove: vi.fn(),
   };
   return {
     mockCreateChart: vi.fn(() => chart),
     mockSeries: series,
+    mockTimeScale: timeScale,
+    mockRightPriceScale: rightPriceScale,
   };
 });
 
@@ -30,6 +42,9 @@ vi.mock("lightweight-charts", () => ({
   HistogramSeries: "HistogramSeries",
   ColorType: { Solid: "solid" },
   CrosshairMode: { Normal: 0 },
+  PriceScaleMode: { Normal: 0, Logarithmic: 1 },
+  TickMarkType: { Year: 0, Month: 1, DayOfMonth: 2, Time: 3, TimeWithSeconds: 4 },
+  isBusinessDay: (t: unknown) => typeof t === "object" && t !== null && "year" in t,
 }));
 
 const MARKETS_PAYLOAD: MarketsResponse = {
@@ -38,10 +53,10 @@ const MARKETS_PAYLOAD: MarketsResponse = {
   instruments: [
     {
       symbol: "US500",
-      name: "S&P 500 E-Mini",
-      category: "Index Futures",
+      name: "S&P 500 Index",
+      category: "Equity Index",
       provider: "yahoo",
-      upstream_symbol: "ES=F",
+      upstream_symbol: "^GSPC",
       decimals: 2,
       price: 6084.5,
       change: 38.75,
@@ -51,10 +66,10 @@ const MARKETS_PAYLOAD: MarketsResponse = {
     },
     {
       symbol: "US100",
-      name: "Nasdaq 100 E-Mini",
-      category: "Index Futures",
+      name: "Nasdaq 100 Index",
+      category: "Equity Index",
       provider: "yahoo",
-      upstream_symbol: "NQ=F",
+      upstream_symbol: "^NDX",
       decimals: 2,
       price: 21542.25,
       change: 238.5,
@@ -104,6 +119,21 @@ const MARKETS_PAYLOAD: MarketsResponse = {
   ],
 };
 
+function makeDenseCandles(price: number, count = 300): Candle[] {
+  const start = 1796860800 - (count - 1) * 86400;
+  return Array.from({ length: count }, (_, idx) => {
+    const close = price - (count - 1 - idx) * 0.25;
+    return {
+      time: idx === 0 ? -1325635200 : start + idx * 86400,
+      open: close - 2,
+      high: close + 4,
+      low: close - 5,
+      close,
+      volume: 1000 + idx * 10,
+    };
+  });
+}
+
 function makeCandlesPayload(
   symbol: string,
   interval: Interval,
@@ -115,15 +145,15 @@ function makeCandlesPayload(
     name: inst.name,
     category: inst.category,
     interval,
-    provider: inst.provider,
-    upstream_symbol: inst.upstream_symbol,
+    provider: inst.provider === "binance" ? "yahoo+binance" : inst.provider,
+    upstream_symbol: inst.symbol === "BTCUSD" ? "BTC-USD" : inst.upstream_symbol,
     decimals: inst.decimals,
     stale: false,
     warning: null,
-    updated_at: "2026-12-10T19:00:00Z",
+    updated_at: "2026-12-10T00:15:00Z",
     candles: [
-      { time: 1796860800, open: inst.price - 10, high: inst.price + 5, low: inst.price - 15, close: inst.price - 2, volume: 1200 },
-      { time: 1796864400, open: inst.price - 2, high: inst.price + 8, low: inst.price - 4, close: inst.price, volume: 1500 },
+      { time: -1325635200, open: 17.5, high: 17.8, low: 17.4, close: 17.66, volume: 900 },
+      { time: 1796860800, open: inst.price - 2, high: inst.price + 8, low: inst.price - 4, close: inst.price, volume: 1500 },
     ],
     ...overrides,
   };
@@ -135,10 +165,11 @@ describe("App Trading Terminal", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  it("renders loading skeleton then populates all 5 core markets and handles symbol/timeframe/theme switches", async () => {
+  it("defaults to 1D, renders all 9 timeframes, supports Log scale, All fit, zoom preservation, and theme toggle", async () => {
     const user = userEvent.setup();
 
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
@@ -146,16 +177,23 @@ describe("App Trading Terminal", () => {
       if (url === "/api/v1/markets") {
         return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
       }
-      if (url.includes("/markets/BTCUSD/candles")) {
-        const tf = (new URL(url, "http://localhost").searchParams.get("interval") || "1H") as Interval;
+      if (url.includes("/markets/US500/candles")) {
+        const tf = (new URL(url, "http://localhost").searchParams.get("interval") || "1D") as Interval;
         return Promise.resolve(
-          new Response(JSON.stringify(makeCandlesPayload("BTCUSD", tf)), { status: 200 })
+          new Response(
+            JSON.stringify(
+              makeCandlesPayload("US500", tf, {
+                candles: tf === "1D" ? makeDenseCandles(6084.5, 300) : makeCandlesPayload("US500", tf).candles,
+              })
+            ),
+            { status: 200 }
+          )
         );
       }
-      if (url.includes("/markets/US500/candles")) {
-        const tf = (new URL(url, "http://localhost").searchParams.get("interval") || "1H") as Interval;
+      if (url.includes("/markets/BTCUSD/candles")) {
+        const tf = (new URL(url, "http://localhost").searchParams.get("interval") || "1D") as Interval;
         return Promise.resolve(
-          new Response(JSON.stringify(makeCandlesPayload("US500", tf)), { status: 200 })
+          new Response(JSON.stringify(makeCandlesPayload("BTCUSD", tf)), { status: 200 })
         );
       }
       return Promise.resolve(new Response("Not found", { status: 404 }));
@@ -170,33 +208,48 @@ describe("App Trading Terminal", () => {
       expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
     });
 
-    for (const sym of ["US500", "US100", "XAUUSD", "XAGUSD", "BTCUSD"]) {
-      expect(screen.getByTestId(`watchlist-item-${sym}`)).toBeInTheDocument();
+    // All 9 new timeframes rendered, intraday frames gone
+    for (const tf of ["1D", "1W", "2W", "1M", "2M", "3M", "1Y", "2Y", "3Y"]) {
+      expect(screen.getByRole("button", { name: tf })).toBeInTheDocument();
     }
-    expect(screen.getByTestId("active-price")).toHaveTextContent("6,084.50");
-    expect(mockCreateChart).toHaveBeenCalledTimes(1);
-    expect(mockSeries.setData).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "1H" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "4H" })).not.toBeInTheDocument();
 
-    // Switch instrument to BTCUSD
+    // Initial 1D (> 250 bars) opens zoomed to latest 250 bars and shows 1927-2026 history span
+    expect(screen.getByText("1927–2026")).toBeInTheDocument();
+    expect(mockSeries.setData).toHaveBeenCalled();
+    expect(mockTimeScale.setVisibleLogicalRange).toHaveBeenCalledWith({ from: 50, to: 303 });
+    expect(screen.getByRole("button", { name: "1D" })).toHaveAttribute("aria-pressed", "true");
+
+    // Click "All" to fit full inception-to-present history
+    await user.click(screen.getByRole("button", { name: "Fit entire asset history" }));
+    expect(mockTimeScale.fitContent).toHaveBeenCalled();
+
+    // Toggle Log scale
+    await user.click(screen.getByRole("button", { name: "Log" }));
+    expect(screen.getByRole("button", { name: "Log" })).toHaveAttribute("aria-pressed", "true");
+    expect(mockRightPriceScale.applyOptions).toHaveBeenCalledWith({ mode: 1 });
+
+    // Switch instrument to BTCUSD and timeframe to 3M (auto-fits full higher timeframe)
     await user.click(screen.getByTestId("watchlist-item-BTCUSD"));
     await waitFor(() => {
       expect(screen.getByTestId("active-price")).toHaveTextContent("97,420.00");
     });
 
-    // Switch timeframe to 4H
-    await user.click(screen.getByRole("button", { name: "4H" }));
+    await user.click(screen.getByRole("button", { name: "3M" }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/v1/markets/BTCUSD/candles?interval=4H",
+        "/api/v1/markets/BTCUSD/candles?interval=3M",
         expect.any(Object)
       );
     });
 
-    // Toggle series & overlays
+    // Toggle series & overlays (preserves visible logical range)
     await user.click(screen.getByRole("button", { name: "Line" }));
     expect(screen.getByRole("button", { name: "Line" })).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "EMA 50" }));
     expect(screen.getByRole("button", { name: "EMA 50" })).toHaveAttribute("aria-pressed", "true");
+    expect(mockTimeScale.setVisibleLogicalRange).toHaveBeenCalledWith({ from: 10, to: 120 });
 
     // Toggle theme dark -> light -> dark
     expect(document.documentElement.classList.contains("dark")).toBe(true);
@@ -204,6 +257,37 @@ describe("App Trading Terminal", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     await user.click(screen.getByRole("button", { name: "Toggle dark or light theme" }));
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
+  it("refreshes live watchlist quotes on 60s timer without re-fetching static daily candles", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/markets") {
+        return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify(makeCandlesPayload("US500", "1D")), { status: 200 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
+    });
+
+    const initialMarketCalls = fetchMock.mock.calls.filter(([u]) => u === "/api/v1/markets").length;
+    const initialCandleCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/candles")).length;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    const afterMarketCalls = fetchMock.mock.calls.filter(([u]) => u === "/api/v1/markets").length;
+    const afterCandleCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/candles")).length;
+
+    expect(afterMarketCalls).toBe(initialMarketCalls + 1);
+    expect(afterCandleCalls).toBe(initialCandleCalls);
   });
 
   it("displays non-blocking stale cache banner and recovers on retry", async () => {
@@ -220,9 +304,9 @@ describe("App Trading Terminal", () => {
         return Promise.resolve(
           new Response(
             JSON.stringify(
-              makeCandlesPayload("US500", "1H", {
+              makeCandlesPayload("US500", "1D", {
                 stale: staleMode,
-                warning: staleMode ? "Serving cached data (120s old)" : null,
+                warning: staleMode ? "Daily history snapshot is 40h old" : null,
               })
             ),
             { status: 200 }
@@ -236,7 +320,7 @@ describe("App Trading Terminal", () => {
     await waitFor(() => {
       expect(screen.getByTestId("stale-banner")).toBeInTheDocument();
     });
-    expect(screen.getByText(/Serving cached data/i)).toBeInTheDocument();
+    expect(screen.getByText(/Daily history snapshot is 40h old/i)).toBeInTheDocument();
 
     staleMode = false;
     await user.click(screen.getByRole("button", { name: "Retry live fetch" }));
@@ -245,7 +329,7 @@ describe("App Trading Terminal", () => {
     });
   });
 
-  it("renders empty state and switches to 1D view", async () => {
+  it("renders empty state on non-1D interval and switches to 1D view", async () => {
     const user = userEvent.setup();
 
     vi.stubGlobal(
@@ -255,21 +339,26 @@ describe("App Trading Terminal", () => {
         if (url === "/api/v1/markets") {
           return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
         }
-        if (url.includes("interval=1D")) {
+        if (url.includes("interval=3M")) {
           return Promise.resolve(
-            new Response(JSON.stringify(makeCandlesPayload("US500", "1D")), { status: 200 })
+            new Response(JSON.stringify(makeCandlesPayload("US500", "3M", { candles: [] })), {
+              status: 200,
+            })
           );
         }
         return Promise.resolve(
-          new Response(JSON.stringify(makeCandlesPayload("US500", "1H", { candles: [] })), {
-            status: 200,
-          })
+          new Response(JSON.stringify(makeCandlesPayload("US500", "1D")), { status: 200 })
         );
       })
     );
 
     render(<App />);
 
+    await waitFor(() => {
+      expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "3M" }));
     await waitFor(() => {
       expect(screen.getByTestId("chart-empty")).toBeInTheDocument();
     });
@@ -280,7 +369,7 @@ describe("App Trading Terminal", () => {
     });
   });
 
-  it("renders error state on 503 and recovers when Retry Request succeeds", async () => {
+  it("renders error state on 503 HISTORY_UNAVAILABLE and recovers when Retry Request succeeds", async () => {
     const user = userEvent.setup();
     let fail = true;
 
@@ -293,8 +382,8 @@ describe("App Trading Terminal", () => {
             new Response(
               JSON.stringify({
                 detail: {
-                  code: "UPSTREAM_UNAVAILABLE",
-                  message: "Providers unavailable",
+                  code: "HISTORY_UNAVAILABLE",
+                  message: "Daily history snapshot not populated yet",
                 },
               }),
               { status: 503 }
@@ -305,7 +394,7 @@ describe("App Trading Terminal", () => {
           return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
         }
         return Promise.resolve(
-          new Response(JSON.stringify(makeCandlesPayload("US500", "1H")), { status: 200 })
+          new Response(JSON.stringify(makeCandlesPayload("US500", "1D")), { status: 200 })
         );
       })
     );
@@ -316,7 +405,7 @@ describe("App Trading Terminal", () => {
       expect(screen.getByTestId("chart-error")).toBeInTheDocument();
     });
     expect(
-      within(screen.getByTestId("chart-error")).getByText(/503 UPSTREAM_UNAVAILABLE/i)
+      within(screen.getByTestId("chart-error")).getByText(/503 HISTORY_UNAVAILABLE/i)
     ).toBeInTheDocument();
 
     fail = false;

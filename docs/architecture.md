@@ -4,7 +4,7 @@
 
 ## Overview
 
-`fractanomics-front` is a React 19 + TypeScript + Vite + Tailwind CSS trading terminal powered by TradingView `lightweight-charts`. It renders a responsive 5-asset watchlist (`US500`, `US100`, `XAUUSD`, `XAGUSD`, `BTCUSD`) and an interactive candlestick/line terminal with volume, client-side SMA 20 / EMA 50 overlays, Dark/Light theme switching, and 60-second visibility-aware auto-refresh. The container builds once and uses Nginx runtime template substitution (`BACKEND_URL`) to proxy `/api/*` requests directly to `fractanomics-back`.
+`fractanomics-front` is a React 19 + TypeScript + Vite + Tailwind CSS trading terminal powered by TradingView `lightweight-charts` v5. It renders a live 5-asset watchlist (`US500` via `^GSPC` back to 1927, `US100` via `^NDX` back to 1985, `XAUUSD`, `XAGUSD`, `BTCUSD`) and an interactive multi-decade candlestick/line chart across `1D` (default), `1W`, `2W`, `1M`, `2M`, `3M`, `1Y`, `2Y`, and `3Y` calendar timeframes. The chart features one-click **`All`** inception-to-present fitting, **Linear / Logarithmic** scale switching, single-pass client-side **SMA 20 / EMA 50** overlays, Dark/Light theme switching, and 60-second visibility-aware live watchlist auto-refresh. The container builds once and uses Nginx with gzip compression and runtime template substitution (`BACKEND_URL`) to proxy `/api/*` requests directly to `fractanomics-back`.
 
 ## View 1 — Runtime & Cloud Infrastructure
 
@@ -13,27 +13,29 @@ flowchart LR
   subgraph Browser["Client Browser (SPA Runtime)"]
     App["App & State Hooks (src/App.tsx, useMarketData.ts, useTheme.ts)"]
     Chart["MarketChart (src/components/MarketChart.tsx, lightweight-charts v5)"]
-    Indicators["Indicator Math (src/utils/indicators.ts: SMA 20 / EMA 50)"]
+    Indicators["Single-Pass Indicators (src/utils/indicators.ts: SMA 20 / EMA 50)"]
+    Formatter["UTC & BusinessDay Date Formatter (src/utils/format.ts, pre-1970 safe)"]
     ApiClient["API Client (src/api/client.ts, AbortController)"]
     Storage["Browser localStorage (fractanomics.theme)"]
   end
 
   subgraph FrontCloudRun["Google Cloud Run: fractanomics-front-cert / prod (europe-west1)"]
     Entrypoint["15-fractanomics.envsh + 20-envsubst-on-templates.sh"]
-    Nginx["Unprivileged Nginx (:8080, /health, SPA /dist)"]
+    Nginx["Unprivileged Nginx (:8080, GZip + /health + SPA /dist)"]
     ApiProxy["Nginx /api/* Reverse Proxy (SNI + Host header)"]
   end
 
   subgraph BackService["Backend Service"]
-    BackRun["Cloud Run: fractanomics-back-cert / prod"]
+    BackRun["Cloud Run: fractanomics-back-cert / prod (GCS 1D Store + Live Quotes)"]
   end
 
   App -->|"Reads/persists theme"| Storage
-  App -->|"Computes overlays client-side"| Indicators
-  App -->|"Renders canvas & crosshair"| Chart
-  App -->|"Fetches /api/v1/markets & candles"| ApiClient
+  App -->|"Computes SMA20/EMA50 once per dataset"| Indicators
+  App -->|"Converts UTC epochs to BusinessDay & formats 1D-3Y labels"| Formatter
+  App -->|"Renders canvas, Log/Lin scale, All fit & crosshair"| Chart
+  App -->|"60s timer: /api/v1/markets; symbol/tf/refresh: /candles"| ApiClient
   ApiClient -->|"Same-origin HTTPS GET /api/*"| ApiProxy
-  App -->|"Initial SPA & static assets"| Nginx
+  App -->|"Initial SPA & gzipped static assets"| Nginx
   Entrypoint -->|"Renders default.conf on boot using BACKEND_URL & PORT"| Nginx
   ApiProxy -->|"HTTPS proxy_pass (BACKEND_URL + proxy_ssl_server_name on)"| BackRun
 ```
@@ -42,9 +44,9 @@ flowchart LR
 
 | System | Hosting / Provider | Auth / Secret Names | Guardrails / Notes | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| `fractanomics-front-cert` / `fractanomics-front-prod` | Google Cloud Run (`europe-west1`, `nginxinc/nginx-unprivileged:1.27-alpine`) | Public `--allow-unauthenticated` (V1); runtime env vars `PORT`, `BACKEND_URL`, `NGINX_ENVSUBST_FILTER` | Build-once immutable container image; scales to zero (`--min-instances=0`); bounded max instances (`3` cert / `5` prod) | Serves compiled SPA static assets and `/health` |
-| Nginx `/api/*` Reverse Proxy | Embedded inside `fractanomics-front` container | None (uses public backend Cloud Run URL via `BACKEND_URL`) | `15-fractanomics.envsh` derives `BACKEND_HOST` and enables TLS SNI (`proxy_ssl_server_name on`), 5s connect / 30s read / 20s send timeouts | Eliminates browser CORS and keeps `/api/*` same-origin across previews, `cert`, and `prod` |
-| `fractanomics-back-cert` / `fractanomics-back-prod` | Google Cloud Run (`europe-west1`) | None (V1 public market proxy) | Resolved dynamically during deploy via `gcloud run services describe` (or optional `BACKEND_CERT_URL` / `BACKEND_PROD_URL` override) | Supplies normalized quotes and OHLCV candle payloads |
+| `fractanomics-front-cert` / `fractanomics-front-prod` | Google Cloud Run (`europe-west1`, `nginxinc/nginx-unprivileged:1.27-alpine`) | Public `--allow-unauthenticated`; runtime env vars `PORT`, `BACKEND_URL`, `NGINX_ENVSUBST_FILTER` | Build-once immutable container image; scales to zero (`--min-instances=0`); bounded max instances (`3` cert / `5` prod); `gzip on` for JSON/JS/CSS | Serves compiled SPA static assets and `/health` |
+| Nginx `/api/*` Reverse Proxy | Embedded inside `fractanomics-front` container | None (uses public backend Cloud Run URL via `BACKEND_URL`) | `15-fractanomics.envsh` derives `BACKEND_HOST` and enables TLS SNI (`proxy_ssl_server_name on`), 5s connect / 30s read / 20s send timeouts, `gzip_proxied any` | Eliminates browser CORS and proxies compressed multi-decade candle JSON |
+| `fractanomics-back-cert` / `fractanomics-back-prod` | Google Cloud Run (`europe-west1`) | None (V1 public market proxy) | Resolved dynamically during deploy via `gcloud run services describe` (or optional `BACKEND_CERT_URL` / `BACKEND_PROD_URL` override) | Supplies live watchlist quotes and daily-synced `1D`–`3Y` OHLCV payloads |
 | Browser `localStorage` | User browser storage | None | Key `fractanomics.theme` (`dark` default, wrapped in try/catch) | Persists Light/Dark terminal theme preference |
 
 ### Functionality → System Call Matrix
@@ -53,8 +55,8 @@ flowchart LR
 | :--- | :--- | :--- | :--- | :--- |
 | Container boot proxy config | `15-fractanomics.envsh` ([`nginx/15-fractanomics.envsh`](../nginx/15-fractanomics.envsh)) | Nginx config template | Container startup prior to Nginx master process | Renders `/etc/nginx/conf.d/default.conf` with `PORT`, `BACKEND_URL`, and `BACKEND_HOST` |
 | Container readiness probe | `/health` ([`nginx/default.conf.template`](../nginx/default.conf.template)) | Nginx static response | Cloud Run health check & post-deploy smoke test | Returns `200 {"status":"ok","service":"fractanomics-front"}` without hitting backend |
-| Watchlist & candle loading | `useMarketData` -> `fetchMarkets` / `fetchCandles` ([`src/hooks/useMarketData.ts`](../src/hooks/useMarketData.ts)) | Nginx `/api/*` -> `fractanomics-back` | Initial mount, symbol/interval switch, manual refresh, and 60s visible-tab timer | Loads Core 5 prices & OHLCV bars cleanly with `AbortController` race cancellation |
-| Client-side chart & overlays | `MarketChart` & `buildIndicatorMap` ([`src/components/MarketChart.tsx`](../src/components/MarketChart.tsx)) | Browser Canvas (`lightweight-charts` v5) | Candle update, Candles/Line switch, Volume/SMA 20/EMA 50 toggles, crosshair move | Renders interactive chart and updates OHLCV crosshair legend |
+| Watchlist & full-history candle loading | `useMarketData` -> `fetchMarkets` / `fetchCandles` ([`src/hooks/useMarketData.ts`](../src/hooks/useMarketData.ts)) | Nginx `/api/*` -> `fractanomics-back` | Initial mount, symbol/interval (`1D`–`3Y`) switch, manual refresh; 60s timer refreshes `/markets` only | Loads live quotes every 60s and full-history daily-to-3Y OHLCV snapshots cleanly with `AbortController` |
+| Multi-decade chart & overlays | `MarketChart` & `computeIndicators` ([`src/components/MarketChart.tsx`](../src/components/MarketChart.tsx)) | Browser Canvas (`lightweight-charts` v5) | Candle update, `All` fit, `Lin`/`Log` scale, `Candles`/`Line`, `Vol`/`SMA 20`/`EMA 50`, crosshair move | Renders pre-1970-safe `BusinessDay` series, preserves zoom/pan across toggles, and updates OHLCV legend |
 
 ## View 2 — Delivery & Dev/AI Automation Infrastructure
 
