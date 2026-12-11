@@ -15,6 +15,8 @@ const MONTHS = [
   "Dec",
 ] as const;
 
+const DAY_SECONDS = 86400;
+
 export function formatPrice(value: number | null | undefined, decimals = 2): string {
   if (value === null || value === undefined || Number.isNaN(value)) {
     return "—";
@@ -39,16 +41,71 @@ export function formatVolume(value: number): string {
   return Math.round(value).toLocaleString("en-US");
 }
 
+export function epochSecondsToIsoDate(epochSeconds: number): string {
+  const date = new Date(epochSeconds * 1000);
+  const year = String(date.getUTCFullYear()).padStart(4, "0");
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function isoDateToEpochSeconds(isoDate: string): number {
+  const [yStr, mStr, dStr] = isoDate.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  return Math.floor(Date.UTC(y, m - 1, d) / 1000);
+}
+
 export function formatUtcTimestamp(epochSeconds: number, interval: Interval): string {
   const date = new Date(epochSeconds * 1000);
-  const mon = MONTHS[date.getUTCMonth()];
+  const year = date.getUTCFullYear();
+  const monthIdx = date.getUTCMonth();
+  const mon = MONTHS[monthIdx];
   const day = String(date.getUTCDate()).padStart(2, "0");
-  if (interval === "1D" || interval === "1W") {
-    return `${mon} ${day}, ${date.getUTCFullYear()}`;
+
+  switch (interval) {
+    case "1D":
+      return `${mon} ${day}, ${year}`;
+    case "1W":
+      return `Wk ${mon} ${day}, ${year}`;
+    case "2W": {
+      const endDate = new Date((epochSeconds + 13 * DAY_SECONDS) * 1000);
+      const endYear = endDate.getUTCFullYear();
+      const endMon = MONTHS[endDate.getUTCMonth()];
+      const endDay = String(endDate.getUTCDate()).padStart(2, "0");
+      return year === endYear
+        ? `${mon} ${day} – ${endMon} ${endDay}, ${year}`
+        : `${mon} ${day}, ${year} – ${endMon} ${endDay}, ${endYear}`;
+    }
+    case "1M":
+      return `${mon} ${year}`;
+    case "2M": {
+      const startMonth = Math.floor(monthIdx / 2) * 2;
+      return `${MONTHS[startMonth]}–${MONTHS[startMonth + 1]} ${year}`;
+    }
+    case "3M":
+      return `Q${Math.floor(monthIdx / 3) + 1} ${year}`;
+    case "1Y":
+      return `${year}`;
+    case "2Y": {
+      const startYear = year - (((year % 2) + 2) % 2);
+      return `${startYear}–${startYear + 1}`;
+    }
+    case "3Y": {
+      const startYear = year - (((year % 3) + 3) % 3);
+      return `${startYear}–${startYear + 2}`;
+    }
   }
-  const hh = String(date.getUTCHours()).padStart(2, "0");
-  const mm = String(date.getUTCMinutes()).padStart(2, "0");
-  return `${mon} ${day} ${hh}:${mm} UTC`;
+}
+
+export function formatHistorySpan(candles: readonly { time: number }[]): string | null {
+  if (!candles.length) {
+    return null;
+  }
+  const firstYear = new Date(candles[0].time * 1000).getUTCFullYear();
+  const lastYear = new Date(candles[candles.length - 1].time * 1000).getUTCFullYear();
+  return firstYear === lastYear ? `${firstYear}` : `${firstYear}–${lastYear}`;
 }
 
 export function formatUtcTimeOnly(isoTimestamp: string | null): string {

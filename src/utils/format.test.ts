@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  epochSecondsToIsoDate,
+  formatHistorySpan,
   formatPrice,
   formatSignedChange,
   formatSignedPercent,
   formatUtcTimeOnly,
   formatUtcTimestamp,
   formatVolume,
+  isoDateToEpochSeconds,
 } from "./format";
 
 describe("format utilities", () => {
@@ -22,11 +25,40 @@ describe("format utilities", () => {
     expect(formatSignedPercent(-0.83)).toBe("-0.83%");
   });
 
-  it("formats volume and UTC timestamps", () => {
+  it("converts pre-1970 and modern epoch timestamps to ISO dates cleanly", () => {
+    // 1927-12-30T00:00:00Z = -1325635200
+    expect(epochSecondsToIsoDate(-1325635200)).toBe("1927-12-30");
+    expect(isoDateToEpochSeconds("1927-12-30")).toBe(-1325635200);
+    // 2026-12-10T00:00:00Z = 1796860800
+    expect(epochSecondsToIsoDate(1796860800)).toBe("2026-12-10");
+    expect(isoDateToEpochSeconds("2026-12-10")).toBe(1796860800);
+  });
+
+  it("formats volume and UTC labels across all 1D..3Y intervals including pre-1970", () => {
     expect(formatVolume(48210.4)).toBe("48,210");
-    // 2026-12-10T19:00:00Z = 1796929200
-    expect(formatUtcTimestamp(1796929200, "1H")).toBe("Dec 10 19:00 UTC");
-    expect(formatUtcTimestamp(1796929200, "1D")).toBe("Dec 10, 2026");
+    expect(formatUtcTimestamp(-1325635200, "1D")).toBe("Dec 30, 1927");
+    expect(formatUtcTimestamp(1796860800, "1D")).toBe("Dec 10, 2026");
+
+    // 2026-12-07T00:00:00Z = 1796601600 (Monday)
+    expect(formatUtcTimestamp(1796601600, "1W")).toBe("Wk Dec 07, 2026");
+    expect(formatUtcTimestamp(1796601600, "2W")).toBe("Dec 07 – Dec 20, 2026");
+    // Cross-year 2W block starting 2026-12-21 -> 2027-01-03
+    expect(formatUtcTimestamp(isoDateToEpochSeconds("2026-12-21"), "2W")).toBe(
+      "Dec 21, 2026 – Jan 03, 2027"
+    );
+
+    expect(formatUtcTimestamp(isoDateToEpochSeconds("2026-12-01"), "1M")).toBe("Dec 2026");
+    expect(formatUtcTimestamp(isoDateToEpochSeconds("2026-11-01"), "2M")).toBe("Nov–Dec 2026");
+    expect(formatUtcTimestamp(isoDateToEpochSeconds("2026-10-01"), "3M")).toBe("Q4 2026");
+    expect(formatUtcTimestamp(isoDateToEpochSeconds("2026-01-01"), "1Y")).toBe("2026");
+    expect(formatUtcTimestamp(isoDateToEpochSeconds("2026-01-01"), "2Y")).toBe("2026–2027");
+    expect(formatUtcTimestamp(isoDateToEpochSeconds("2025-01-01"), "3Y")).toBe("2025–2027");
+    expect(formatUtcTimestamp(isoDateToEpochSeconds("1926-01-01"), "3Y")).toBe("1926–1928");
+
+    expect(formatHistorySpan([{ time: -1325635200 }, { time: 1796860800 }])).toBe("1927–2026");
+    expect(formatHistorySpan([{ time: 1796860800 }])).toBe("2026");
+    expect(formatHistorySpan([])).toBeNull();
+
     expect(formatUtcTimeOnly("2026-12-10T19:05:12Z")).toBe("19:05:12 UTC");
     expect(formatUtcTimeOnly("invalid")).toBe("—");
   });

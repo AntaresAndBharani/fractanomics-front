@@ -13,9 +13,9 @@ import { OhlcLegend } from "./components/OhlcLegend";
 import { WatchlistRail } from "./components/WatchlistRail";
 import { useMarketData } from "./hooks/useMarketData";
 import { useTheme } from "./hooks/useTheme";
-import type { ChartType, CrosshairReadout } from "./types/market";
+import type { ChartType, CrosshairReadout, PriceScaleModeOption } from "./types/market";
 import { formatUtcTimeOnly } from "./utils/format";
-import { buildIndicatorMap } from "./utils/indicators";
+import { computeIndicators } from "./utils/indicators";
 
 export function App() {
   const { theme, toggleTheme } = useTheme();
@@ -38,6 +38,8 @@ export function App() {
   } = useMarketData();
 
   const [chartType, setChartType] = useState<ChartType>("candlestick");
+  const [priceScaleMode, setPriceScaleMode] = useState<PriceScaleModeOption>("linear");
+  const [fitAllTick, setFitAllTick] = useState(0);
   const [showVolume, setShowVolume] = useState(true);
   const [showSma20, setShowSma20] = useState(true);
   const [showEma50, setShowEma50] = useState(false);
@@ -51,11 +53,11 @@ export function App() {
   const candles = useMemo(() => candlesData?.candles ?? [], [candlesData]);
   const decimals = activeInstrument?.decimals ?? candlesData?.decimals ?? 2;
 
-  const indicatorLookup = useMemo(() => buildIndicatorMap(candles), [candles]);
+  const indicators = useMemo(() => computeIndicators(candles), [candles]);
   const defaultReadout: CrosshairReadout | null = useMemo(() => {
     if (!candles.length) return null;
     const latest = candles[candles.length - 1];
-    const ind = indicatorLookup.get(latest.time);
+    const ind = indicators.lookup.get(latest.time);
     return {
       time: latest.time,
       open: latest.open,
@@ -66,7 +68,7 @@ export function App() {
       sma20: ind?.sma20 ?? null,
       ema50: ind?.ema50 ?? null,
     };
-  }, [candles, indicatorLookup]);
+  }, [candles, indicators.lookup]);
 
   const showChartLoading =
     candlesLoading &&
@@ -137,6 +139,9 @@ export function App() {
                 setHoveredReadout(null);
                 setIntervalValue(tf);
               }}
+              onFitAll={() => setFitAllTick((t) => t + 1)}
+              priceScaleMode={priceScaleMode}
+              onPriceScaleModeChange={setPriceScaleMode}
               chartType={chartType}
               onChartTypeChange={setChartType}
               showVolume={showVolume}
@@ -159,9 +164,14 @@ export function App() {
             <div className="relative w-full h-[380px] sm:h-[440px]">
               {!showChartLoading && !showChartError && !showChartEmpty && (
                 <MarketChart
+                  symbol={activeSymbol}
+                  interval={interval}
                   candles={candles}
+                  indicators={indicators}
                   decimals={decimals}
                   chartType={chartType}
+                  priceScaleMode={priceScaleMode}
+                  fitAllTick={fitAllTick}
                   theme={theme}
                   showVolume={showVolume}
                   showSma20={showSma20}

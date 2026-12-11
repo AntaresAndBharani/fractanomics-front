@@ -1,5 +1,11 @@
+import { useMemo } from "react";
 import type { Candle, InstrumentSummary } from "../types/market";
-import { formatPrice, formatSignedChange, formatSignedPercent } from "../utils/format";
+import {
+  formatHistorySpan,
+  formatPrice,
+  formatSignedChange,
+  formatSignedPercent,
+} from "../utils/format";
 
 interface ChartHeaderProps {
   symbol: string;
@@ -26,6 +32,20 @@ export function ChartHeader({
   category,
   decimals: propDecimals,
 }: ChartHeaderProps) {
+  const { highRange, lowRange, historySpan } = useMemo(() => {
+    let hi: number | null = null;
+    let lo: number | null = null;
+    for (const bar of candles) {
+      if (hi === null || bar.high > hi) hi = bar.high;
+      if (lo === null || bar.low < lo) lo = bar.low;
+    }
+    return {
+      highRange: hi,
+      lowRange: lo,
+      historySpan: formatHistorySpan(candles),
+    };
+  }, [candles]);
+
   if (loading && !candles.length && !instrument) {
     return (
       <div className="p-4 border-b border-slate-200 dark:border-slate-800 animate-pulse flex flex-wrap items-center justify-between gap-4">
@@ -68,13 +88,6 @@ export function ChartHeader({
     ? "text-emerald-600 dark:text-emerald-400 border-emerald-500/60"
     : "text-rose-600 dark:text-rose-400 border-rose-500/60";
 
-  let highRange: number | null = null;
-  let lowRange: number | null = null;
-  for (const bar of candles) {
-    if (highRange === null || bar.high > highRange) highRange = bar.high;
-    if (lowRange === null || bar.low < lowRange) lowRange = bar.low;
-  }
-
   const feedLabel = provider ?? instrument?.provider ?? "market";
   const tickerLabel = upstreamSymbol ?? instrument?.upstream_symbol ?? symbol;
   const displayCategory = category ?? instrument?.category ?? "Market";
@@ -101,10 +114,17 @@ export function ChartHeader({
 
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
           <span>{displayCategory}</span>
+          {historySpan && (
+            <span>
+              History:{" "}
+              <strong className="text-slate-900 dark:text-slate-100">{historySpan}</strong> (
+              {candles.length.toLocaleString("en-US")} bars)
+            </span>
+          )}
           {highRange !== null && lowRange !== null && (
             <>
               <span>
-                Range H:{" "}
+                All-Time H:{" "}
                 <strong className="text-slate-900 dark:text-slate-100">
                   {formatPrice(highRange, decimals)}
                 </strong>
