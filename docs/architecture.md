@@ -33,7 +33,7 @@ flowchart LR
   App -->|"Computes SMA20/EMA50 once per dataset"| Indicators
   App -->|"Converts UTC epochs to BusinessDay & formats 1D-3Y labels"| Formatter
   App -->|"Renders canvas, Log/Lin scale, All fit & crosshair"| Chart
-  App -->|"60s timer: /api/v1/markets | symbol/tf/refresh: /candles"| ApiClient
+  App -->|"60s timer: /api/v1/markets; symbol/tf/refresh: /candles"| ApiClient
   ApiClient -->|"Same-origin HTTPS GET /api/*"| ApiProxy
   App -->|"Initial SPA & gzipped static assets"| Nginx
   Entrypoint -->|"Renders default.conf on boot using BACKEND_URL & PORT"| Nginx
