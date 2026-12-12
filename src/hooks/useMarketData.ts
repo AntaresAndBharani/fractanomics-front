@@ -4,6 +4,10 @@ import type { CandlesResponse, InstrumentSummary, Interval } from "../types/mark
 
 const AUTO_REFRESH_SECONDS = 60;
 
+export interface MarketDataOptions {
+  loadCandlesEnabled?: boolean;
+}
+
 export interface MarketDataState {
   activeSymbol: string;
   interval: Interval;
@@ -17,6 +21,7 @@ export interface MarketDataState {
   candlesError: string | null;
   lastUpdated: string | null;
   countdown: number;
+  refreshTick: number;
   setActiveSymbol: (symbol: string) => void;
   setIntervalValue: (interval: Interval) => void;
   refresh: () => void;
@@ -38,8 +43,11 @@ function isAbortError(err: unknown): boolean {
 
 export function useMarketData(
   initialSymbol = "US500",
-  initialInterval: Interval = "1D"
+  initialInterval: Interval = "1D",
+  options: MarketDataOptions = {}
 ): MarketDataState {
+  const loadCandlesEnabled = options.loadCandlesEnabled ?? true;
+
   const [activeSymbol, setActiveSymbolState] = useState(initialSymbol);
   const [interval, setIntervalState] = useState<Interval>(initialInterval);
 
@@ -50,7 +58,7 @@ export function useMarketData(
   const [marketsError, setMarketsError] = useState<string | null>(null);
 
   const [candlesData, setCandlesData] = useState<CandlesResponse | null>(null);
-  const [candlesLoading, setCandlesLoading] = useState(true);
+  const [candlesLoading, setCandlesLoading] = useState(loadCandlesEnabled);
   const [candlesError, setCandlesError] = useState<string | null>(null);
 
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
@@ -59,6 +67,7 @@ export function useMarketData(
 
   const marketsAbortRef = useRef<AbortController | null>(null);
   const candlesAbortRef = useRef<AbortController | null>(null);
+  const lastLoadedCandleKeyRef = useRef<string | null>(null);
 
   const loadMarkets = useCallback(async (background: boolean) => {
     marketsAbortRef.current?.abort();
@@ -88,7 +97,12 @@ export function useMarketData(
   }, []);
 
   const loadCandles = useCallback(
-    async (symbol: string, tf: Interval, background: boolean) => {
+    async (
+      symbol: string,
+      tf: Interval,
+      tick: number,
+      background: boolean
+    ) => {
       candlesAbortRef.current?.abort();
       const controller = new AbortController();
       candlesAbortRef.current = controller;
@@ -101,11 +115,13 @@ export function useMarketData(
       try {
         const res = await fetchCandles(symbol, tf, controller.signal);
         if (controller.signal.aborted) return;
+        lastLoadedCandleKeyRef.current = `${symbol}:${tf}:${tick}`;
         setCandlesData(res);
         setCandlesError(null);
         setLastUpdated((prev) => prev ?? res.updated_at);
       } catch (err) {
         if (isAbortError(err) || controller.signal.aborted) return;
+        lastLoadedCandleKeyRef.current = null;
         setCandlesError(toErrorMessage(err));
         if (!background) {
           setCandlesData(null);
@@ -125,11 +141,18 @@ export function useMarketData(
     return () => marketsAbortRef.current?.abort();
   }, [loadMarkets, refreshTick]);
 
-  // Candles fetch on symbol/interval/manual refresh
+  // Candles fetch on symbol/interval/manual refresh when Terminal view is active
   useEffect(() => {
-    void loadCandles(activeSymbol, interval, false);
+    if (!loadCandlesEnabled) {
+      return () => candlesAbortRef.current?.abort();
+    }
+    const desiredKey = `${activeSymbol}:${interval}:${refreshTick}`;
+    if (lastLoadedCandleKeyRef.current === desiredKey) {
+      return undefined;
+    }
+    void loadCandles(activeSymbol, interval, refreshTick, false);
     return () => candlesAbortRef.current?.abort();
-  }, [activeSymbol, interval, loadCandles, refreshTick]);
+  }, [activeSymbol, interval, loadCandles, refreshTick, loadCandlesEnabled]);
 
   // 60s visibility-aware auto-refresh tick (live watchlist quotes only)
   useEffect(() => {
@@ -150,6 +173,7 @@ export function useMarketData(
   const setActiveSymbol = useCallback(
     (symbol: string) => {
       if (symbol === activeSymbol) return;
+      lastLoadedCandleKeyRef.current = null;
       setActiveSymbolState(symbol);
       setCandlesLoading(true);
       setCandlesData(null);
@@ -162,6 +186,7 @@ export function useMarketData(
   const setIntervalValue = useCallback(
     (nextInterval: Interval) => {
       if (nextInterval === interval) return;
+      lastLoadedCandleKeyRef.current = null;
       setIntervalState(nextInterval);
       setCandlesLoading(true);
       setCandlesData(null);
@@ -189,6 +214,7 @@ export function useMarketData(
     candlesError,
     lastUpdated,
     countdown,
+    refreshTick,
     setActiveSymbol,
     setIntervalValue,
     refresh,

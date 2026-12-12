@@ -1,5 +1,6 @@
 import { Moon, RefreshCw, Sun } from "lucide-react";
 import type { ThemeMode } from "../types/market";
+import type { AppView } from "../utils/urlState";
 
 interface HeaderProps {
   theme: ThemeMode;
@@ -8,6 +9,10 @@ interface HeaderProps {
   countdown: number;
   isRefreshing: boolean;
   statusTone: "healthy" | "stale" | "error";
+  activeView?: AppView;
+  onSelectView?: (view: AppView) => void;
+  wide?: boolean;
+  comparatorHref?: string;
 }
 
 export function Header({
@@ -17,6 +22,10 @@ export function Header({
   countdown,
   isRefreshing,
   statusTone,
+  activeView = "terminal",
+  onSelectView,
+  wide = false,
+  comparatorHref = "/comparator",
 }: HeaderProps) {
   const dotColor =
     statusTone === "error"
@@ -25,21 +34,77 @@ export function Header({
         ? "bg-amber-500"
         : "bg-emerald-500";
 
+  const handleNavClick = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    targetView: AppView
+  ) => {
+    if (
+      !onSelectView ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    onSelectView(targetView);
+  };
+
   return (
     <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] px-4 py-3">
-      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
-            F
+      <div
+        className={`${
+          wide ? "max-w-[1680px]" : "max-w-7xl"
+        } mx-auto flex flex-wrap items-center justify-between gap-3`}
+      >
+        <div className="flex flex-wrap items-center gap-4 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
+              F
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                Fractanomics
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                Global Macro &amp; Crypto Market Terminal
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h1 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
-              Fractanomics
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              Global Macro &amp; Crypto Market Terminal
-            </p>
-          </div>
+
+          {onSelectView && (
+            <nav
+              aria-label="Primary views"
+              className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] p-0.5"
+            >
+              <a
+                href="/"
+                aria-current={activeView === "terminal" ? "page" : undefined}
+                onClick={(e) => handleNavClick(e, "terminal")}
+                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                  activeView === "terminal"
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                }`}
+              >
+                Terminal
+              </a>
+              <a
+                href={comparatorHref}
+                aria-current={activeView === "comparator" ? "page" : undefined}
+                onClick={(e) => handleNavClick(e, "comparator")}
+                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                  activeView === "comparator"
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                }`}
+              >
+                Comparator
+              </a>
+            </nav>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

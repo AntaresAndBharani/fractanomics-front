@@ -31,5 +31,6 @@ if (typeof window.matchMedia === "undefined") {
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  window.history.replaceState(null, "", "/");
   document.documentElement.classList.add("dark");
 });

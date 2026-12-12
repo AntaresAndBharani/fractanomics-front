@@ -1,0 +1,325 @@
+import { useMemo, useState } from "react";
+import { AlertTriangle, ChevronDown, ChevronUp, Link2, Unlink2 } from "lucide-react";
+import {
+  SUPPORTED_INTERVALS,
+  type InstrumentSummary,
+  type Interval,
+  type PriceScaleModeOption,
+  type ThemeMode,
+} from "../types/market";
+import {
+  ZOOM_RANGE_PRESETS,
+  getAssetColor,
+  type ZoomRangePreset,
+} from "../utils/comparator";
+
+interface ComparatorToolbarProps {
+  instruments: readonly InstrumentSummary[];
+  catalogSymbols: readonly string[];
+  baseSymbol: string;
+  selectedAssets: readonly string[];
+  errorsBySymbol: Readonly<Record<string, string>>;
+  interval: Interval;
+  activePreset: ZoomRangePreset | null;
+  scale: PriceScaleModeOption;
+  syncEnabled: boolean;
+  theme: ThemeMode;
+  onBaseChange: (nextBase: string) => void;
+  onToggleAsset: (symbol: string) => void;
+  onSelectAllAssets: () => void;
+  onClearAssets: () => void;
+  onIntervalChange: (interval: Interval) => void;
+  onSelectZoomPreset: (preset: ZoomRangePreset) => void;
+  onScaleChange: (scale: PriceScaleModeOption) => void;
+  onToggleSync: () => void;
+}
+
+const PRESET_LABELS: Readonly<Record<ZoomRangePreset, string>> = {
+  "1Y": "1Y",
+  "3Y": "3Y",
+  "5Y": "5Y",
+  "10Y": "10Y",
+  ALL: "All",
+};
+
+export function ComparatorToolbar({
+  instruments,
+  catalogSymbols,
+  baseSymbol,
+  selectedAssets,
+  errorsBySymbol,
+  interval,
+  activePreset,
+  scale,
+  syncEnabled,
+  theme,
+  onBaseChange,
+  onToggleAsset,
+  onSelectAllAssets,
+  onClearAssets,
+  onIntervalChange,
+  onSelectZoomPreset,
+  onScaleChange,
+  onToggleSync,
+}: ComparatorToolbarProps) {
+  const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
+
+  const instrumentBySymbol = useMemo(
+    () => new Map(instruments.map((inst) => [inst.symbol, inst])),
+    [instruments]
+  );
+
+  const selectedSet = useMemo(() => new Set(selectedAssets), [selectedAssets]);
+  const comparedCandidates = useMemo(
+    () => catalogSymbols.filter((sym) => sym !== baseSymbol),
+    [catalogSymbols, baseSymbol]
+  );
+
+  const allSelected =
+    comparedCandidates.length > 0 &&
+    comparedCandidates.every((sym) => selectedSet.has(sym));
+
+  return (
+    <section
+      aria-label="Asset comparator controls"
+      className="sticky top-0 z-20 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden"
+    >
+      {/* Row 1: Base selector + color-coded asset toggle chips */}
+      <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-2 shrink-0">
+            <label
+              htmlFor="comparator-base-select"
+              className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+            >
+              Base (1.000)
+            </label>
+            <select
+              id="comparator-base-select"
+              aria-label="Base asset"
+              value={baseSymbol}
+              onChange={(e) => onBaseChange(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              {catalogSymbols.map((sym) => {
+                const inst = instrumentBySymbol.get(sym);
+                return (
+                  <option key={sym} value={sym}>
+                    {inst ? `${sym} — ${inst.name}` : sym}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          <div className="h-5 w-px bg-slate-200 dark:bg-slate-800 hidden sm:block" />
+
+          <div
+            className="flex flex-wrap items-center gap-1.5 min-w-0"
+            role="group"
+            aria-label="Compared assets"
+          >
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
+              Compare
+            </span>
+            {comparedCandidates.map((sym) => {
+              const active = selectedSet.has(sym);
+              const color = getAssetColor(sym, theme);
+              const errorMsg = errorsBySymbol[sym];
+              const instName = instrumentBySymbol.get(sym)?.name;
+              return (
+                <button
+                  key={sym}
+                  type="button"
+                  data-testid={`comparator-chip-${sym}`}
+                  aria-pressed={active}
+                  title={
+                    errorMsg
+                      ? `${sym}: ${errorMsg}`
+                      : instName
+                        ? `Toggle ${sym} (${instName})`
+                        : `Toggle ${sym}`
+                  }
+                  onClick={() => onToggleAsset(sym)}
+                  style={active ? { borderColor: color } : undefined}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-slate-200/80 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                      : "border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 opacity-70 hover:opacity-100"
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: color }}
+                    aria-hidden="true"
+                  />
+                  <span className="font-mono">{sym}</span>
+                  {errorMsg && (
+                    <AlertTriangle
+                      className="w-3.5 h-3.5 text-amber-500 shrink-0"
+                      aria-label={`${sym} failed to load`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={onSelectAllAssets}
+              disabled={allSelected}
+              aria-label="Select all compared assets"
+              className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-medium transition-colors"
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={onClearAssets}
+              disabled={selectedAssets.length === 0}
+              aria-label="Clear compared assets"
+              className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-medium transition-colors"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setMobileControlsOpen((open) => !open)}
+          aria-expanded={mobileControlsOpen}
+          className="sm:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-xs font-medium text-slate-800 dark:text-slate-200"
+        >
+          <span>Controls</span>
+          {mobileControlsOpen ? (
+            <ChevronUp className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronDown className="w-3.5 h-3.5" />
+          )}
+        </button>
+      </div>
+
+      {/* Row 2: Timeframes, Quick Zoom Presets, Lin/Log Scale, Sync Toggle */}
+      <div
+        className={`${
+          mobileControlsOpen ? "flex" : "hidden"
+        } sm:flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-slate-50 dark:bg-[#101725]`}
+      >
+        <div className="flex items-center gap-2 min-w-0 overflow-x-auto whitespace-nowrap">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
+            Interval
+          </span>
+          <div
+            className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] p-0.5 shrink-0"
+            role="group"
+            aria-label="Comparator timeframe"
+          >
+            {SUPPORTED_INTERVALS.map((tf) => {
+              const active = tf === interval;
+              return (
+                <button
+                  key={tf}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onIntervalChange(tf)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-mono font-medium transition-colors ${
+                    active
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
+                  }`}
+                >
+                  {tf}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Zoom
+            </span>
+            <div
+              className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] p-0.5"
+              role="group"
+              aria-label="Quick zoom range"
+            >
+              {ZOOM_RANGE_PRESETS.map((preset) => {
+                const active = activePreset === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-label={`Zoom ${PRESET_LABELS[preset]}`}
+                    aria-pressed={active}
+                    onClick={() => onSelectZoomPreset(preset)}
+                    className={`px-2 py-1 rounded-md text-xs font-mono font-medium transition-colors ${
+                      active
+                        ? "bg-blue-600 text-white"
+                        : "text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
+                    }`}
+                  >
+                    {PRESET_LABELS[preset]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 hidden md:block" />
+
+          <div
+            className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] p-0.5"
+            role="group"
+            aria-label="Comparator Y scale"
+          >
+            {(
+              [
+                { id: "linear", label: "Lin" },
+                { id: "log", label: "Log" },
+              ] as const
+            ).map((opt) => {
+              const active = scale === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onScaleChange(opt.id)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={syncEnabled}
+            aria-label="Synchronize charts"
+            onClick={onToggleSync}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition-colors ${
+              syncEnabled
+                ? "bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border-blue-500"
+                : "border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            {syncEnabled ? (
+              <Link2 className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+            ) : (
+              <Unlink2 className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span>{syncEnabled ? "Sync: ON" : "Sync: OFF"}</span>
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
