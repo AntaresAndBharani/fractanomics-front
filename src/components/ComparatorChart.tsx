@@ -90,6 +90,7 @@ export function ComparatorChart({
   const expectedProgrammaticRangeRef = useRef<{ from: string; to: string } | null>(
     null
   );
+  const isApplyingProgrammaticChangeRef = useRef(false);
   const suppressCrosshairEchoRef = useRef(false);
   const lastEmittedHoverRef = useRef<string | null>(null);
   const lastAppliedIntervalRef = useRef<Interval | null>(null);
@@ -106,8 +107,7 @@ export function ComparatorChart({
     dataRef.current = data;
     sharedDatesRef.current = sharedUnionIsoDates;
     syncBusRef.current = syncBus;
-    plottedSymbolsRef.current = plottedSymbols;
-  }, [interval, scale, data, sharedUnionIsoDates, syncBus, plottedSymbols]);
+  }, [interval, scale, data, sharedUnionIsoDates, syncBus]);
 
   const isEmptySelection = selectedAssetCount === 0;
   const showEmpty =
@@ -140,10 +140,15 @@ export function ComparatorChart({
     const container = containerRef.current;
     if (!container) return;
 
+    const baseOpts = getBaseChartOptions(theme, intervalRef);
     const chart = createChart(container, {
       width: container.clientWidth || 640,
       height: container.clientHeight || 480,
-      ...getBaseChartOptions(theme, intervalRef),
+      ...baseOpts,
+      timeScale: {
+        ...baseOpts.timeScale,
+        lockVisibleTimeRangeOnResize: true,
+      },
     });
     chartRef.current = chart;
 
@@ -154,8 +159,26 @@ export function ComparatorChart({
           : PriceScaleMode.Normal,
     });
 
+    const isNearProgrammaticRange = (
+      from: string,
+      to: string,
+      expected: { from: string; to: string }
+    ): boolean => {
+      if (expected.from === from && expected.to === to) {
+        return true;
+      }
+      const f1 = isoDateToEpochSeconds(from);
+      const t1 = isoDateToEpochSeconds(to);
+      const ef = isoDateToEpochSeconds(expected.from);
+      const et = isoDateToEpochSeconds(expected.to);
+      const span = Math.max(86400 * 30, Math.abs(et - ef));
+      const tolerance = Math.max(86400 * 14, span * 0.08);
+      return Math.abs(f1 - ef) <= tolerance && Math.abs(t1 - et) <= tolerance;
+    };
+
     const applyVisibleRangeProgrammatically = (from: string, to: string) => {
       expectedProgrammaticRangeRef.current = { from, to };
+      isApplyingProgrammaticChangeRef.current = true;
       try {
         chart.timeScale().setVisibleRange({
           from: from as Time,
@@ -163,6 +186,8 @@ export function ComparatorChart({
         });
       } catch {
         expectedProgrammaticRangeRef.current = null;
+      } finally {
+        isApplyingProgrammaticChangeRef.current = false;
       }
     };
 
@@ -171,19 +196,61 @@ export function ComparatorChart({
         dates.length > 0
           ? { from: dates[0], to: dates[dates.length - 1] }
           : null;
-      chart.timeScale().fitContent();
+      isApplyingProgrammaticChangeRef.current = true;
+      try {
+        chart.timeScale().fitContent();
+      } finally {
+        isApplyingProgrammaticChangeRef.current = false;
+      }
+    };
+
+    const resizeChartPreservingRange = (width: number, height: number) => {
+      const targetWidth = Math.floor(width);
+      const targetHeight = Math.floor(height);
+      if (targetWidth <= 0 || targetHeight <= 0) return;
+
+      let prevRange: { from: string; to: string } | null = null;
+      if (plottedSymbolsRef.current.length > 0) {
+        try {
+          const current = chart.timeScale().getVisibleRange();
+          if (current) {
+            const from = timeToIsoDate(current.from);
+            const to = timeToIsoDate(current.to);
+            if (from && to) {
+              prevRange = { from, to };
+            }
+          }
+        } catch {
+          prevRange = null;
+        }
+      }
+
+      isApplyingProgrammaticChangeRef.current = true;
+      try {
+        chart.applyOptions({
+          width: targetWidth,
+          height: targetHeight,
+        });
+      } finally {
+        isApplyingProgrammaticChangeRef.current = false;
+      }
+
+      if (prevRange) {
+        applyVisibleRangeProgrammatically(prevRange.from, prevRange.to);
+      }
     };
 
     const handleVisibleTimeRangeChange = (
       range: { from: Time; to: Time } | null
     ) => {
+      if (isApplyingProgrammaticChangeRef.current) return;
       if (!range || plottedSymbolsRef.current.length === 0) return;
       const from = timeToIsoDate(range.from);
       const to = timeToIsoDate(range.to);
       if (!from || !to) return;
       const expected = expectedProgrammaticRangeRef.current;
       expectedProgrammaticRangeRef.current = null;
-      if (expected && expected.from === from && expected.to === to) {
+      if (expected && isNearProgrammaticRange(from, to, expected)) {
         return;
       }
       syncBusRef.current.onVisibleTimeRangeChange(period, { from, to });
@@ -236,9 +303,14 @@ export function ComparatorChart({
         if (dates.length === 0) return;
 
         const width = containerRef.current?.clientWidth || 800;
-        chart.timeScale().applyOptions({
-          minBarSpacing: computeMinBarSpacing(width, dates.length),
-        });
+        isApplyingProgrammaticChangeRef.current = true;
+        try {
+          chart.timeScale().applyOptions({
+            minBarSpacing: computeMinBarSpacing(width, dates.length),
+          });
+        } finally {
+          isApplyingProgrammaticChangeRef.current = false;
+        }
 
         if (preset === "ALL" || dates.length <= 1) {
           fitContentProgrammatically(dates);
@@ -253,13 +325,17 @@ export function ComparatorChart({
           from: resolved.from,
           to: resolved.to,
         };
+        isApplyingProgrammaticChangeRef.current = true;
         try {
           chart.timeScale().setVisibleRange({
             from: resolved.from as Time,
             to: resolved.to as Time,
           });
         } catch {
+          isApplyingProgrammaticChangeRef.current = false;
           fitContentProgrammatically(dates);
+        } finally {
+          isApplyingProgrammaticChangeRef.current = false;
         }
       },
       syncCrosshair: (isoDate) => {
@@ -298,12 +374,7 @@ export function ComparatorChart({
       const entry = entries[0];
       if (!entry) return;
       const { width, height } = entry.contentRect;
-      if (width > 0 && height > 0) {
-        chart.applyOptions({
-          width: Math.floor(width),
-          height: Math.floor(height),
-        });
-      }
+      resizeChartPreservingRange(width, height);
     });
     observer.observe(container);
 
@@ -311,6 +382,7 @@ export function ComparatorChart({
       syncBusRef.current.register(period, null);
       observer.disconnect();
       expectedProgrammaticRangeRef.current = null;
+      isApplyingProgrammaticChangeRef.current = false;
       const ts = chart.timeScale() as {
         unsubscribeVisibleTimeRangeChange?: (
           cb: typeof handleVisibleTimeRangeChange
@@ -322,10 +394,11 @@ export function ComparatorChart({
       if (typeof chart.unsubscribeCrosshairMove === "function") {
         chart.unsubscribeCrosshairMove(handleCrosshairMove);
       }
-      chart.remove();
       chartRef.current = null;
+      chart.remove();
       activeSeriesRef.current = [];
       plottedSeriesRef.current = [];
+      plottedSymbolsRef.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [period]);
@@ -334,26 +407,70 @@ export function ComparatorChart({
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    chart.applyOptions(getBaseChartOptions(theme, intervalRef));
-    chart.priceScale("right", 0).applyOptions({
-      mode:
-        scale === "log"
-          ? PriceScaleMode.Logarithmic
-          : PriceScaleMode.Normal,
-    });
+    const baseOpts = getBaseChartOptions(theme, intervalRef);
+    isApplyingProgrammaticChangeRef.current = true;
+    try {
+      chart.applyOptions({
+        ...baseOpts,
+        timeScale: {
+          ...baseOpts.timeScale,
+          lockVisibleTimeRangeOnResize: true,
+        },
+      });
+      chart.priceScale("right", 0).applyOptions({
+        mode:
+          scale === "log"
+            ? PriceScaleMode.Logarithmic
+            : PriceScaleMode.Normal,
+      });
+    } finally {
+      isApplyingProgrammaticChangeRef.current = false;
+    }
   }, [theme, scale, interval]);
 
-  // Ensure chart resizes immediately when Maximize/Minimize toggles
+  // Ensure chart resizes cleanly while preserving visible time range when Maximize/Minimize toggles
   useEffect(() => {
     const chart = chartRef.current;
     const container = containerRef.current;
     if (!chart || !container) return;
     const raf = window.requestAnimationFrame(() => {
-      if (container.clientWidth > 0 && container.clientHeight > 0) {
-        chart.applyOptions({
-          width: Math.floor(container.clientWidth),
-          height: Math.floor(container.clientHeight),
-        });
+      if (chartRef.current !== chart) return;
+      const w = Math.floor(container.clientWidth);
+      const h = Math.floor(container.clientHeight);
+      if (w <= 0 || h <= 0) return;
+
+      let prevRange: { from: string; to: string } | null = null;
+      if (plottedSymbolsRef.current.length > 0) {
+        try {
+          const current = chart.timeScale().getVisibleRange();
+          if (current) {
+            const from = timeToIsoDate(current.from);
+            const to = timeToIsoDate(current.to);
+            if (from && to) {
+              prevRange = { from, to };
+            }
+          }
+        } catch {
+          prevRange = null;
+        }
+      }
+
+      isApplyingProgrammaticChangeRef.current = true;
+      try {
+        chart.applyOptions({ width: w, height: h });
+        if (prevRange) {
+          expectedProgrammaticRangeRef.current = prevRange;
+          try {
+            chart.timeScale().setVisibleRange({
+              from: prevRange.from as Time,
+              to: prevRange.to as Time,
+            });
+          } catch {
+            expectedProgrammaticRangeRef.current = null;
+          }
+        }
+      } finally {
+        isApplyingProgrammaticChangeRef.current = false;
       }
     });
     return () => window.cancelAnimationFrame(raf);
@@ -364,102 +481,117 @@ export function ComparatorChart({
     const chart = chartRef.current;
     if (!chart) return;
 
-    const containerHeight = containerRef.current?.clientHeight;
-    if (containerHeight && containerHeight > 0) {
-      chart.applyOptions({ height: Math.floor(containerHeight) });
-    }
-
     const activeSeries: ISeriesApi<"Line">[] = [];
     const plottedSeries: Array<{ symbol: string; series: ISeriesApi<"Line"> }> = [];
     const isIntervalOrInitial = lastAppliedIntervalRef.current !== interval;
 
-    if (!loading && !showEmpty && plottedSymbols.length > 0) {
-      const timelineDates =
-        sharedUnionIsoDates.length > 0 ? sharedUnionIsoDates : data.unionIsoDates;
-      const width = containerRef.current?.clientWidth || 800;
-      chart.timeScale().applyOptions({
-        minBarSpacing: computeMinBarSpacing(width, timelineDates.length),
-      });
-
-      // Invisible whitespace timeline anchor so 50, 200, and 1000 charts share identical dates
-      if (timelineDates.length > 0) {
-        const anchorSeries = chart.addSeries(
-          LineSeries,
-          {
-            lastValueVisible: false,
-            priceLineVisible: false,
-            crosshairMarkerVisible: false,
-            autoscaleInfoProvider: () => null,
-          },
-          0
-        );
-        anchorSeries.setData(
-          timelineDates.map((iso) => ({ time: iso as Time }))
-        );
-        activeSeries.push(anchorSeries);
+    isApplyingProgrammaticChangeRef.current = true;
+    try {
+      const containerHeight = containerRef.current?.clientHeight;
+      if (containerHeight && containerHeight > 0) {
+        chart.applyOptions({ height: Math.floor(containerHeight) });
       }
 
-      let baselineAttached = false;
-      for (const sym of plottedSymbols) {
-        const points = data.seriesBySymbol[sym];
-        if (!points || points.length === 0) continue;
+      if (!loading && !showEmpty && plottedSymbols.length > 0) {
+        const timelineDates =
+          sharedUnionIsoDates.length > 0 ? sharedUnionIsoDates : data.unionIsoDates;
+        const width = containerRef.current?.clientWidth || 800;
+        chart.timeScale().applyOptions({
+          minBarSpacing: computeMinBarSpacing(width, timelineDates.length),
+        });
 
-        const lineSeries = chart.addSeries(
-          LineSeries,
-          {
-            color: getAssetColor(sym, theme),
-            lineWidth: 2,
-            priceFormat: {
-              type: "price",
-              precision: 3,
-              minMove: 0.001,
+        // Invisible whitespace timeline anchor so 50, 200, and 1000 charts share identical dates
+        if (timelineDates.length > 0) {
+          const anchorSeries = chart.addSeries(
+            LineSeries,
+            {
+              lastValueVisible: false,
+              priceLineVisible: false,
+              crosshairMarkerVisible: false,
+              autoscaleInfoProvider: () => null,
             },
-            priceLineVisible: false,
-            lastValueVisible: true,
-          },
-          0
-        );
-        lineSeries.setData(
-          points.map((pt) => ({
-            time: pt.isoDate as Time,
-            value: pt.value,
-          }))
-        );
-
-        if (!baselineAttached) {
-          lineSeries.createPriceLine({
-            price: 1,
-            color: "#64748b",
-            lineWidth: 1,
-            lineStyle: LineStyle.Dashed,
-            axisLabelVisible: true,
-            title: "1.000",
-          });
-          baselineAttached = true;
+            0
+          );
+          anchorSeries.setData(
+            timelineDates.map((iso) => ({ time: iso as Time }))
+          );
+          activeSeries.push(anchorSeries);
         }
 
-        activeSeries.push(lineSeries);
-        plottedSeries.push({ symbol: sym, series: lineSeries });
-      }
+        let baselineAttached = false;
+        for (const sym of plottedSymbols) {
+          const points = data.seriesBySymbol[sym];
+          if (!points || points.length === 0) continue;
 
-      chart.priceScale("right", 0).applyOptions({
-        mode:
-          scaleRef.current === "log"
-            ? PriceScaleMode.Logarithmic
-            : PriceScaleMode.Normal,
-      });
+          const lineSeries = chart.addSeries(
+            LineSeries,
+            {
+              color: getAssetColor(sym, theme),
+              lineWidth: 2,
+              priceFormat: {
+                type: "price",
+                precision: 3,
+                minMove: 0.001,
+              },
+              priceLineVisible: false,
+              lastValueVisible: true,
+            },
+            0
+          );
+          lineSeries.setData(
+            points.map((pt) => ({
+              time: pt.isoDate as Time,
+              value: pt.value,
+            }))
+          );
 
-      activeSeriesRef.current = activeSeries;
-      plottedSeriesRef.current = plottedSeries;
+          if (!baselineAttached) {
+            lineSeries.createPriceLine({
+              price: 1,
+              color: "#64748b",
+              lineWidth: 1,
+              lineStyle: LineStyle.Dashed,
+              axisLabelVisible: true,
+              title: "1.000",
+            });
+            baselineAttached = true;
+          }
 
-      const applyRebuildRange = (from: string, to: string) => {
-        expectedProgrammaticRangeRef.current = { from, to };
-        try {
-          chart.timeScale().setVisibleRange({
-            from: from as Time,
-            to: to as Time,
-          });
-        } catch {
+          activeSeries.push(lineSeries);
+          plottedSeries.push({ symbol: sym, series: lineSeries });
+        }
+
+        chart.priceScale("right", 0).applyOptions({
+          mode:
+            scaleRef.current === "log"
+              ? PriceScaleMode.Logarithmic
+              : PriceScaleMode.Normal,
+        });
+
+        activeSeriesRef.current = activeSeries;
+        plottedSeriesRef.current = plottedSeries;
+        plottedSymbolsRef.current = plottedSeries.map((item) => item.symbol);
+
+        const applyRebuildRange = (from: string, to: string) => {
+          expectedProgrammaticRangeRef.current = { from, to };
+          try {
+            chart.timeScale().setVisibleRange({
+              from: from as Time,
+              to: to as Time,
+            });
+          } catch {
+            expectedProgrammaticRangeRef.current =
+              timelineDates.length > 0
+                ? {
+                    from: timelineDates[0],
+                    to: timelineDates[timelineDates.length - 1],
+                  }
+                : null;
+            chart.timeScale().fitContent();
+          }
+        };
+
+        const fitRebuildContent = () => {
           expectedProgrammaticRangeRef.current =
             timelineDates.length > 0
               ? {
@@ -468,62 +600,63 @@ export function ComparatorChart({
                 }
               : null;
           chart.timeScale().fitContent();
-        }
-      };
+        };
 
-      const fitRebuildContent = () => {
-        expectedProgrammaticRangeRef.current =
-          timelineDates.length > 0
-            ? {
-                from: timelineDates[0],
-                to: timelineDates[timelineDates.length - 1],
-              }
-            : null;
-        chart.timeScale().fitContent();
-      };
-
-      if (isIntervalOrInitial || !savedRangeRef.current) {
-        lastAppliedIntervalRef.current = interval;
-        const defaultPreset = getDefaultZoomPreset(interval);
-        if (defaultPreset === "ALL" || timelineDates.length <= 1) {
-          fitRebuildContent();
-        } else {
-          const resolved = resolvePresetIsoRange(timelineDates, defaultPreset);
-          if (resolved) {
-            applyRebuildRange(resolved.from, resolved.to);
-          } else {
+        if (isIntervalOrInitial || !savedRangeRef.current) {
+          lastAppliedIntervalRef.current = interval;
+          const defaultPreset = getDefaultZoomPreset(interval);
+          if (defaultPreset === "ALL" || timelineDates.length <= 1) {
             fitRebuildContent();
+          } else {
+            const resolved = resolvePresetIsoRange(timelineDates, defaultPreset);
+            if (resolved) {
+              applyRebuildRange(resolved.from, resolved.to);
+            } else {
+              fitRebuildContent();
+            }
           }
+        } else {
+          applyRebuildRange(savedRangeRef.current.from, savedRangeRef.current.to);
         }
       } else {
-        applyRebuildRange(savedRangeRef.current.from, savedRangeRef.current.to);
+        activeSeriesRef.current = [];
+        plottedSeriesRef.current = [];
+        plottedSymbolsRef.current = [];
       }
-    } else {
-      activeSeriesRef.current = [];
-      plottedSeriesRef.current = [];
+    } finally {
+      isApplyingProgrammaticChangeRef.current = false;
     }
 
     return () => {
+      if (chartRef.current !== chart) {
+        return;
+      }
+      isApplyingProgrammaticChangeRef.current = true;
       try {
-        const range = chart.timeScale().getVisibleRange();
-        if (range) {
-          const from = timeToIsoDate(range.from);
-          const to = timeToIsoDate(range.to);
-          savedRangeRef.current = from && to ? { from, to } : null;
-        }
-      } catch {
-        savedRangeRef.current = null;
-      }
-
-      for (let i = activeSeries.length - 1; i >= 0; i--) {
         try {
-          chart.removeSeries(activeSeries[i]);
+          const range = chart.timeScale().getVisibleRange();
+          if (range) {
+            const from = timeToIsoDate(range.from);
+            const to = timeToIsoDate(range.to);
+            savedRangeRef.current = from && to ? { from, to } : null;
+          }
         } catch {
-          // Chart may already be disposed on unmount
+          savedRangeRef.current = null;
         }
+
+        for (let i = activeSeries.length - 1; i >= 0; i--) {
+          try {
+            chart.removeSeries(activeSeries[i]);
+          } catch {
+            // Chart may already be disposed on unmount
+          }
+        }
+        activeSeriesRef.current = [];
+        plottedSeriesRef.current = [];
+        plottedSymbolsRef.current = [];
+      } finally {
+        isApplyingProgrammaticChangeRef.current = false;
       }
-      activeSeriesRef.current = [];
-      plottedSeriesRef.current = [];
     };
   }, [data, sharedUnionIsoDates, plottedSymbols, interval, theme, loading, showEmpty]);
 
@@ -567,9 +700,7 @@ export function ComparatorChart({
 
           <div className="flex items-center gap-2">
             <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-              {loading
-                ? "Loading…"
-                : `${plottedSymbols.length} ${plottedSymbols.length === 1 ? "series" : "series"}`}
+              {loading ? "Loading…" : `${plottedSymbols.length} series`}
             </span>
             {isMaximized && (
               <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">

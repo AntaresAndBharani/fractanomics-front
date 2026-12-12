@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import {
   CandlestickSeries,
   HistogramSeries,
@@ -97,7 +97,7 @@ export function MarketChart({
   const savedLogicalRangeRef = useRef<LogicalRange | null>(null);
   const lastFitAllTickRef = useRef(fitAllTick);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     candleByIsoDateRef.current = candleByIsoDate;
     indicatorLookupRef.current = indicators.lookup;
     heikinAshiByTimeRef.current = indicators.heikinAshiByTime;

@@ -166,9 +166,24 @@ describe("ComparatorChart real lightweight-charts v5.4.0 lifecycle", () => {
       expect(screen.getByTestId("comparator-canvas-1000").querySelector("canvas")).not.toBeNull();
     });
 
-    // Exercise zoom presets, Log scale, Maximize/Esc, and Base swap against real lightweight-charts v5
-    await user.click(screen.getByRole("button", { name: "Zoom 1Y" }));
+    // Wait for real lightweight-charts RAF draw pass — default Zoom 5Y must remain active
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    expect(screen.getByRole("button", { name: "Zoom 5Y" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // Click Zoom All, wait for RAF, toggle theme + Base -> Zoom All must stay active
     await user.click(screen.getByRole("button", { name: "Zoom All" }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    expect(screen.getByRole("button", { name: "Zoom All" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
 
     rerender(
       <ComparatorView
@@ -188,12 +203,49 @@ describe("ComparatorChart real lightweight-charts v5.4.0 lifecycle", () => {
       />
     );
 
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    expect(screen.getByRole("button", { name: "Zoom All" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // Click Zoom 1Y, maximize Norm 200 with a container width change -> Zoom 1Y must survive RAF
+    await user.click(screen.getByRole("button", { name: "Zoom 1Y" }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    expect(screen.getByRole("button", { name: "Zoom 1Y" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get() {
+        return 1440;
+      },
+    });
     await user.click(screen.getByRole("button", { name: "Maximize Norm 200 chart" }));
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 60));
     });
     expect(screen.getByRole("button", { name: "Minimize Norm 200 chart" })).toHaveAttribute(
       "aria-expanded",
+      "true"
+    );
+    expect(screen.getByRole("button", { name: "Zoom 1Y" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    await user.keyboard("{Escape}");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    expect(screen.getByRole("button", { name: "Zoom 1Y" })).toHaveAttribute(
+      "aria-pressed",
       "true"
     );
 

@@ -46,7 +46,7 @@ export function useComparatorData({
 }: UseComparatorDataParams): UseComparatorDataResult {
   const cacheRef = useRef<Map<string, CandlesResponse>>(new Map());
   const errorsRef = useRef<Map<string, string>>(new Map());
-  const inFlightRef = useRef<Set<string>>(new Set());
+  const inFlightRef = useRef<Map<string, AbortController>>(new Map());
   const abortRef = useRef<AbortController | null>(null);
   const lastRefreshTickRef = useRef(refreshTick);
 
@@ -95,24 +95,23 @@ export function useComparatorData({
     abortRef.current = controller;
 
     for (const sym of toFetch) {
-      inFlight.add(cacheKey(sym, interval));
+      inFlight.set(cacheKey(sym, interval), controller);
     }
     setSnapshotTick((t) => t + 1);
 
     void Promise.allSettled(
       toFetch.map((sym) => fetchCandles(sym, interval, controller.signal))
     ).then((results) => {
-      if (controller.signal.aborted) {
-        for (const sym of toFetch) {
-          inFlight.delete(cacheKey(sym, interval));
-        }
+      if (controller.signal.aborted || abortRef.current !== controller) {
         return;
       }
 
       results.forEach((result, idx) => {
         const sym = toFetch[idx];
         const key = cacheKey(sym, interval);
-        inFlight.delete(key);
+        if (inFlight.get(key) === controller) {
+          inFlight.delete(key);
+        }
         if (result.status === "fulfilled") {
           cacheRef.current.set(key, result.value);
           errorsRef.current.delete(key);
@@ -127,7 +126,10 @@ export function useComparatorData({
     return () => {
       controller.abort();
       for (const sym of toFetch) {
-        inFlight.delete(cacheKey(sym, interval));
+        const key = cacheKey(sym, interval);
+        if (inFlight.get(key) === controller) {
+          inFlight.delete(key);
+        }
       }
     };
   }, [enabled, stableSymbols, interval, refreshTick, retryTick]);
