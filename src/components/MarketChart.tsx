@@ -1,15 +1,11 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   CandlestickSeries,
-  ColorType,
-  CrosshairMode,
   HistogramSeries,
   LineSeries,
   LineStyle,
   PriceScaleMode,
-  TickMarkType,
   createChart,
-  isBusinessDay,
   type IChartApi,
   type ISeriesApi,
   type LogicalRange,
@@ -24,10 +20,11 @@ import type {
   ThemeMode,
 } from "../types/market";
 import {
-  epochSecondsToIsoDate,
-  formatUtcTimestamp,
-  isoDateToEpochSeconds,
-} from "../utils/format";
+  computeMinBarSpacing,
+  getBaseChartOptions,
+  timeToIsoDate,
+} from "../utils/chartOptions";
+import { epochSecondsToIsoDate } from "../utils/format";
 import type { ComputedIndicators, LinePoint } from "../utils/indicators";
 
 interface MarketChartProps {
@@ -52,101 +49,8 @@ interface MarketChartProps {
   onCrosshairChange: (readout: CrosshairReadout | null) => void;
 }
 
-const MONTHS_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
 const DENSE_INITIAL_WINDOW_INTERVALS = new Set<Interval>(["1D", "1W", "2W"]);
 const INITIAL_BAR_WINDOW = 250;
-
-function timeToIsoDate(time: Time): string | null {
-  if (typeof time === "string") {
-    return time;
-  }
-  if (typeof time === "number") {
-    return epochSecondsToIsoDate(time);
-  }
-  if (isBusinessDay(time)) {
-    const year = String(time.year).padStart(4, "0");
-    const month = String(time.month).padStart(2, "0");
-    const day = String(time.day).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  }
-  return null;
-}
-
-function formatAxisTickMark(time: Time, tickMarkType: TickMarkType): string | null {
-  const iso = timeToIsoDate(time);
-  if (!iso) return null;
-  const [yStr, mStr, dStr] = iso.split("-");
-  const year = Number(yStr);
-  const monthIdx = Number(mStr) - 1;
-  const day = dStr ?? "01";
-  const mon = MONTHS_SHORT[monthIdx] ?? "Jan";
-
-  if (tickMarkType === TickMarkType.Year) {
-    return String(year);
-  }
-  if (tickMarkType === TickMarkType.Month) {
-    // 8 chars max recommended by lightweight-charts; preserves 4-digit year for pre-1970 clarity
-    return `${mon} ${year}`;
-  }
-  if (tickMarkType === TickMarkType.DayOfMonth) {
-    return `${mon} ${day}`;
-  }
-  return null;
-}
-
-function getChartOptions(theme: ThemeMode, intervalRef: { current: Interval }) {
-  const isDark = theme === "dark";
-  return {
-    layout: {
-      background: { type: ColorType.Solid, color: isDark ? "#131b2b" : "#ffffff" },
-      textColor: isDark ? "#94a3b8" : "#475569",
-      panes: {
-        enableResize: true,
-        separatorColor: isDark ? "#243047" : "#cbd5e1",
-        separatorHoverColor: isDark ? "rgba(59, 130, 246, 0.45)" : "rgba(37, 99, 235, 0.35)",
-      },
-    },
-    grid: {
-      vertLines: { color: isDark ? "#1e293d" : "#e2e8f0" },
-      horzLines: { color: isDark ? "#1e293d" : "#e2e8f0" },
-    },
-    rightPriceScale: {
-      borderColor: isDark ? "#243047" : "#cbd5e1",
-    },
-    timeScale: {
-      borderColor: isDark ? "#243047" : "#cbd5e1",
-      timeVisible: false,
-      secondsVisible: false,
-      tickMarkFormatter: (time: Time, tickMarkType: TickMarkType) =>
-        formatAxisTickMark(time, tickMarkType),
-    },
-    localization: {
-      dateFormat: "dd MMM yyyy",
-      timeFormatter: (time: Time) => {
-        const iso = timeToIsoDate(time);
-        if (!iso) return "";
-        return formatUtcTimestamp(isoDateToEpochSeconds(iso), intervalRef.current);
-      },
-    },
-    crosshair: {
-      mode: CrosshairMode.Normal,
-    },
-  };
-}
 
 export function MarketChart({
   symbol,
@@ -210,14 +114,14 @@ export function MarketChart({
   ]);
 
   // Create chart instance once per mount
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const chart = createChart(container, {
       width: container.clientWidth || 640,
       height: container.clientHeight || 400,
-      ...getChartOptions(theme, intervalRef),
+      ...getBaseChartOptions(theme, intervalRef),
     });
     chartRef.current = chart;
 
@@ -291,10 +195,10 @@ export function MarketChart({
   }, []);
 
   // Update theme, localization, and Pane 0 Lin/Log scale without leaking Log into Pane 1
-  useEffect(() => {
+  useLayoutEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    chart.applyOptions(getChartOptions(theme, intervalRef));
+    chart.applyOptions(getBaseChartOptions(theme, intervalRef));
     chart.priceScale("right", 0).applyOptions({
       mode: priceScaleMode === "log" ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
     });
@@ -307,20 +211,20 @@ export function MarketChart({
   }, [theme, priceScaleMode, interval]);
 
   // Fit full asset history immediately when user clicks "All"
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (fitAllTick === lastFitAllTickRef.current) return;
     lastFitAllTickRef.current = fitAllTick;
     const chart = chartRef.current;
     if (!chart || candles.length === 0) return;
 
     const width = containerRef.current?.clientWidth || 800;
-    const minBarSpacing = Math.min(0.5, Math.max(0.01, (width / candles.length) * 0.75));
+    const minBarSpacing = computeMinBarSpacing(width, candles.length);
     chart.timeScale().applyOptions({ minBarSpacing });
     chart.timeScale().fitContent();
   }, [fitAllTick, candles.length]);
 
   // Rebuild series only when dataset, chartType, decimals, or overlay toggles change
-  useEffect(() => {
+  useLayoutEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
 
@@ -335,7 +239,7 @@ export function MarketChart({
 
     if (candles.length > 0) {
       const containerWidth = containerRef.current?.clientWidth || 800;
-      const minBarSpacing = Math.min(0.5, Math.max(0.01, (containerWidth / candles.length) * 0.75));
+      const minBarSpacing = computeMinBarSpacing(containerWidth, candles.length);
       chart.timeScale().applyOptions({ minBarSpacing });
 
       const minMove = Number(Math.pow(10, -decimals).toFixed(decimals));
