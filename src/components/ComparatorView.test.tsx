@@ -9,6 +9,13 @@ interface MockSeriesRecord {
   options: Record<string, unknown> | undefined;
   data: unknown[];
   priceLines: unknown[];
+  primitives: Array<{
+    getOptions?: () => {
+      points: unknown[];
+      color: string;
+      multiSeries: boolean;
+    };
+  }>;
 }
 
 interface MockChartRecord {
@@ -106,6 +113,7 @@ const { mockCreateChart, mockChartRecords, resetMockCharts } = vi.hoisted(() => 
           options,
           data: [],
           priceLines: [],
+          primitives: [],
         };
         seriesList.push(entry);
         const seriesObj = {
@@ -118,6 +126,15 @@ const { mockCreateChart, mockChartRecords, resetMockCharts } = vi.hoisted(() => 
             return lineOpts;
           }),
           removePriceLine: vi.fn(),
+          attachPrimitive: vi.fn((primitive: MockSeriesRecord["primitives"][number]) => {
+            entry.primitives.push(primitive);
+          }),
+          detachPrimitive: vi.fn((primitive: MockSeriesRecord["primitives"][number]) => {
+            const idx = entry.primitives.indexOf(primitive);
+            if (idx >= 0) {
+              entry.primitives.splice(idx, 1);
+            }
+          }),
         };
         paneSeries.add(seriesObj);
         return seriesObj;
@@ -169,6 +186,7 @@ vi.mock("lightweight-charts", () => ({
   ColorType: { Solid: "solid" },
   CrosshairMode: { Normal: 0 },
   LineStyle: { Solid: 0, Dotted: 1, Dashed: 2, LargeDashed: 3, SparseDotted: 4 },
+  MismatchDirection: { NearestLeft: -1, None: 0, NearestRight: 1 },
   PriceScaleMode: { Normal: 0, Logarithmic: 1 },
   TickMarkType: { Year: 0, Month: 1, DayOfMonth: 2, Time: 3, TimeWithSeconds: 4 },
   isBusinessDay: (t: unknown) => typeof t === "object" && t !== null && "year" in t,
@@ -654,5 +672,97 @@ describe("Asset Comparator View", () => {
     await waitFor(() => {
       expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
     });
+  });
+
+  it("attaches ±kσ band primitives, updates ?sd= URL in-place, displays z-scores, and prioritizes drawer Escape over Maximize", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(
+      null,
+      "",
+      "/comparator?base=US500&interval=1D&scale=linear&sync=1"
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/v1/markets") {
+          return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+        }
+        const match = url.match(/\/markets\/([^/]+)\/candles\?interval=([^&]+)/);
+        const sym = match ? decodeURIComponent(match[1]) : "US500";
+        const offset = sym === "US500" ? 1 : sym === "US100" ? 3 : sym === "BTCUSD" ? 6 : 2;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              makeCandlesPayload(sym, "1D", makeSeriesCandles(1100, offset))
+            ),
+            { status: 200 }
+          )
+        );
+      })
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("comparator-legend-1000")).toHaveTextContent("US100");
+    });
+
+    // Default sd = 1.5σ active, persisted on URL change, and attached to all plotted asset series
+    expect(screen.getByTestId("comparator-sd-1.5")).toHaveAttribute("aria-pressed", "true");
+    const chart50 = mockChartRecords.find((r) => r.periodTestId === "comparator-canvas-50")!;
+    const lastFive = chart50.seriesList.slice(-5);
+    const assetSeriesCountBefore = chart50.seriesList.length;
+    expect(lastFive[1].primitives).toHaveLength(1);
+    expect(lastFive[1].primitives[0].getOptions?.().points.length).toBeGreaterThan(0);
+    expect(screen.getByTestId("comparator-z-50-US100")).toHaveTextContent(/σ$/);
+
+    // Switching Std Dev to 2.5σ updates URL (?sd=2.5) and primitives in-place WITHOUT rebuilding series
+    await user.click(screen.getByTestId("comparator-sd-2.5"));
+    expect(window.location.search).toContain("sd=2.5");
+    expect(chart50.seriesList).toHaveLength(assetSeriesCountBefore);
+
+    // Switching to Off clears band points in-place and hides z-score readouts
+    await user.click(screen.getByTestId("comparator-sd-off"));
+    expect(window.location.search).toContain("sd=off");
+    expect(chart50.seriesList).toHaveLength(assetSeriesCountBefore);
+    expect(lastFive[1].primitives[0].getOptions?.().points).toEqual([]);
+    expect(screen.queryByTestId("comparator-z-50-US100")).not.toBeInTheDocument();
+
+    // Switching to 2σ restores bands and z-score readouts
+    await user.click(screen.getByTestId("comparator-sd-2"));
+    expect(window.location.search).toContain("sd=2");
+    expect(lastFive[1].primitives[0].getOptions?.().points.length).toBeGreaterThan(0);
+    expect(screen.getByTestId("comparator-z-50-US100")).toHaveTextContent(/σ$/);
+
+    // Maximize Norm 50 -> open Info Guide drawer via contextual '?' -> first Esc closes drawer ONLY -> second Esc exits Maximize
+    await user.click(screen.getByRole("button", { name: "Maximize Norm 50 chart" }));
+    expect(screen.getByTestId("comparator-card-50").className).toContain("fixed");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    await user.click(screen.getByTestId("comparator-sd-info"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("guide-tab-comparator")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("guide-live-snapshot")).toHaveTextContent("Live Snapshot — vs US500 (1D)");
+
+    // First Escape: drawer closes, Maximize stays active, body scroll lock stays active
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("comparator-card-50").className).toContain("fixed");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // Second Escape: Maximize exits and body scroll lock cleanly releases
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("comparator-card-50").className).not.toContain("fixed");
+    expect(document.body.style.overflow).toBe("");
+
+    // Formula strip contextual button opens directly on Trading Playbook tab
+    await user.click(screen.getByTestId("comparator-formula-guide"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("guide-tab-playbook")).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe("");
   });
 });

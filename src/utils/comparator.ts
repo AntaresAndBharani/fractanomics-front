@@ -1,4 +1,5 @@
 import type { Candle, Interval, NormPeriod, ThemeMode } from "../types/market";
+import { computeRollingLogStats, type RollingLogStatsSeries } from "./bands";
 import {
   epochSecondsToIsoDate,
   formatRatio,
@@ -28,6 +29,7 @@ export interface PeriodComparisonData {
   baseHasData: boolean;
   seriesBySymbol: Record<string, RelativePoint[]>;
   lookupBySymbol: Record<string, Map<string, number>>;
+  bandStatsBySymbol: Record<string, RollingLogStatsSeries>;
   skippedInsufficient: SkippedAssetInfo[];
   unionIsoDates: string[];
   minIsoDate: string | null;
@@ -206,6 +208,7 @@ export function computeComparatorData(params: {
     const baseHasData = baseMap.size > 0;
     const seriesBySymbol: Record<string, RelativePoint[]> = {};
     const lookupBySymbol: Record<string, Map<string, number>> = {};
+    const bandStatsBySymbol: Record<string, RollingLogStatsSeries> = {};
     const skippedInsufficient: SkippedAssetInfo[] = [];
     const periodIsoSet = new Set<string>();
 
@@ -244,6 +247,7 @@ export function computeComparatorData(params: {
       if (aligned.length > 0) {
         seriesBySymbol[symbol] = aligned;
         lookupBySymbol[symbol] = isoLookup;
+        bandStatsBySymbol[symbol] = computeRollingLogStats(aligned, period);
       }
     }
 
@@ -254,6 +258,7 @@ export function computeComparatorData(params: {
       baseHasData,
       seriesBySymbol,
       lookupBySymbol,
+      bandStatsBySymbol,
       skippedInsufficient,
       unionIsoDates,
       minIsoDate: unionIsoDates.length > 0 ? unionIsoDates[0] : null,

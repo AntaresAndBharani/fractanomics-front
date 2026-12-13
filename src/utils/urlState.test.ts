@@ -3,6 +3,7 @@ import {
   DEFAULT_COMPARATOR_URL_STATE,
   buildLocationHref,
   parseLocationState,
+  parseStdDevParam,
   resolveSelectedAssets,
 } from "./urlState";
 
@@ -18,7 +19,7 @@ describe("urlState utilities", () => {
     expect(
       parseLocationState(
         "/comparator",
-        "?base=btcusd&assets=us500,xauusd,btcusd,us500&interval=1w&scale=log&sync=0"
+        "?base=btcusd&assets=us500,xauusd,btcusd,us500&interval=1w&scale=log&sync=0&sd=2.5"
       )
     ).toEqual({
       view: "comparator",
@@ -28,10 +29,11 @@ describe("urlState utilities", () => {
         interval: "1W",
         scale: "log",
         sync: false,
+        sd: 2.5,
       },
     });
 
-    expect(parseLocationState("/comparator/", "?assets=none&sync=1")).toEqual({
+    expect(parseLocationState("/comparator/", "?assets=none&sync=1&sd=off")).toEqual({
       view: "comparator",
       comparator: {
         base: "US500",
@@ -39,6 +41,7 @@ describe("urlState utilities", () => {
         interval: "1D",
         scale: "linear",
         sync: true,
+        sd: "off",
       },
     });
   });
@@ -47,7 +50,7 @@ describe("urlState utilities", () => {
     expect(
       parseLocationState(
         "/comparator",
-        "?base=bad!sym&interval=99Z&scale=weird&sync=maybe"
+        "?base=bad!sym&interval=99Z&scale=weird&sync=maybe&sd=99"
       )
     ).toEqual({
       view: "comparator",
@@ -57,8 +60,23 @@ describe("urlState utilities", () => {
         interval: "1D",
         scale: "linear",
         sync: true,
+        sd: 1.5,
       },
     });
+
+    // Legacy URLs omitting ?sd= safely default to 1.5
+    expect(
+      parseLocationState("/comparator", "?base=US500&interval=1D&scale=linear&sync=1")
+        .comparator.sd
+    ).toBe(1.5);
+
+    expect(parseStdDevParam("off")).toBe("off");
+    expect(parseStdDevParam("1")).toBe(1);
+    expect(parseStdDevParam("1.5")).toBe(1.5);
+    expect(parseStdDevParam("2")).toBe(2);
+    expect(parseStdDevParam("2.5")).toBe(2.5);
+    expect(parseStdDevParam("3")).toBe(3);
+    expect(parseStdDevParam("4")).toBe(1.5);
   });
 
   it("serializes comparator state cleanly and preserves explicit clear vs default all", () => {
@@ -66,9 +84,9 @@ describe("urlState utilities", () => {
       "/"
     );
 
-    // Default (all selected) omits assets param
+    // Default (all selected) omits assets param and emits sd=1.5
     expect(buildLocationHref("comparator", DEFAULT_COMPARATOR_URL_STATE, CATALOG)).toBe(
-      "/comparator?base=US500&interval=1D&scale=linear&sync=1"
+      "/comparator?base=US500&interval=1D&scale=linear&sync=1&sd=1.5"
     );
 
     // Explicitly passing every non-base asset also produces clean URL without redundant assets param
@@ -81,12 +99,13 @@ describe("urlState utilities", () => {
           interval: "1D",
           scale: "linear",
           sync: true,
+          sd: 1.5,
         },
         CATALOG
       )
-    ).toBe("/comparator?base=US500&interval=1D&scale=linear&sync=1");
+    ).toBe("/comparator?base=US500&interval=1D&scale=linear&sync=1&sd=1.5");
 
-    // Subset serializes explicit assets
+    // Subset serializes explicit assets and custom sd
     expect(
       buildLocationHref(
         "comparator",
@@ -96,14 +115,15 @@ describe("urlState utilities", () => {
           interval: "1M",
           scale: "log",
           sync: false,
+          sd: 2,
         },
         CATALOG
       )
     ).toBe(
-      "/comparator?base=US500&assets=US100%2CBTCUSD&interval=1M&scale=log&sync=0"
+      "/comparator?base=US500&assets=US100%2CBTCUSD&interval=1M&scale=log&sync=0&sd=2"
     );
 
-    // Explicit empty selection serializes as assets=none
+    // Explicit empty selection serializes as assets=none and sd=off
     expect(
       buildLocationHref(
         "comparator",
@@ -113,10 +133,11 @@ describe("urlState utilities", () => {
           interval: "1D",
           scale: "linear",
           sync: true,
+          sd: "off",
         },
         CATALOG
       )
-    ).toBe("/comparator?base=US500&assets=none&interval=1D&scale=linear&sync=1");
+    ).toBe("/comparator?base=US500&assets=none&interval=1D&scale=linear&sync=1&sd=off");
   });
 
   it("resolves selected assets against catalog and base symbol", () => {

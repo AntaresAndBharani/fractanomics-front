@@ -1,4 +1,5 @@
-import type { Candle, HeikinAshiOhlc } from "../types/market";
+import type { Candle, HeikinAshiOhlc, NormPeriod } from "../types/market";
+import { computeRollingLogStats, type RollingLogStatsSeries } from "./bands";
 
 export interface LinePoint {
   time: number;
@@ -29,6 +30,7 @@ export interface ComputedIndicators {
   norm50: LinePoint[];
   norm200: LinePoint[];
   norm1000: LinePoint[];
+  normBandStats: Record<NormPeriod, RollingLogStatsSeries>;
   lookup: Map<number, IndicatorReadout>;
 }
 
@@ -159,6 +161,12 @@ export function computeIndicators(candles: readonly Candle[]): ComputedIndicator
     });
   }
 
+  const normBandStats: Record<NormPeriod, RollingLogStatsSeries> = {
+    50: computeRollingLogStats(norm50, 50),
+    200: computeRollingLogStats(norm200, 200),
+    1000: computeRollingLogStats(norm1000, 1000),
+  };
+
   return {
     heikinAshi,
     heikinAshiByTime,
@@ -169,6 +177,7 @@ export function computeIndicators(candles: readonly Candle[]): ComputedIndicator
     norm50,
     norm200,
     norm1000,
+    normBandStats,
     lookup,
   };
 }

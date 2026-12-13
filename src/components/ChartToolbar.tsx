@@ -1,10 +1,13 @@
 import {
+  DEFAULT_STD_DEV_OPTION,
   SUPPORTED_INTERVALS,
   type ChartType,
   type Interval,
   type NormPeriod,
   type PriceScaleModeOption,
+  type StdDevOption,
 } from "../types/market";
+import { StdDevSelector } from "./StdDevSelector";
 
 interface ChartToolbarProps {
   interval: Interval;
@@ -30,6 +33,9 @@ interface ChartToolbarProps {
   showNorm200: boolean;
   showNorm1000: boolean;
   onToggleNormPeriod: (period: NormPeriod) => void;
+  normStdDev?: StdDevOption;
+  onNormStdDevChange?: (next: StdDevOption) => void;
+  onOpenGuide?: () => void;
 }
 
 export function ChartToolbar({
@@ -56,6 +62,9 @@ export function ChartToolbar({
   showNorm200,
   showNorm1000,
   onToggleNormPeriod,
+  normStdDev = DEFAULT_STD_DEV_OPTION,
+  onNormStdDevChange,
+  onOpenGuide,
 }: ChartToolbarProps) {
   const normPeriods: ReadonlyArray<{
     period: NormPeriod;
@@ -277,6 +286,22 @@ export function ChartToolbar({
               </button>
             ))}
           </div>
+          {onNormStdDevChange && (
+            <div className="inline-flex items-center pl-1.5 border-l border-slate-200 dark:border-slate-700">
+              <StdDevSelector
+                value={normStdDev}
+                onChange={onNormStdDevChange}
+                groupLabel="Index normalization standard deviation"
+                testIdPrefix="terminal-sd"
+                compact
+                dimmed={!showIndexNorm}
+                label="σ"
+                onOpenInfo={onOpenGuide}
+                infoLabel="Explain Normalized Index"
+                infoTitle="Explain Normalized Index & ±σ bands"
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>
