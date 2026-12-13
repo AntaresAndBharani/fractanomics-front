@@ -28,6 +28,8 @@ export type PriceScaleModeOption = "linear" | "log";
 
 export type ThemeMode = "dark" | "light";
 
+export type CandleFlag = "synthetic_ohlc" | "roll_suspect";
+
 export interface Candle {
   time: number;
   open: number;
@@ -35,6 +37,7 @@ export interface Candle {
   low: number;
   close: number;
   volume: number;
+  flags?: CandleFlag[];
 }
 
 export interface HeikinAshiOhlc {

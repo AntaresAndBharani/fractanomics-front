@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   buildLocationHref,
+  buildTerminalHref,
   parseLocationState,
+  parseTerminalStrategyParams,
   type AppView,
   type ComparatorUrlState,
   type ParsedLocationState,
+  type TerminalStrategyUrlState,
 } from "../utils/urlState";
 
 export interface AppRouteControls {
   view: AppView;
   comparator: ComparatorUrlState;
+  terminalStrategy: TerminalStrategyUrlState;
   setView: (nextView: AppView, catalogSymbols?: readonly string[]) => void;
   updateComparator: (
     updater:
@@ -17,12 +21,28 @@ export interface AppRouteControls {
       | ((prev: ComparatorUrlState) => ComparatorUrlState),
     catalogSymbols?: readonly string[]
   ) => void;
+  updateTerminalStrategy: (
+    updater:
+      | TerminalStrategyUrlState
+      | ((prev: TerminalStrategyUrlState) => TerminalStrategyUrlState)
+  ) => void;
+}
+
+interface CombinedRouteState extends ParsedLocationState {
+  terminalStrategy: TerminalStrategyUrlState;
+}
+
+function readInitialRouteState(): CombinedRouteState {
+  const loc = parseLocationState(window.location.pathname, window.location.search);
+  const terminalStrategy = parseTerminalStrategyParams(window.location.search);
+  return {
+    ...loc,
+    terminalStrategy,
+  };
 }
 
 export function useAppRoute(): AppRouteControls {
-  const [routeState, setRouteState] = useState<ParsedLocationState>(() =>
-    parseLocationState(window.location.pathname, window.location.search)
-  );
+  const [routeState, setRouteState] = useState<CombinedRouteState>(readInitialRouteState);
   const routeRef = useRef(routeState);
   routeRef.current = routeState;
 
@@ -32,8 +52,15 @@ export function useAppRoute(): AppRouteControls {
         window.location.pathname,
         window.location.search
       );
-      routeRef.current = parsed;
-      setRouteState(parsed);
+      const next: CombinedRouteState = {
+        ...parsed,
+        terminalStrategy:
+          parsed.view === "terminal"
+            ? parseTerminalStrategyParams(window.location.search)
+            : routeRef.current.terminalStrategy,
+      };
+      routeRef.current = next;
+      setRouteState(next);
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -45,9 +72,14 @@ export function useAppRoute(): AppRouteControls {
       if (prev.view === nextView) {
         return;
       }
-      const nextHref = buildLocationHref(nextView, prev.comparator, catalogSymbols);
+      const nextHref = buildLocationHref(
+        nextView,
+        prev.comparator,
+        catalogSymbols,
+        prev.terminalStrategy
+      );
       window.history.pushState(null, "", nextHref);
-      const next: ParsedLocationState = {
+      const next: CombinedRouteState = {
         ...prev,
         view: nextView,
       };
@@ -78,9 +110,35 @@ export function useAppRoute(): AppRouteControls {
           window.history.replaceState(null, "", nextHref);
         }
       }
-      const next: ParsedLocationState = {
+      const next: CombinedRouteState = {
         ...prev,
         comparator: nextComparator,
+      };
+      routeRef.current = next;
+      setRouteState(next);
+    },
+    []
+  );
+
+  const updateTerminalStrategy = useCallback(
+    (
+      updater:
+        | TerminalStrategyUrlState
+        | ((prev: TerminalStrategyUrlState) => TerminalStrategyUrlState)
+    ) => {
+      const prev = routeRef.current;
+      const nextStrategy =
+        typeof updater === "function" ? updater(prev.terminalStrategy) : updater;
+      if (prev.view === "terminal") {
+        const nextHref = buildTerminalHref(nextStrategy);
+        const currentHref = `${window.location.pathname}${window.location.search}`;
+        if (nextHref !== currentHref) {
+          window.history.replaceState(null, "", nextHref);
+        }
+      }
+      const next: CombinedRouteState = {
+        ...prev,
+        terminalStrategy: nextStrategy,
       };
       routeRef.current = next;
       setRouteState(next);
@@ -91,7 +149,9 @@ export function useAppRoute(): AppRouteControls {
   return {
     view: routeState.view,
     comparator: routeState.comparator,
+    terminalStrategy: routeState.terminalStrategy,
     setView,
     updateComparator,
+    updateTerminalStrategy,
   };
 }

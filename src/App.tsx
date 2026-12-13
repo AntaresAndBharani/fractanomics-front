@@ -17,9 +17,11 @@ import { MarketChart } from "./components/MarketChart";
 import { OhlcLegend } from "./components/OhlcLegend";
 import { WatchlistRail } from "./components/WatchlistRail";
 import { useAppRoute } from "./hooks/useAppRoute";
+import { useCandleCache } from "./hooks/useCandleCache";
 import { useComparatorData } from "./hooks/useComparatorData";
 import { useMarketData } from "./hooks/useMarketData";
 import { useTheme } from "./hooks/useTheme";
+import { useWatchlistStrategy } from "./hooks/useWatchlistStrategy";
 import {
   DEFAULT_STD_DEV_OPTION,
   type ChartType,
@@ -36,7 +38,11 @@ import {
 } from "./utils/comparator";
 import { epochSecondsToIsoDate, formatUtcTimeOnly } from "./utils/format";
 import { computeIndicators } from "./utils/indicators";
-import { buildLocationHref, resolveSelectedAssets } from "./utils/urlState";
+import {
+  buildLocationHref,
+  resolveSelectedAssets,
+  terminalUrlStateToParams,
+} from "./utils/urlState";
 
 const FALLBACK_CATALOG_SYMBOLS = [
   "US500",
@@ -48,7 +54,8 @@ const FALLBACK_CATALOG_SYMBOLS = [
 
 export function App() {
   const { theme, toggleTheme } = useTheme();
-  const { view, comparator, setView, updateComparator } = useAppRoute();
+  const { view, comparator, terminalStrategy, setView, updateComparator } = useAppRoute();
+  const candleCache = useCandleCache();
 
   const {
     activeSymbol,
@@ -69,6 +76,7 @@ export function App() {
     refresh,
   } = useMarketData("US500", "1D", {
     loadCandlesEnabled: view === "terminal",
+    candleCache,
   });
 
   const catalogSymbols = useMemo<string[]>(() => {
@@ -77,6 +85,20 @@ export function App() {
     }
     return [...FALLBACK_CATALOG_SYMBOLS];
   }, [instruments]);
+
+  const strategyParams = useMemo(
+    () => terminalUrlStateToParams(terminalStrategy),
+    [terminalStrategy]
+  );
+
+  const watchlistStrategy = useWatchlistStrategy({
+    enabled: view === "terminal" && terminalStrategy.strategyId !== null,
+    strategyId: terminalStrategy.strategyId,
+    params: strategyParams,
+    symbols: catalogSymbols,
+    refreshTick,
+    candleCache,
+  });
 
   const comparatorData = useComparatorData({
     enabled: view === "comparator",
@@ -509,6 +531,8 @@ export function App() {
               activeSymbol={activeSymbol}
               loading={marketsLoading}
               error={marketsError}
+              strategyEnabled={terminalStrategy.strategyId !== null}
+              strategyEntries={watchlistStrategy.bySymbol}
               onSelectSymbol={(sym) => {
                 setHoveredReadout(null);
                 setActiveSymbol(sym);

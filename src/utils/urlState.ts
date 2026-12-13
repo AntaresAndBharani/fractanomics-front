@@ -6,6 +6,13 @@ import {
   type PriceScaleModeOption,
   type StdDevOption,
 } from "../types/market";
+import { sanitizeNorm200Params } from "../strategies/norm200MeanReversion";
+import { getStrategyById } from "../strategies/registry";
+import {
+  DEFAULT_NORM200_PARAMS,
+  type Norm200StrategyParams,
+  type StrategyId,
+} from "../strategies/types";
 
 export type AppView = "terminal" | "comparator";
 
@@ -16,6 +23,17 @@ export interface ComparatorUrlState {
   scale: PriceScaleModeOption;
   sync: boolean;
   sd: StdDevOption;
+}
+
+export interface TerminalStrategyUrlState {
+  strategyId: StrategyId | null;
+  alloc: number;
+  fee: number;
+  sl: number;
+  tstop: number;
+  rearm: number;
+  start: string | null;
+  ledger: boolean;
 }
 
 export interface ParsedLocationState {
@@ -30,6 +48,17 @@ export const DEFAULT_COMPARATOR_URL_STATE: ComparatorUrlState = {
   scale: "linear",
   sync: true,
   sd: DEFAULT_STD_DEV_OPTION,
+};
+
+export const DEFAULT_TERMINAL_STRATEGY_STATE: TerminalStrategyUrlState = {
+  strategyId: null,
+  alloc: DEFAULT_NORM200_PARAMS.allocation,
+  fee: DEFAULT_NORM200_PARAMS.feePct,
+  sl: DEFAULT_NORM200_PARAMS.slPct,
+  tstop: DEFAULT_NORM200_PARAMS.timeStopBars,
+  rearm: DEFAULT_NORM200_PARAMS.reArmDepth,
+  start: DEFAULT_NORM200_PARAMS.startDate,
+  ledger: false,
 };
 
 const SYMBOL_RE = /^[A-Z0-9._-]+$/;
@@ -92,6 +121,92 @@ function parseAssetsParam(raw: string | null, base: string): string[] | null {
   return parsed.length > 0 ? parsed : null;
 }
 
+function parseOptionalFiniteNumber(raw: string | null): number | undefined {
+  if (raw === null || raw.trim() === "") return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+export function parseTerminalStrategyParams(
+  search: string
+): TerminalStrategyUrlState {
+  const params = new URLSearchParams(search);
+  const strategy = getStrategyById(params.get("strategy"));
+  const sanitized = sanitizeNorm200Params({
+    allocation: parseOptionalFiniteNumber(params.get("alloc")),
+    feePct: parseOptionalFiniteNumber(params.get("fee")),
+    slPct: parseOptionalFiniteNumber(params.get("sl")),
+    timeStopBars: parseOptionalFiniteNumber(params.get("tstop")),
+    reArmDepth: parseOptionalFiniteNumber(params.get("rearm")),
+    startDate: params.get("start"),
+  });
+  const ledgerRaw = params.get("ledger")?.trim().toLowerCase();
+  const ledger = ledgerRaw === "1" || ledgerRaw === "true" || ledgerRaw === "open";
+
+  return {
+    strategyId: strategy ? strategy.id : null,
+    alloc: sanitized.allocation,
+    fee: sanitized.feePct,
+    sl: sanitized.slPct,
+    tstop: sanitized.timeStopBars,
+    rearm: sanitized.reArmDepth,
+    start: sanitized.startDate,
+    ledger,
+  };
+}
+
+export function terminalUrlStateToParams(
+  state: TerminalStrategyUrlState
+): Norm200StrategyParams {
+  return sanitizeNorm200Params({
+    allocation: state.alloc,
+    feePct: state.fee,
+    slPct: state.sl,
+    timeStopBars: state.tstop,
+    reArmDepth: state.rearm,
+    startDate: state.start,
+  });
+}
+
+export function buildTerminalHref(state: TerminalStrategyUrlState): string {
+  if (!state.strategyId) {
+    return "/";
+  }
+  const normalized = sanitizeNorm200Params({
+    allocation: state.alloc,
+    feePct: state.fee,
+    slPct: state.sl,
+    timeStopBars: state.tstop,
+    reArmDepth: state.rearm,
+    startDate: state.start,
+  });
+
+  const params = new URLSearchParams();
+  params.set("strategy", state.strategyId);
+  if (normalized.allocation !== DEFAULT_NORM200_PARAMS.allocation) {
+    params.set("alloc", String(normalized.allocation));
+  }
+  if (normalized.feePct !== DEFAULT_NORM200_PARAMS.feePct) {
+    params.set("fee", String(normalized.feePct));
+  }
+  if (normalized.slPct !== DEFAULT_NORM200_PARAMS.slPct) {
+    params.set("sl", String(normalized.slPct));
+  }
+  if (normalized.timeStopBars !== DEFAULT_NORM200_PARAMS.timeStopBars) {
+    params.set("tstop", String(normalized.timeStopBars));
+  }
+  if (normalized.reArmDepth !== DEFAULT_NORM200_PARAMS.reArmDepth) {
+    params.set("rearm", String(normalized.reArmDepth));
+  }
+  if (normalized.startDate !== null) {
+    params.set("start", normalized.startDate);
+  }
+  if (state.ledger) {
+    params.set("ledger", "open");
+  }
+  return `/?${params.toString()}`;
+}
+
 export function parseLocationState(
   pathname: string,
   search: string
@@ -151,10 +266,11 @@ export function resolveSelectedAssets(
 export function buildLocationHref(
   view: AppView,
   comparator: ComparatorUrlState,
-  catalogSymbols?: readonly string[]
+  catalogSymbols?: readonly string[],
+  terminalStrategy?: TerminalStrategyUrlState
 ): string {
   if (view === "terminal") {
-    return "/";
+    return terminalStrategy ? buildTerminalHref(terminalStrategy) : "/";
   }
 
   const base = normalizeSymbol(comparator.base) ?? DEFAULT_COMPARATOR_URL_STATE.base;

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_COMPARATOR_URL_STATE,
+  DEFAULT_TERMINAL_STRATEGY_STATE,
   buildLocationHref,
+  buildTerminalHref,
   parseLocationState,
   parseStdDevParam,
+  parseTerminalStrategyParams,
   resolveSelectedAssets,
 } from "./urlState";
 
@@ -153,5 +156,58 @@ describe("urlState utilities", () => {
     ).toEqual(["US500", "XAUUSD"]);
 
     expect(resolveSelectedAssets([], "US500", CATALOG)).toEqual([]);
+  });
+
+  it("parses, clamps, and concisely serializes Terminal strategy parameters", () => {
+    expect(parseTerminalStrategyParams("")).toEqual(DEFAULT_TERMINAL_STRATEGY_STATE);
+    expect(buildTerminalHref(DEFAULT_TERMINAL_STRATEGY_STATE)).toBe("/");
+    expect(
+      buildLocationHref(
+        "terminal",
+        DEFAULT_COMPARATOR_URL_STATE,
+        CATALOG,
+        DEFAULT_TERMINAL_STRATEGY_STATE
+      )
+    ).toBe("/");
+
+    // Default active strategy omits default parameter values
+    expect(
+      buildTerminalHref({
+        ...DEFAULT_TERMINAL_STRATEGY_STATE,
+        strategyId: "norm200_1s",
+      })
+    ).toBe("/?strategy=norm200_1s");
+
+    // Custom params round-trip cleanly; out-of-range values clamp safely
+    const parsed = parseTerminalStrategyParams(
+      "?strategy=norm200_1s&alloc=5000&fee=0.1&sl=25&tstop=180&rearm=2&start=2015-01-02&ledger=open"
+    );
+    expect(parsed).toEqual({
+      strategyId: "norm200_1s",
+      alloc: 5000,
+      fee: 0.1,
+      sl: 25,
+      tstop: 180,
+      rearm: 2,
+      start: "2015-01-02",
+      ledger: true,
+    });
+    expect(buildTerminalHref(parsed)).toBe(
+      "/?strategy=norm200_1s&alloc=5000&fee=0.1&sl=25&tstop=180&rearm=2&start=2015-01-02&ledger=open"
+    );
+
+    const clamped = parseTerminalStrategyParams(
+      "?strategy=unknown_strat&alloc=-50&fee=99&sl=0&tstop=99999&rearm=9&start=2020-99-99"
+    );
+    expect(clamped).toEqual({
+      strategyId: null,
+      alloc: 10,
+      fee: 5,
+      sl: 1,
+      tstop: 2500,
+      rearm: 4,
+      start: null,
+      ledger: false,
+    });
   });
 });

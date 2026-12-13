@@ -1,0 +1,170 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import type { Candle, Interval } from "../types/market";
+import { isoDateToEpochSeconds } from "../utils/format";
+
+vi.mock("lightweight-charts", () => {
+  const noop = () => {};
+  const scale = { applyOptions: noop, setVisibleRange: noop };
+  const series = {
+    setData: noop,
+    priceScale: () => scale,
+    createPriceLine: () => ({}),
+    attachPrimitive: noop,
+    detachPrimitive: noop,
+  };
+  return {
+    ColorType: { Solid: "solid" },
+    CrosshairMode: { Normal: 0 },
+    LineStyle: { Dashed: 2, Dotted: 3 },
+    MismatchDirection: { NearestRight: 1, NearestLeft: -1 },
+    PriceScaleMode: { Normal: 0, Logarithmic: 1 },
+    TickMarkType: { Year: 0, Month: 1, DayOfMonth: 2 },
+    CandlestickSeries: "CandlestickSeries",
+    LineSeries: "LineSeries",
+    HistogramSeries: "HistogramSeries",
+    isBusinessDay: () => false,
+    createChart: () => ({
+      addSeries: () => series,
+      removeSeries: noop,
+      applyOptions: noop,
+      subscribeCrosshairMove: noop,
+      unsubscribeCrosshairMove: noop,
+      subscribeClick: noop,
+      unsubscribeClick: noop,
+      timeScale: () => ({
+        fitContent: noop,
+        setVisibleLogicalRange: noop,
+        getVisibleLogicalRange: () => ({ from: 0, to: 100 }),
+        applyOptions: noop,
+        getVisibleRange: () => null,
+        timeToCoordinate: () => null,
+      }),
+      priceScale: () => scale,
+      panes: () => [{ setPreserveEmptyPane: noop, setStretchFactor: noop }],
+      removePane: noop,
+      remove: noop,
+    }),
+  };
+});
+
+function makeOscillatingCandles(count: number, extraLastPrice?: number): Candle[] {
+  const start = isoDateToEpochSeconds("2025-01-01");
+  const out: Candle[] = [];
+  for (let i = 0; i < count; i++) {
+    // Early bars (195..212) create rolling log-variance while bars >=213 stay tight near 100 (|z| < 0.3)
+    const base =
+      i >= 195 && i <= 212
+        ? i % 2 === 0
+          ? 104
+          : 96
+        : 100 + 0.25 * Math.sin(i * 0.4);
+    out.push({
+      time: start + i * 86_400,
+      open: base,
+      high: base * 1.005,
+      low: base * 0.995,
+      close: base,
+      volume: 1000,
+    });
+  }
+  if (extraLastPrice !== undefined) {
+    out[out.length - 1].open = extraLastPrice;
+    out[out.length - 1].close = extraLastPrice;
+  }
+  return out;
+}
+
+const MARKETS = {
+  updated_at: "2026-12-12T00:15:00Z",
+  stale: false,
+  warning: null,
+  instruments: [
+    { symbol: "US500", name: "S&P 500", category: "Equity", provider: "yahoo", upstream_symbol: "^GSPC", decimals: 2, price: 6000, change: 10, change_percent: 0.2, updated_at: "2026-12-12T00:15:00Z", stale: false },
+    { symbol: "US100", name: "Nasdaq 100", category: "Equity", provider: "yahoo", upstream_symbol: "^NDX", decimals: 2, price: 21000, change: 50, change_percent: 0.3, updated_at: "2026-12-12T00:15:00Z", stale: false },
+    { symbol: "XAUUSD", name: "Gold", category: "Metals", provider: "yahoo", upstream_symbol: "GC=F", decimals: 2, price: 2700, change: 5, change_percent: 0.2, updated_at: "2026-12-12T00:15:00Z", stale: false },
+    { symbol: "XAGUSD", name: "Silver", category: "Metals", provider: "yahoo", upstream_symbol: "SI=F", decimals: 3, price: 31, change: -0.1, change_percent: -0.3, updated_at: "2026-12-12T00:15:00Z", stale: false },
+    { symbol: "BTCUSD", name: "Bitcoin", category: "Crypto", provider: "binance", upstream_symbol: "BTCUSDT", decimals: 2, price: 97000, change: 500, change_percent: 0.5, updated_at: "2026-12-12T00:15:00Z", stale: false },
+  ],
+};
+
+describe("Watchlist strategy status & deduplicated 1D cache", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("populates Watchlist status badges when ?strategy=norm200_1s, deduplicates active US500 1D fetch, and isolates per-symbol errors", async () => {
+    window.history.replaceState(null, "", "/?strategy=norm200_1s");
+
+    const primedCandles = makeOscillatingCandles(240, 82);
+    const flatCandles = makeOscillatingCandles(240, 100);
+    const shortCandles = makeOscillatingCandles(120);
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/markets") {
+        return Promise.resolve(new Response(JSON.stringify(MARKETS), { status: 200 }));
+      }
+      if (url.includes("/markets/US500/candles")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              symbol: "US500", name: "S&P 500", category: "Equity", interval: "1D" as Interval,
+              provider: "yahoo", upstream_symbol: "^GSPC", decimals: 2, stale: false, warning: null,
+              updated_at: "2026-12-12T00:15:00Z", candles: primedCandles,
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.includes("/markets/US100/candles")) {
+        return Promise.resolve(new Response("Not found", { status: 404 }));
+      }
+      if (url.includes("/markets/XAUUSD/candles")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              symbol: "XAUUSD", name: "Gold", category: "Metals", interval: "1D" as Interval,
+              provider: "yahoo", upstream_symbol: "GC=F", decimals: 2, stale: false, warning: null,
+              updated_at: "2026-12-12T00:15:00Z", candles: shortCandles,
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      const sym = url.match(/markets\/([^/]+)\/candles/)?.[1] ?? "BTCUSD";
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            symbol: sym, name: sym, category: "Other", interval: "1D" as Interval,
+            provider: "yahoo", upstream_symbol: sym, decimals: 2, stale: false, warning: null,
+            updated_at: "2026-12-12T00:15:00Z", candles: flatCandles,
+          }),
+          { status: 200 }
+        )
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("watchlist-strategy-US500")).toHaveTextContent("PRIMED (< -1σ)");
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("watchlist-strategy-US100")).toHaveTextContent("1D UNAVAILABLE");
+    });
+    expect(screen.getByTestId("watchlist-strategy-XAUUSD")).toHaveTextContent("NEEDS 200+ BARS");
+    expect(screen.getByTestId("watchlist-strategy-BTCUSD")).toHaveTextContent("FLAT");
+
+    // Global chart remains completely healthy despite US100 404 error
+    expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
+    expect(screen.queryByTestId("chart-error")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("watchlist-item-US500")).getByTestId("watchlist-strategy-US500")).toBeInTheDocument();
+
+    // Shared 1D cache deduplicated US500:1D into exactly 1 network call
+    const us500Calls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/markets/US500/candles"));
+    expect(us500Calls).toHaveLength(1);
+  });
+});
