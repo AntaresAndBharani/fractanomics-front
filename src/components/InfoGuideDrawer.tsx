@@ -19,6 +19,16 @@ export interface TerminalSnapshotPeriod {
   hasBandStats: boolean;
 }
 
+export interface TerminalStrategySnapshot {
+  active: boolean;
+  strategyName: string;
+  drifted: boolean;
+  statusLabel: string;
+  latestZScore: number | null;
+  openCohortCount: number;
+  nextScheduledExitIsoDate: string | null;
+}
+
 export interface TerminalLiveSnapshot {
   mode: "terminal";
   symbol: string;
@@ -30,6 +40,7 @@ export interface TerminalLiveSnapshot {
   stdDev: StdDevOption;
   latestIsoDate: string | null;
   periods: TerminalSnapshotPeriod[];
+  strategy?: TerminalStrategySnapshot | null;
 }
 
 export interface ComparatorSnapshotItem {
@@ -74,6 +85,7 @@ const TABS: ReadonlyArray<{ id: InfoGuideTab; label: string }> = [
   { id: "normalized", label: "Normalized Index" },
   { id: "comparator", label: "Comparator & σ Bands" },
   { id: "playbook", label: "Trading Playbook" },
+  { id: "strategy", label: "Strategy Rulebook" },
 ];
 
 function describeRegime(
@@ -196,6 +208,23 @@ function LiveSnapshotCard({ snapshot }: { snapshot: GuideLiveSnapshot }) {
               </div>
             );
           })}
+          {snapshot.strategy?.active && (
+            <div
+              data-testid="guide-live-strategy"
+              className="mt-1.5 pt-1.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px]"
+            >
+              <span className="font-semibold text-cyan-700 dark:text-cyan-300">
+                Strategy: {snapshot.strategy.strategyName}
+                {snapshot.strategy.drifted ? " (1D sim)" : ""}
+              </span>
+              <span className="font-mono text-slate-700 dark:text-slate-200">
+                {snapshot.strategy.statusLabel}
+                {snapshot.strategy.nextScheduledExitIsoDate
+                  ? ` • Exit ${snapshot.strategy.nextScheduledExitIsoDate}`
+                  : ""}
+              </span>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
@@ -583,6 +612,107 @@ export function InfoGuideDrawer({
                   <span className="font-mono">±kσ</span>, waning z-scores on{" "}
                   <strong>Norm 50</strong>, and confirmation from price structure on
                   Terminal before acting.
+                </p>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "strategy" && (
+            <section data-testid="guide-strategy-rulebook" className="space-y-2.5">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Norm200 ±1σ Staged Mean Reversion — Strategy Rulebook
+              </h3>
+
+              <div className="p-2.5 rounded-lg border border-cyan-500/40 bg-cyan-50/50 dark:bg-cyan-950/25 space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  1. Signal Timeframe, Real OHLC &amp; Closed-Bar Integrity
+                </div>
+                <p>
+                  All backtests and live statuses evaluate strictly on{" "}
+                  <strong>closed daily (1D UTC) real OHLC bars</strong> — never
+                  Heikin Ashi candles and never unclosed intraday bars. Entries and
+                  +1σ first targets trigger at the close of bar{" "}
+                  <span className="font-mono">i</span> and execute at{" "}
+                  <span className="font-mono">Open[i+1]</span>. If a signal fires on
+                  the latest closed bar, status becomes{" "}
+                  <span className="font-mono">ENTRY NEXT OPEN</span> or{" "}
+                  <span className="font-mono">TP1 NEXT OPEN</span>.
+                </p>
+              </div>
+
+              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  2. Entry, Re-Arm Depth &amp; Overlapping Cohorts
+                </div>
+                <p>
+                  Using rolling 200-bar log-space bands on{" "}
+                  <span className="font-mono">Norm200 = OHLC4 / SMA(OHLC4, 200)</span>,
+                  a long cohort triggers whenever an armed state crosses up across{" "}
+                  <span className="font-mono">−1.0σ</span> (
+                  <span className="font-mono">z[i−1] &lt; −1</span> and{" "}
+                  <span className="font-mono">z[i] ≥ −1</span>). Immediately after
+                  triggering, re-arming requires closing deeper below{" "}
+                  <span className="font-mono">−reArmDepth</span> (default{" "}
+                  <span className="font-mono">1.5σ</span>). Independent cohorts may
+                  overlap concurrently, each deploying the configured{" "}
+                  <span className="font-mono">Allocation ($)</span>.
+                </p>
+              </div>
+
+              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  3. Staged Exits (50% / 25% / 25%) &amp; Weekend Calendar Roll
+                </div>
+                <ul className="list-disc pl-4 space-y-1">
+                  <li>
+                    <strong>TP1 (50%):</strong> Triggers on upward{" "}
+                    <span className="font-mono">+1.0σ</span> cross; fills at next{" "}
+                    <span className="font-mono">Open</span> and promotes the cohort
+                    stop to breakeven (<span className="font-mono">entryPrice</span>)
+                    effective on the following daily bar.
+                  </li>
+                  <li>
+                    <strong>TP2 (25%) &amp; TP3 (25%):</strong> Execute at daily{" "}
+                    <span className="font-mono">Close</span> on the first closed bar
+                    at or after <span className="font-mono">TP1 + 7</span> and{" "}
+                    <span className="font-mono">+14</span> calendar days. On 5-day
+                    markets, weekend/holiday targets automatically roll forward to
+                    the next trading session.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  4. Protective Stops, Conservative Precedence &amp; Time Stop
+                </div>
+                <p>
+                  Initial Stop Loss (<span className="font-mono">slPct</span>, default
+                  50% below entry) and post-TP1 breakeven stops execute intrabar on{" "}
+                  <span className="font-mono">Low ≤ stop</span> at{" "}
+                  <span className="font-mono">min(Open, stop)</span> to model
+                  overnight gaps. <strong>SL always beats TP</strong> when both occur
+                  on the same daily bar. If TP1 has not triggered after{" "}
+                  <span className="font-mono">timeStopBars</span> (default 252
+                  trading bars), the remaining cohort exits at{" "}
+                  <span className="font-mono">Open[i+1]</span>.
+                </p>
+              </div>
+
+              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  5. Fees, Benchmark Basis &amp; Historical Data Caveats
+                </div>
+                <p>
+                  Configured <span className="font-mono">Fee %</span> deducts on every
+                  entry and exit fill. The Buy &amp; Hold benchmark invests the exact{" "}
+                  <span className="font-mono">Peak Capital Deployed</span> ({" "}
+                  <span className="font-mono">maxConcurrentCohorts × allocation</span>
+                  ) from the first triggered entry through the final closed bar. Bars
+                  marked <span className="font-mono">roll_suspect</span> (continuous
+                  futures contract rolls on Gold/Silver) or{" "}
+                  <span className="font-mono">synthetic_ohlc</span> (pre-1962 flat
+                  US500 quotes) surface informational badges without altering fills.
                 </p>
               </div>
             </section>

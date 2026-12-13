@@ -189,4 +189,53 @@ describe("InfoGuideDrawer", () => {
       /No active series available/i
     );
   });
+
+  it("renders Strategy Rulebook tab and active Terminal strategy snapshot summary", async () => {
+    const user = userEvent.setup();
+    const onTabChange = vi.fn();
+
+    const { rerender } = render(
+      <InfoGuideDrawer
+        open
+        activeTab="normalized"
+        onTabChange={onTabChange}
+        onClose={vi.fn()}
+        snapshot={{
+          ...TERMINAL_POPULATED,
+          strategy: {
+            active: true,
+            strategyName: "Norm200 ±1σ",
+            drifted: true,
+            statusLabel: "OPEN ×2 • TP2 2026-12-18",
+            latestZScore: -0.45,
+            openCohortCount: 2,
+            nextScheduledExitIsoDate: "2026-12-18",
+          },
+        }}
+      />
+    );
+
+    const strategySnap = screen.getByTestId("guide-live-strategy");
+    expect(strategySnap).toHaveTextContent("Strategy: Norm200 ±1σ (1D sim)");
+    expect(strategySnap).toHaveTextContent("OPEN ×2");
+    expect(strategySnap).toHaveTextContent("Exit 2026-12-18");
+
+    await user.click(screen.getByTestId("guide-tab-strategy"));
+    expect(onTabChange).toHaveBeenCalledWith("strategy");
+
+    rerender(
+      <InfoGuideDrawer
+        open
+        activeTab="strategy"
+        onTabChange={onTabChange}
+        onClose={vi.fn()}
+        snapshot={TERMINAL_POPULATED}
+      />
+    );
+
+    const rulebook = screen.getByTestId("guide-strategy-rulebook");
+    expect(rulebook).toHaveTextContent("Norm200 ±1σ Staged Mean Reversion — Strategy Rulebook");
+    expect(rulebook).toHaveTextContent("SL always beats TP");
+    expect(rulebook).toHaveTextContent("roll_suspect");
+  });
 });

@@ -12,6 +12,7 @@ interface HeaderProps {
   activeView?: AppView;
   onSelectView?: (view: AppView) => void;
   wide?: boolean;
+  terminalHref?: string;
   comparatorHref?: string;
   onOpenGuide?: () => void;
 }
@@ -26,6 +27,7 @@ export function Header({
   activeView = "terminal",
   onSelectView,
   wide = false,
+  terminalHref = "/",
   comparatorHref = "/comparator",
   onOpenGuide,
 }: HeaderProps) {
@@ -82,7 +84,7 @@ export function Header({
               className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] p-0.5"
             >
               <a
-                href="/"
+                href={terminalHref}
                 aria-current={activeView === "terminal" ? "page" : undefined}
                 onClick={(e) => handleNavClick(e, "terminal")}
                 className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${

@@ -41,6 +41,7 @@ const {
     priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
     createPriceLine,
     removePriceLine,
+    priceToCoordinate: vi.fn(() => 100),
   };
 
   interface MockPaneState {
@@ -90,6 +91,7 @@ const {
     fitContent: vi.fn(),
     setVisibleLogicalRange: vi.fn(),
     getVisibleLogicalRange: vi.fn(() => ({ from: 10, to: 120 })),
+    timeToCoordinate: vi.fn(() => 200),
     applyOptions: vi.fn(),
   };
   const panes = vi.fn(() => paneList.map((p) => p.api));
@@ -131,6 +133,7 @@ const {
         priceScale: series.priceScale,
         createPriceLine: series.createPriceLine,
         removePriceLine: series.removePriceLine,
+        priceToCoordinate: series.priceToCoordinate,
         attachPrimitive: vi.fn((primitive: (typeof entry.primitives)[number]) => {
           entry.primitives.push(primitive);
         }),
@@ -157,6 +160,9 @@ const {
     }),
     applyOptions: vi.fn(),
     subscribeCrosshairMove: vi.fn(),
+    unsubscribeCrosshairMove: vi.fn(),
+    subscribeClick: vi.fn(),
+    unsubscribeClick: vi.fn(),
     timeScale: vi.fn(() => timeScale),
     priceScale: vi.fn((_id: string, paneIndex = 0) => {
       const target = paneList[paneIndex];
@@ -832,5 +838,229 @@ describe("App Trading Terminal", () => {
     expect(screen.getByTestId("guide-tab-playbook")).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  function makeStrategyBars(): Candle[] {
+    const startSec = Math.floor(Date.parse("2025-01-01T00:00:00Z") / 1000);
+    const closes: number[] = [];
+    for (let i = 0; i < 230; i++) {
+      if (i >= 195 && i <= 212) {
+        closes.push(i % 2 === 0 ? 104 : 96);
+      } else {
+        closes.push(100 + 0.2 * Math.sin(i * 0.4));
+      }
+    }
+    closes.push(
+      95.0,
+      96.5,
+      98.5,
+      99.2,
+      102.0,
+      105.0,
+      107.0,
+      108.0,
+      108.5,
+      109,
+      109,
+      109,
+      109,
+      109,
+      109,
+      109,
+      109,
+      109,
+      109,
+      110,
+      110,
+      110,
+      110,
+      110,
+      110,
+      110,
+      110,
+      110,
+      110
+    );
+    return closes.map((close, i) => ({
+      time: startSec + i * 86400,
+      open: close + 0.25,
+      high: close * 1.005,
+      low: close * 0.995,
+      close,
+      volume: 1000 + i,
+    }));
+  }
+
+  it("activates Norm200 +/-1 sigma strategy with auto-snap, primitives, drift detection, and Watchlist status", async () => {
+    const user = userEvent.setup();
+    const strategyBars = makeStrategyBars();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/v1/markets") {
+          return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+        }
+        if (url.includes("/candles?interval=1D")) {
+          if (url.includes("/US500/") || url.includes("/BTCUSD/")) {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify(makeCandlesPayload("US500", "1D", { candles: strategyBars })),
+                { status: 200 }
+              )
+            );
+          }
+          return Promise.resolve(new Response("Not found", { status: 404 }));
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              makeCandlesPayload("US500", "1W", {
+                candles: strategyBars.slice(0, 60),
+              })
+            ),
+            { status: 200 }
+          )
+        );
+      })
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId("strategy-trigger-button"));
+    const popover = screen.getByTestId("strategy-config-popover");
+    expect(popover.parentElement).toBe(document.body);
+
+    mockSeriesCalls.length = 0;
+    await user.click(screen.getByTestId("strategy-option-norm200_1s"));
+
+    // Auto-snaps to 1D • Idx Norm • 1σ and syncs URL
+    expect(screen.getByRole("button", { name: "Idx Norm" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("terminal-sd-1")).toHaveAttribute("aria-pressed", "true");
+    expect(window.location.search).toContain("strategy=norm200_1s");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("strategy-panel")).toBeInTheDocument();
+      expect(screen.getByTestId("norm200-regime-badge")).toBeInTheDocument();
+    });
+
+    // Latest primary candle series gets StrategyPricePrimitive and Norm200 series gets RollingBand + StrategyNormPrimitive
+    const pane0Main = mockSeriesCalls
+      .filter((c) => c.paneIndex === 0 && c.type === "CandlestickSeries")
+      .slice(-1)[0];
+    expect(pane0Main?.primitives.length).toBe(1);
+    const pane1Series = mockSeriesCalls.filter((c) => c.paneIndex === 1).slice(-3);
+    expect(pane1Series[1]?.primitives.length).toBe(2);
+
+    // Watchlist shows strategy badge for loaded assets and isolated unavailable notice for failed ones
+    await waitFor(() => {
+      expect(screen.getByTestId("watchlist-strategy-US500")).toBeInTheDocument();
+      expect(screen.getByTestId("watchlist-strategy-US100")).toHaveTextContent("1D UNAVAILABLE");
+    });
+
+    // Switching chart interval to 1W enters Drift state without discarding 1D simulation in StrategyPanel
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "1W" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("strategy-drift-banner")).toHaveTextContent("Signals hidden on 1W");
+      expect(screen.getByTestId("strategy-panel-drift-note")).toHaveTextContent(
+        "Simulated on 1D (viewing 1W)"
+      );
+    });
+
+    // Switching back via banner Switch to 1D recovers synced state
+    await user.click(screen.getByTestId("strategy-drift-switch-1d"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("strategy-drift-banner")).not.toBeInTheDocument();
+    });
+
+    // Switching strategy back to Off cleanly removes strategy panel & restores "/"
+    await user.click(screen.getByTestId("strategy-trigger-button"));
+    await user.click(screen.getByTestId("strategy-option-off"));
+    expect(screen.queryByTestId("strategy-panel")).not.toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe("/");
+  });
+
+  it("restores strategy URL deep-link, pans chart from Trade Ledger, opens Strategy Rulebook, and preserves Header nav", async () => {
+    const user = userEvent.setup();
+    const strategyBars = makeStrategyBars();
+
+    window.history.replaceState(null, "", "/?strategy=norm200_1s&alloc=2500&ledger=open");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/v1/markets") {
+          return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(makeCandlesPayload("US500", "1D", { candles: strategyBars })),
+            { status: 200 }
+          )
+        );
+      })
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("strategy-ledger")).toBeInTheDocument();
+      expect(screen.getByTestId("ledger-row-T1")).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId("quick-alloc-chip")).toHaveTextContent("$2,500");
+
+    // Clicking a cohort row pans the viewport around entry..exit bars
+    mockTimeScale.setVisibleLogicalRange.mockClear();
+    await user.click(screen.getByTestId("ledger-row-T1"));
+    expect(mockTimeScale.setVisibleLogicalRange).toHaveBeenCalled();
+
+    // Expanding legs shows all 4 execution steps
+    await user.click(screen.getByTestId("ledger-expand-T1"));
+    const legsRow = screen.getByTestId("ledger-legs-T1");
+    expect(legsRow).toHaveTextContent("ENTRY (100%)");
+    expect(legsRow).toHaveTextContent("TP1 (50%)");
+    expect(legsRow).toHaveTextContent("TP2 (25%)");
+    expect(legsRow).toHaveTextContent("TP3 (25%)");
+
+    // Clicking a signal bar pins CohortCrosshairCard, and clicking empty chart space clears it
+    const chartInstance = mockCreateChart.mock.results.slice(-1)[0]?.value as
+      | { subscribeClick?: { mock?: { calls?: Array<[(param: { time?: string }) => void]> } } }
+      | undefined;
+    const clickHandler = chartInstance?.subscribeClick?.mock?.calls?.[0]?.[0];
+    expect(clickHandler).toBeTypeOf("function");
+    const entryIso = screen.getByTestId("ledger-row-T1").textContent?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    expect(entryIso).toBeTruthy();
+
+    act(() => {
+      clickHandler?.({ time: entryIso });
+    });
+    expect(screen.getByTestId("cohort-crosshair-card")).toHaveTextContent("T1");
+
+    act(() => {
+      clickHandler?.({ time: undefined });
+    });
+    expect(screen.queryByTestId("cohort-crosshair-card")).not.toBeInTheDocument();
+
+    // Header Terminal anchor preserves active strategy URL href
+    expect(screen.getByRole("link", { name: "Terminal" })).toHaveAttribute(
+      "href",
+      "/?strategy=norm200_1s&alloc=2500&ledger=open"
+    );
+
+    // Popover Rulebook CTA closes popover and opens InfoGuideDrawer directly onto Strategy Rulebook tab
+    await user.click(screen.getByTestId("strategy-trigger-button"));
+    await user.click(screen.getByTestId("strategy-open-rulebook"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("guide-tab-strategy")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("guide-strategy-rulebook")).toBeInTheDocument();
   });
 });

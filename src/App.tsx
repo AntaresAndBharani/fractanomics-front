@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChartHeader } from "./components/ChartHeader";
 import {
   ChartEmptyState,
@@ -7,6 +7,7 @@ import {
   StaleBanner,
 } from "./components/ChartStates";
 import { ChartToolbar } from "./components/ChartToolbar";
+import { CohortCrosshairCard } from "./components/CohortCrosshairCard";
 import { ComparatorView } from "./components/ComparatorView";
 import { Header } from "./components/Header";
 import {
@@ -15,6 +16,8 @@ import {
 } from "./components/InfoGuideDrawer";
 import { MarketChart } from "./components/MarketChart";
 import { OhlcLegend } from "./components/OhlcLegend";
+import { StrategyPanel } from "./components/StrategyPanel";
+import { StrategyToolbarControl } from "./components/StrategyToolbarControl";
 import { WatchlistRail } from "./components/WatchlistRail";
 import { useAppRoute } from "./hooks/useAppRoute";
 import { useCandleCache } from "./hooks/useCandleCache";
@@ -22,6 +25,13 @@ import { useComparatorData } from "./hooks/useComparatorData";
 import { useMarketData } from "./hooks/useMarketData";
 import { useTheme } from "./hooks/useTheme";
 import { useWatchlistStrategy } from "./hooks/useWatchlistStrategy";
+import { getStrategyById } from "./strategies/registry";
+import {
+  DEFAULT_NORM200_PARAMS,
+  type Norm200StrategyParams,
+  type StrategyChartEvent,
+  type StrategyId,
+} from "./strategies/types";
 import {
   DEFAULT_STD_DEV_OPTION,
   type ChartType,
@@ -39,7 +49,12 @@ import {
 import { epochSecondsToIsoDate, formatUtcTimeOnly } from "./utils/format";
 import { computeIndicators } from "./utils/indicators";
 import {
+  DEFAULT_STRATEGY_LAYER_VISIBILITY,
+  type StrategyLayerVisibility,
+} from "./utils/strategyPrimitive";
+import {
   buildLocationHref,
+  buildTerminalHref,
   resolveSelectedAssets,
   terminalUrlStateToParams,
 } from "./utils/urlState";
@@ -54,7 +69,14 @@ const FALLBACK_CATALOG_SYMBOLS = [
 
 export function App() {
   const { theme, toggleTheme } = useTheme();
-  const { view, comparator, terminalStrategy, setView, updateComparator } = useAppRoute();
+  const {
+    view,
+    comparator,
+    terminalStrategy,
+    setView,
+    updateComparator,
+    updateTerminalStrategy,
+  } = useAppRoute();
   const candleCache = useCandleCache();
 
   const {
@@ -79,20 +101,22 @@ export function App() {
     candleCache,
   });
 
+  const instrumentsSymbolKey = instruments.map((inst) => inst.symbol).join(",");
   const catalogSymbols = useMemo<string[]>(() => {
-    if (instruments.length > 0) {
-      return instruments.map((inst) => inst.symbol);
+    if (instrumentsSymbolKey) {
+      return instrumentsSymbolKey.split(",");
     }
     return [...FALLBACK_CATALOG_SYMBOLS];
-  }, [instruments]);
+  }, [instrumentsSymbolKey]);
 
+  const strategyEnabled = terminalStrategy.strategyId !== null;
   const strategyParams = useMemo(
     () => terminalUrlStateToParams(terminalStrategy),
     [terminalStrategy]
   );
 
   const watchlistStrategy = useWatchlistStrategy({
-    enabled: view === "terminal" && terminalStrategy.strategyId !== null,
+    enabled: view === "terminal" && strategyEnabled,
     strategyId: terminalStrategy.strategyId,
     params: strategyParams,
     symbols: catalogSymbols,
@@ -115,16 +139,29 @@ export function App() {
   const [showEma50, setShowEma50] = useState(false);
   const [showSma200, setShowSma200] = useState(true);
   const [showSma1000, setShowSma1000] = useState(false);
-  const [showIndexNorm, setShowIndexNorm] = useState(false);
+  const [showIndexNorm, setShowIndexNorm] = useState(() => strategyEnabled);
   const [showNorm50, setShowNorm50] = useState(true);
   const [showNorm200, setShowNorm200] = useState(true);
   const [showNorm1000, setShowNorm1000] = useState(true);
-  const [normStdDev, setNormStdDev] = useState<StdDevOption>(
-    DEFAULT_STD_DEV_OPTION
+  const [normStdDev, setNormStdDev] = useState<StdDevOption>(() =>
+    strategyEnabled ? 1 : DEFAULT_STD_DEV_OPTION
   );
   const [hoveredReadout, setHoveredReadout] = useState<CrosshairReadout | null>(null);
   const [infoDrawerOpen, setInfoDrawerOpen] = useState(false);
   const [infoDrawerTab, setInfoDrawerTab] = useState<InfoGuideTab>("normalized");
+  const [strategyLayers, setStrategyLayers] = useState<StrategyLayerVisibility>(
+    DEFAULT_STRATEGY_LAYER_VISIBILITY
+  );
+  const [activeCohortId, setActiveCohortId] = useState<string | null>(null);
+  const [focusCohortRequest, setFocusCohortRequest] = useState<{
+    cohortId: string;
+    requestId: number;
+  } | null>(null);
+  const [inspectedBar, setInspectedBar] = useState<{
+    isoDate: string | null;
+    events: StrategyChartEvent[];
+    pinned: boolean;
+  }>({ isoDate: null, events: [], pinned: false });
 
   const activeInstrument = useMemo(
     () => instruments.find((item) => item.symbol === activeSymbol),
@@ -250,6 +287,124 @@ export function App() {
     setInfoDrawerTab(tab ?? (view === "comparator" ? "comparator" : "normalized"));
     setInfoDrawerOpen(true);
   };
+
+  const snapChartToStrategyDefaults = () => {
+    setHoveredReadout(null);
+    setIntervalValue("1D");
+    setShowIndexNorm(true);
+    setShowNorm200(true);
+    setNormStdDev(1);
+  };
+
+  const clearCohortInspection = () => {
+    setActiveCohortId(null);
+    setFocusCohortRequest(null);
+    setInspectedBar({ isoDate: null, events: [], pinned: false });
+  };
+
+  const handleSelectStrategy = (nextId: StrategyId | null) => {
+    clearCohortInspection();
+    if (nextId !== null && terminalStrategy.strategyId === null) {
+      snapChartToStrategyDefaults();
+    }
+    updateTerminalStrategy((prev) => ({ ...prev, strategyId: nextId }));
+  };
+
+  const handleUpdateStrategyParams = (patch: Partial<Norm200StrategyParams>) => {
+    updateTerminalStrategy((prev) => ({
+      ...prev,
+      ...(patch.allocation !== undefined ? { alloc: patch.allocation } : {}),
+      ...(patch.feePct !== undefined ? { fee: patch.feePct } : {}),
+      ...(patch.slPct !== undefined ? { sl: patch.slPct } : {}),
+      ...(patch.timeStopBars !== undefined ? { tstop: patch.timeStopBars } : {}),
+      ...(patch.reArmDepth !== undefined ? { rearm: patch.reArmDepth } : {}),
+      ...(patch.startDate !== undefined ? { start: patch.startDate } : {}),
+    }));
+  };
+
+  const handleResetStrategyDefaults = () => {
+    updateTerminalStrategy((prev) => ({
+      ...prev,
+      alloc: DEFAULT_NORM200_PARAMS.allocation,
+      fee: DEFAULT_NORM200_PARAMS.feePct,
+      sl: DEFAULT_NORM200_PARAMS.slPct,
+      tstop: DEFAULT_NORM200_PARAMS.timeStopBars,
+      rearm: DEFAULT_NORM200_PARAMS.reArmDepth,
+      start: DEFAULT_NORM200_PARAMS.startDate,
+    }));
+  };
+
+  const handleFocusCohort = (cohortId: string | null, panToChart = false) => {
+    setActiveCohortId(cohortId);
+    if (cohortId && panToChart) {
+      setFocusCohortRequest((prev) => ({
+        cohortId,
+        requestId: (prev?.requestId ?? 0) + 1,
+      }));
+    } else if (!cohortId) {
+      setFocusCohortRequest(null);
+      setInspectedBar({ isoDate: null, events: [], pinned: false });
+    }
+  };
+
+  useEffect(() => {
+    if (
+      view !== "terminal" ||
+      infoDrawerOpen ||
+      (activeCohortId === null && !inspectedBar.pinned)
+    ) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setActiveCohortId(null);
+        setFocusCohortRequest(null);
+        setInspectedBar({ isoDate: null, events: [], pinned: false });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [view, infoDrawerOpen, activeCohortId, inspectedBar.pinned]);
+
+  const driftReasons = useMemo(() => {
+    if (!strategyEnabled) return [];
+    const reasons: string[] = [];
+    if (interval !== "1D") {
+      reasons.push(`Chart on ${interval} (markers hidden; simulation stays 1D)`);
+    }
+    if (!showIndexNorm || !showNorm200) {
+      reasons.push("Norm200 sub-pane hidden");
+    }
+    if (normStdDev !== 1) {
+      reasons.push(
+        `Band width ${normStdDev === "off" ? "Off" : `±${normStdDev}σ`} (strategy uses ±1σ)`
+      );
+    }
+    return reasons;
+  }, [strategyEnabled, interval, showIndexNorm, showNorm200, normStdDev]);
+
+  const strategyDrifted = driftReasons.length > 0;
+  const strategyDriftSummary = driftReasons.join(" • ");
+
+  const activeWatchlistStrategy = strategyEnabled
+    ? watchlistStrategy.bySymbol[activeSymbol]
+    : undefined;
+  const activeStrategySimulation =
+    strategyEnabled && activeWatchlistStrategy?.simulation?.symbol === activeSymbol
+      ? activeWatchlistStrategy.simulation
+      : null;
+  const activeStrategyError = strategyEnabled
+    ? interval === "1D" && candlesError && candles.length === 0
+      ? candlesError
+      : activeWatchlistStrategy?.error ?? null
+    : null;
+  const activeStrategyLoading =
+    strategyEnabled &&
+    !activeStrategyError &&
+    !activeStrategySimulation &&
+    (Boolean(activeWatchlistStrategy?.loading) ||
+      !activeWatchlistStrategy ||
+      (candlesLoading && interval === "1D"));
 
   const effectiveComparatorBase = useMemo(() => {
     if (catalogSymbols.includes(comparator.base)) {
@@ -403,6 +558,21 @@ export function App() {
       };
     });
 
+    const activeStrategyMeta = getStrategyById(terminalStrategy.strategyId);
+    const strategySnapshot =
+      activeStrategyMeta && activeStrategySimulation
+        ? {
+            active: true,
+            strategyName: activeStrategyMeta.shortName,
+            drifted: strategyDrifted,
+            statusLabel: activeStrategySimulation.status.label,
+            latestZScore: activeStrategySimulation.status.latestZScore,
+            openCohortCount: activeStrategySimulation.status.openCohortCount,
+            nextScheduledExitIsoDate:
+              activeStrategySimulation.status.nextScheduledExitIsoDate,
+          }
+        : null;
+
     return {
       mode: "terminal",
       symbol: activeSymbol,
@@ -414,6 +584,7 @@ export function App() {
       stdDev: normStdDev,
       latestIsoDate,
       periods,
+      strategy: strategySnapshot,
     };
   }, [
     view,
@@ -441,6 +612,9 @@ export function App() {
     candlesError,
     showChartEmpty,
     showIndexNorm,
+    terminalStrategy.strategyId,
+    activeStrategySimulation,
+    strategyDrifted,
   ]);
 
   const isStale =
@@ -485,6 +659,10 @@ export function App() {
     () => buildLocationHref("comparator", comparator, catalogSymbols),
     [comparator, catalogSymbols]
   );
+  const terminalHref = useMemo(
+    () => buildTerminalHref(terminalStrategy),
+    [terminalStrategy]
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 transition-colors duration-150">
@@ -498,6 +676,7 @@ export function App() {
         activeView={view}
         onSelectView={(nextView) => setView(nextView, catalogSymbols)}
         wide={view === "comparator"}
+        terminalHref={terminalHref}
         comparatorHref={comparatorHref}
         onOpenGuide={() => handleOpenGuide()}
       />
@@ -531,10 +710,11 @@ export function App() {
               activeSymbol={activeSymbol}
               loading={marketsLoading}
               error={marketsError}
-              strategyEnabled={terminalStrategy.strategyId !== null}
+              strategyEnabled={strategyEnabled}
               strategyEntries={watchlistStrategy.bySymbol}
               onSelectSymbol={(sym) => {
                 setHoveredReadout(null);
+                clearCohortInspection();
                 setActiveSymbol(sym);
               }}
             />
@@ -557,6 +737,7 @@ export function App() {
                 interval={interval}
                 onIntervalChange={(tf) => {
                   setHoveredReadout(null);
+                  setInspectedBar({ isoDate: null, events: [], pinned: false });
                   setIntervalValue(tf);
                 }}
                 onFitAll={() => setFitAllTick((t) => t + 1)}
@@ -583,6 +764,23 @@ export function App() {
                 normStdDev={normStdDev}
                 onNormStdDevChange={handleNormStdDevChange}
                 onOpenGuide={() => handleOpenGuide("normalized")}
+                strategyControl={
+                  <StrategyToolbarControl
+                    strategyId={terminalStrategy.strategyId}
+                    params={strategyParams}
+                    layers={strategyLayers}
+                    isDrifted={strategyDrifted}
+                    driftSummary={strategyDriftSummary}
+                    onSelectStrategy={handleSelectStrategy}
+                    onUpdateParams={handleUpdateStrategyParams}
+                    onResetDefaults={handleResetStrategyDefaults}
+                    onUpdateLayers={(patch) =>
+                      setStrategyLayers((prev) => ({ ...prev, ...patch }))
+                    }
+                    onSnapToDefaults={snapChartToStrategyDefaults}
+                    onOpenRulebook={() => handleOpenGuide("strategy")}
+                  />
+                }
               />
 
               <OhlcLegend
@@ -604,28 +802,62 @@ export function App() {
 
               <div className={`relative w-full ${chartStageHeight}`}>
                 {!showChartLoading && !showChartError && !showChartEmpty && (
-                  <MarketChart
-                    symbol={activeSymbol}
-                    interval={interval}
-                    candles={candles}
-                    indicators={indicators}
-                    decimals={decimals}
-                    chartType={chartType}
-                    priceScaleMode={priceScaleMode}
-                    fitAllTick={fitAllTick}
-                    theme={theme}
-                    showVolume={showVolume}
-                    showSma20={showSma20}
-                    showEma50={showEma50}
-                    showSma200={showSma200}
-                    showSma1000={showSma1000}
-                    showIndexNorm={showIndexNorm}
-                    showNorm50={showNorm50}
-                    showNorm200={showNorm200}
-                    showNorm1000={showNorm1000}
-                    normStdDev={normStdDev}
-                    onCrosshairChange={setHoveredReadout}
-                  />
+                  <>
+                    <MarketChart
+                      symbol={activeSymbol}
+                      interval={interval}
+                      candles={candles}
+                      indicators={indicators}
+                      decimals={decimals}
+                      chartType={chartType}
+                      priceScaleMode={priceScaleMode}
+                      fitAllTick={fitAllTick}
+                      theme={theme}
+                      showVolume={showVolume}
+                      showSma20={showSma20}
+                      showEma50={showEma50}
+                      showSma200={showSma200}
+                      showSma1000={showSma1000}
+                      showIndexNorm={showIndexNorm}
+                      showNorm50={showNorm50}
+                      showNorm200={showNorm200}
+                      showNorm1000={showNorm1000}
+                      normStdDev={normStdDev}
+                      onCrosshairChange={setHoveredReadout}
+                      strategyEnabled={strategyEnabled}
+                      strategySimulation={activeStrategySimulation}
+                      strategyLayers={strategyLayers}
+                      activeCohortId={activeCohortId}
+                      focusCohortRequest={focusCohortRequest}
+                      onSelectCohort={(cid) => handleFocusCohort(cid, false)}
+                      onInspectBarEvents={(iso, evts, pinned) => {
+                        setInspectedBar((prev) => {
+                          if (!pinned && prev.pinned) {
+                            return prev;
+                          }
+                          return { isoDate: iso, events: evts, pinned };
+                        });
+                      }}
+                    />
+                    <CohortCrosshairCard
+                      strategyEnabled={strategyEnabled}
+                      interval={interval}
+                      decimals={decimals}
+                      cohorts={activeStrategySimulation?.cohorts ?? []}
+                      activeCohortId={activeCohortId}
+                      inspectedBarIsoDate={inspectedBar.isoDate}
+                      inspectedEvents={inspectedBar.events}
+                      inspectedPinned={inspectedBar.pinned}
+                      onFocusCohort={(cid) => handleFocusCohort(cid, true)}
+                      onClearInspection={() =>
+                        setInspectedBar({ isoDate: null, events: [], pinned: false })
+                      }
+                      onSwitchToDaily={() => {
+                        setHoveredReadout(null);
+                        setIntervalValue("1D");
+                      }}
+                    />
+                  </>
                 )}
 
                 {showChartLoading && <ChartLoadingState />}
@@ -669,6 +901,38 @@ export function App() {
                     </button>
                   )}
                 </div>
+              )}
+
+              {strategyEnabled && (
+                <StrategyPanel
+                  symbol={activeSymbol}
+                  interval={interval}
+                  decimals={decimals}
+                  params={strategyParams}
+                  simulation={activeStrategySimulation}
+                  loading={activeStrategyLoading}
+                  error={activeStrategyError}
+                  ledgerOpen={terminalStrategy.ledger}
+                  activeCohortId={activeCohortId}
+                  onToggleLedger={() =>
+                    updateTerminalStrategy((prev) => ({
+                      ...prev,
+                      ledger: !prev.ledger,
+                    }))
+                  }
+                  onUpdateAllocation={(alloc) =>
+                    updateTerminalStrategy((prev) => ({ ...prev, alloc }))
+                  }
+                  onFocusCohort={handleFocusCohort}
+                  onSwitchToDaily={() => {
+                    setHoveredReadout(null);
+                    setIntervalValue("1D");
+                  }}
+                  onClearStartDate={() =>
+                    updateTerminalStrategy((prev) => ({ ...prev, start: null }))
+                  }
+                  onOpenRulebook={() => handleOpenGuide("strategy")}
+                />
               )}
 
               <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
