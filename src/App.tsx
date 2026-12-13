@@ -9,6 +9,10 @@ import {
 import { ChartToolbar } from "./components/ChartToolbar";
 import { ComparatorView } from "./components/ComparatorView";
 import { Header } from "./components/Header";
+import {
+  InfoGuideDrawer,
+  type GuideLiveSnapshot,
+} from "./components/InfoGuideDrawer";
 import { MarketChart } from "./components/MarketChart";
 import { OhlcLegend } from "./components/OhlcLegend";
 import { WatchlistRail } from "./components/WatchlistRail";
@@ -16,15 +20,23 @@ import { useAppRoute } from "./hooks/useAppRoute";
 import { useComparatorData } from "./hooks/useComparatorData";
 import { useMarketData } from "./hooks/useMarketData";
 import { useTheme } from "./hooks/useTheme";
-import type {
-  ChartType,
-  CrosshairReadout,
-  NormPeriod,
-  PriceScaleModeOption,
+import {
+  DEFAULT_STD_DEV_OPTION,
+  type ChartType,
+  type CrosshairReadout,
+  type InfoGuideTab,
+  type NormPeriod,
+  type PriceScaleModeOption,
+  type StdDevOption,
 } from "./types/market";
-import { formatUtcTimeOnly } from "./utils/format";
+import {
+  COMPARATOR_PERIODS,
+  computeComparatorData,
+  getAssetColor,
+} from "./utils/comparator";
+import { epochSecondsToIsoDate, formatUtcTimeOnly } from "./utils/format";
 import { computeIndicators } from "./utils/indicators";
-import { buildLocationHref } from "./utils/urlState";
+import { buildLocationHref, resolveSelectedAssets } from "./utils/urlState";
 
 const FALLBACK_CATALOG_SYMBOLS = [
   "US500",
@@ -85,7 +97,12 @@ export function App() {
   const [showNorm50, setShowNorm50] = useState(true);
   const [showNorm200, setShowNorm200] = useState(true);
   const [showNorm1000, setShowNorm1000] = useState(true);
+  const [normStdDev, setNormStdDev] = useState<StdDevOption>(
+    DEFAULT_STD_DEV_OPTION
+  );
   const [hoveredReadout, setHoveredReadout] = useState<CrosshairReadout | null>(null);
+  const [infoDrawerOpen, setInfoDrawerOpen] = useState(false);
+  const [infoDrawerTab, setInfoDrawerTab] = useState<InfoGuideTab>("normalized");
 
   const activeInstrument = useMemo(
     () => instruments.find((item) => item.symbol === activeSymbol),
@@ -123,8 +140,11 @@ export function App() {
       norm50: ind?.norm50 ?? null,
       norm200: ind?.norm200 ?? null,
       norm1000: ind?.norm1000 ?? null,
+      norm50Z: indicators.normBandStats[50].byTime.get(latest.time)?.zScore ?? null,
+      norm200Z: indicators.normBandStats[200].byTime.get(latest.time)?.zScore ?? null,
+      norm1000Z: indicators.normBandStats[1000].byTime.get(latest.time)?.zScore ?? null,
     };
-  }, [candles, indicators.lookup, indicators.heikinAshiByTime]);
+  }, [candles, indicators.lookup, indicators.heikinAshiByTime, indicators.normBandStats]);
 
   const showChartLoading =
     candlesLoading &&
@@ -192,15 +212,214 @@ export function App() {
     }
   };
 
-  const effectiveComparatorBase = catalogSymbols.includes(comparator.base)
-    ? comparator.base
-    : catalogSymbols[0] ?? comparator.base;
+  const handleNormStdDevChange = (nextSd: StdDevOption) => {
+    setNormStdDev(nextSd);
+    if (nextSd !== "off" && !showIndexNorm) {
+      setShowIndexNorm(true);
+      if (!showNorm50 && !showNorm200 && !showNorm1000) {
+        setShowNorm50(true);
+        setShowNorm200(true);
+        setShowNorm1000(true);
+      }
+    }
+  };
+
+  const handleOpenGuide = (tab?: InfoGuideTab) => {
+    setInfoDrawerTab(tab ?? (view === "comparator" ? "comparator" : "normalized"));
+    setInfoDrawerOpen(true);
+  };
+
+  const effectiveComparatorBase = useMemo(() => {
+    if (catalogSymbols.includes(comparator.base)) {
+      return comparator.base;
+    }
+    if (catalogSymbols.includes("US500")) {
+      return "US500";
+    }
+    return catalogSymbols[0] ?? comparator.base;
+  }, [catalogSymbols, comparator.base]);
+
+  const effectiveComparatorAssets = useMemo(
+    () =>
+      resolveSelectedAssets(
+        comparator.assets,
+        effectiveComparatorBase,
+        catalogSymbols
+      ),
+    [comparator.assets, effectiveComparatorBase, catalogSymbols]
+  );
+
+  const comparatorDataset = useMemo(
+    () =>
+      view === "comparator"
+        ? computeComparatorData({
+            baseSymbol: effectiveComparatorBase,
+            comparedSymbols: effectiveComparatorAssets,
+            candlesBySymbol: comparatorData.candlesBySymbol,
+          })
+        : null,
+    [
+      view,
+      effectiveComparatorBase,
+      effectiveComparatorAssets,
+      comparatorData.candlesBySymbol,
+    ]
+  );
+
   const comparatorHasGlobalError =
     view === "comparator" &&
     !comparatorData.loading &&
     !comparatorData.candlesBySymbol[effectiveComparatorBase] &&
     (Boolean(comparatorData.errorsBySymbol[effectiveComparatorBase]) ||
       (!marketsLoading && Boolean(marketsError) && instruments.length === 0));
+
+  const guideSnapshot = useMemo<GuideLiveSnapshot>(() => {
+    if (view === "comparator") {
+      const sd = comparator.sd ?? DEFAULT_STD_DEV_OPTION;
+      const periods = COMPARATOR_PERIODS.map((period) => {
+        const periodData = comparatorDataset?.byPeriod[period];
+        const symbols = Object.keys(periodData?.seriesBySymbol ?? {});
+        const items = symbols.map((sym) => {
+          const pts = periodData!.seriesBySymbol[sym];
+          const lastPt = pts[pts.length - 1];
+          const stat = lastPt
+            ? periodData!.bandStatsBySymbol[sym]?.byIsoDate.get(lastPt.isoDate)
+            : undefined;
+          const zScore = stat?.zScore ?? null;
+          const hasBandStats = Boolean(stat);
+          const breached =
+            sd !== "off" &&
+            zScore !== null &&
+            Number.isFinite(zScore) &&
+            Math.abs(zScore) >= sd;
+
+          return {
+            symbol: sym,
+            color: getAssetColor(sym, theme),
+            ratio: lastPt?.value ?? null,
+            zScore,
+            breached,
+            hasBandStats,
+          };
+        });
+        return {
+          period,
+          baseHasData: Boolean(periodData?.baseHasData),
+          items,
+        };
+      });
+
+      const latestDates = COMPARATOR_PERIODS.map(
+        (p) => comparatorDataset?.byPeriod[p]?.maxIsoDate ?? null
+      ).filter((d): d is string => Boolean(d));
+      const latestIsoDate =
+        latestDates.length > 0 ? latestDates.sort().slice(-1)[0] : null;
+      const compError = comparatorHasGlobalError
+        ? comparatorData.errorsBySymbol[effectiveComparatorBase] ??
+          marketsError ??
+          "Market data unavailable"
+        : null;
+      const compEmpty =
+        !comparatorData.loading &&
+        !compError &&
+        (effectiveComparatorAssets.length === 0 ||
+          periods.every((p) => !p.baseHasData || p.items.length === 0));
+
+      return {
+        mode: "comparator",
+        baseSymbol: effectiveComparatorBase,
+        interval: comparator.interval,
+        loading: comparatorData.loading,
+        error: compError,
+        empty: compEmpty,
+        stdDev: sd,
+        selectedCount: effectiveComparatorAssets.length,
+        latestIsoDate,
+        periods,
+      };
+    }
+
+    const latestCandle =
+      candles.length > 0 ? candles[candles.length - 1] : null;
+    const latestInd = latestCandle
+      ? indicators.lookup.get(latestCandle.time)
+      : undefined;
+    const latestIsoDate = latestCandle
+      ? epochSecondsToIsoDate(latestCandle.time)
+      : null;
+
+    const periods = COMPARATOR_PERIODS.map((period) => {
+      const value =
+        period === 50
+          ? latestInd?.norm50 ?? null
+          : period === 200
+            ? latestInd?.norm200 ?? null
+            : latestInd?.norm1000 ?? null;
+      const stat = latestCandle
+        ? indicators.normBandStats[period].byTime.get(latestCandle.time)
+        : undefined;
+      const zScore = stat?.zScore ?? null;
+      const hasBandStats = Boolean(stat);
+      const breached =
+        normStdDev !== "off" &&
+        zScore !== null &&
+        Number.isFinite(zScore) &&
+        Math.abs(zScore) >= normStdDev;
+      const active =
+        period === 50
+          ? showNorm50
+          : period === 200
+            ? showNorm200
+            : showNorm1000;
+      return {
+        period,
+        active,
+        value,
+        zScore,
+        breached,
+        hasBandStats,
+      };
+    });
+
+    return {
+      mode: "terminal",
+      symbol: activeSymbol,
+      interval,
+      loading: showChartLoading,
+      error: showChartError ? candlesError ?? "Market data unavailable" : null,
+      empty: showChartEmpty || candles.length === 0,
+      showIndexNorm,
+      stdDev: normStdDev,
+      latestIsoDate,
+      periods,
+    };
+  }, [
+    view,
+    comparator.sd,
+    comparator.interval,
+    comparatorDataset,
+    theme,
+    comparatorHasGlobalError,
+    comparatorData.loading,
+    comparatorData.errorsBySymbol,
+    effectiveComparatorBase,
+    marketsError,
+    effectiveComparatorAssets.length,
+    candles,
+    indicators.lookup,
+    indicators.normBandStats,
+    normStdDev,
+    showNorm50,
+    showNorm200,
+    showNorm1000,
+    activeSymbol,
+    interval,
+    showChartLoading,
+    showChartError,
+    candlesError,
+    showChartEmpty,
+    showIndexNorm,
+  ]);
 
   const isStale =
     view === "comparator"
@@ -258,6 +477,7 @@ export function App() {
         onSelectView={(nextView) => setView(nextView, catalogSymbols)}
         wide={view === "comparator"}
         comparatorHref={comparatorHref}
+        onOpenGuide={() => handleOpenGuide()}
       />
 
       {isStale && <StaleBanner warning={staleWarning} onRetry={refresh} />}
@@ -274,9 +494,12 @@ export function App() {
           errorsBySymbol={comparatorData.errorsBySymbol}
           latestUpdatedAt={comparatorData.latestUpdatedAt ?? lastUpdated}
           theme={theme}
+          dataset={comparatorDataset ?? undefined}
+          escapeDisabled={infoDrawerOpen}
           onUpdateComparator={updateComparator}
           onRetryFailed={comparatorData.retryFailed}
           onRefreshAll={refresh}
+          onOpenGuide={handleOpenGuide}
         />
       ) : (
         <main className="max-w-7xl mx-auto p-4">
@@ -333,6 +556,9 @@ export function App() {
                 showNorm200={showNorm200}
                 showNorm1000={showNorm1000}
                 onToggleNormPeriod={handleToggleNormPeriod}
+                normStdDev={normStdDev}
+                onNormStdDevChange={handleNormStdDevChange}
+                onOpenGuide={() => handleOpenGuide("normalized")}
               />
 
               <OhlcLegend
@@ -349,6 +575,7 @@ export function App() {
                 showNorm50={showNorm50}
                 showNorm200={showNorm200}
                 showNorm1000={showNorm1000}
+                normStdDev={normStdDev}
               />
 
               <div className={`relative w-full ${chartStageHeight}`}>
@@ -372,6 +599,7 @@ export function App() {
                     showNorm50={showNorm50}
                     showNorm200={showNorm200}
                     showNorm1000={showNorm1000}
+                    normStdDev={normStdDev}
                     onCrosshairChange={setHoveredReadout}
                   />
                 )}
@@ -433,6 +661,14 @@ export function App() {
           </div>
         </main>
       )}
+
+      <InfoGuideDrawer
+        open={infoDrawerOpen}
+        activeTab={infoDrawerTab}
+        onTabChange={setInfoDrawerTab}
+        onClose={() => setInfoDrawerOpen(false)}
+        snapshot={guideSnapshot}
+      />
     </div>
   );
 }

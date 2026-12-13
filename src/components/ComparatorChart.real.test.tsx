@@ -123,7 +123,7 @@ describe("ComparatorChart real lightweight-charts v5.4.0 lifecycle", () => {
     }
   });
 
-  it("mounts 3 real lightweight-charts v5 instances with whitespace anchors, dashed 1.000 baseline, Log mode, zoom presets, and Maximize without errors", async () => {
+  it("mounts 3 real lightweight-charts v5 instances with whitespace anchors, dashed 1.000 baseline, Log mode, std dev bands, zoom presets, and Maximize without errors", async () => {
     const user = userEvent.setup();
     const state: UrlState = {
       base: "US500",
@@ -131,6 +131,7 @@ describe("ComparatorChart real lightweight-charts v5.4.0 lifecycle", () => {
       interval: "1D",
       scale: "linear",
       sync: true,
+      sd: 1.5,
     };
 
     const candlesBySymbol = {
@@ -166,7 +167,7 @@ describe("ComparatorChart real lightweight-charts v5.4.0 lifecycle", () => {
       expect(screen.getByTestId("comparator-canvas-1000").querySelector("canvas")).not.toBeNull();
     });
 
-    // Wait for real lightweight-charts RAF draw pass — default Zoom 5Y must remain active
+    // Wait for real lightweight-charts RAF draw pass — default Zoom 5Y and 1.5σ bands must render cleanly
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60));
     });
@@ -174,8 +175,9 @@ describe("ComparatorChart real lightweight-charts v5.4.0 lifecycle", () => {
       "aria-pressed",
       "true"
     );
+    expect(screen.getByTestId("comparator-sd-1.5")).toHaveAttribute("aria-pressed", "true");
 
-    // Click Zoom All, wait for RAF, toggle theme + Base -> Zoom All must stay active
+    // Click Zoom All, wait for RAF, toggle theme + Base + Log + 2.5σ -> Zoom All must stay active
     await user.click(screen.getByRole("button", { name: "Zoom All" }));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60));
@@ -191,7 +193,7 @@ describe("ComparatorChart real lightweight-charts v5.4.0 lifecycle", () => {
         catalogSymbols={["US500", "US100", "BTCUSD"]}
         marketsLoading={false}
         marketsError={null}
-        comparatorState={{ ...state, scale: "log", base: "BTCUSD" }}
+        comparatorState={{ ...state, scale: "log", base: "BTCUSD", sd: 2.5 }}
         candlesBySymbol={candlesBySymbol}
         comparatorLoading={false}
         errorsBySymbol={{}}
@@ -203,6 +205,53 @@ describe("ComparatorChart real lightweight-charts v5.4.0 lifecycle", () => {
       />
     );
 
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    expect(screen.getByRole("button", { name: "Zoom All" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // Toggle sd to 'off' and back to 1 in-place -> Zoom All must still survive RAF with zero Canvas2D errors
+    rerender(
+      <ComparatorView
+        instruments={[]}
+        catalogSymbols={["US500", "US100", "BTCUSD"]}
+        marketsLoading={false}
+        marketsError={null}
+        comparatorState={{ ...state, scale: "log", base: "BTCUSD", sd: "off" }}
+        candlesBySymbol={candlesBySymbol}
+        comparatorLoading={false}
+        errorsBySymbol={{}}
+        latestUpdatedAt="2026-12-10T19:00:00Z"
+        theme="light"
+        onUpdateComparator={vi.fn()}
+        onRetryFailed={vi.fn()}
+        onRefreshAll={vi.fn()}
+      />
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+
+    rerender(
+      <ComparatorView
+        instruments={[]}
+        catalogSymbols={["US500", "US100", "BTCUSD"]}
+        marketsLoading={false}
+        marketsError={null}
+        comparatorState={{ ...state, scale: "log", base: "BTCUSD", sd: 1 }}
+        candlesBySymbol={candlesBySymbol}
+        comparatorLoading={false}
+        errorsBySymbol={{}}
+        latestUpdatedAt="2026-12-10T19:00:00Z"
+        theme="light"
+        onUpdateComparator={vi.fn()}
+        onRetryFailed={vi.fn()}
+        onRefreshAll={vi.fn()}
+      />
+    );
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60));
     });

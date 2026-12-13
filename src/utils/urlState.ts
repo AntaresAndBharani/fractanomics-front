@@ -1,7 +1,10 @@
 import {
+  DEFAULT_STD_DEV_OPTION,
+  STD_DEV_MULTIPLIERS,
   SUPPORTED_INTERVALS,
   type Interval,
   type PriceScaleModeOption,
+  type StdDevOption,
 } from "../types/market";
 
 export type AppView = "terminal" | "comparator";
@@ -12,6 +15,7 @@ export interface ComparatorUrlState {
   interval: Interval;
   scale: PriceScaleModeOption;
   sync: boolean;
+  sd: StdDevOption;
 }
 
 export interface ParsedLocationState {
@@ -25,6 +29,7 @@ export const DEFAULT_COMPARATOR_URL_STATE: ComparatorUrlState = {
   interval: "1D",
   scale: "linear",
   sync: true,
+  sd: DEFAULT_STD_DEV_OPTION,
 };
 
 const SYMBOL_RE = /^[A-Z0-9._-]+$/;
@@ -44,6 +49,23 @@ function parseIntervalParam(raw: string | null): Interval {
   return SUPPORTED_INTERVALS.includes(upper)
     ? upper
     : DEFAULT_COMPARATOR_URL_STATE.interval;
+}
+
+export function parseStdDevParam(raw: string | null): StdDevOption {
+  if (!raw) return DEFAULT_COMPARATOR_URL_STATE.sd;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === "off" || cleaned === "0" || cleaned === "none") {
+    return "off";
+  }
+  const parsed = Number(cleaned);
+  if (Number.isFinite(parsed)) {
+    for (const allowed of STD_DEV_MULTIPLIERS) {
+      if (parsed === allowed) {
+        return allowed;
+      }
+    }
+  }
+  return DEFAULT_COMPARATOR_URL_STATE.sd;
 }
 
 function parseAssetsParam(raw: string | null, base: string): string[] | null {
@@ -86,6 +108,7 @@ export function parseLocationState(
   const scale: PriceScaleModeOption = scaleRaw === "log" ? "log" : "linear";
   const syncRaw = params.get("sync")?.trim().toLowerCase();
   const sync = syncRaw === "0" || syncRaw === "false" ? false : true;
+  const sd = parseStdDevParam(params.get("sd"));
 
   return {
     view,
@@ -95,6 +118,7 @@ export function parseLocationState(
       interval,
       scale,
       sync,
+      sd,
     },
   };
 }
@@ -166,6 +190,7 @@ export function buildLocationHref(
   params.set("interval", comparator.interval);
   params.set("scale", comparator.scale);
   params.set("sync", comparator.sync ? "1" : "0");
+  params.set("sd", comparator.sd === "off" ? "off" : String(comparator.sd));
 
   return `/comparator?${params.toString()}`;
 }

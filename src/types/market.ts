@@ -16,6 +16,14 @@ export type ChartType = "candlestick" | "heikinAshi" | "line";
 
 export type NormPeriod = 50 | 200 | 1000;
 
+export const STD_DEV_MULTIPLIERS = [1, 1.5, 2, 2.5, 3] as const;
+export type StdDevMultiplier = (typeof STD_DEV_MULTIPLIERS)[number];
+export type StdDevOption = "off" | StdDevMultiplier;
+export const DEFAULT_STD_DEV_OPTION: StdDevOption = 1.5;
+export const MIN_STD_DEV_WARMUP = 20;
+
+export type InfoGuideTab = "normalized" | "comparator" | "playbook";
+
 export type PriceScaleModeOption = "linear" | "log";
 
 export type ThemeMode = "dark" | "light";
@@ -86,4 +94,7 @@ export interface CrosshairReadout {
   norm50: number | null;
   norm200: number | null;
   norm1000: number | null;
+  norm50Z: number | null;
+  norm200Z: number | null;
+  norm1000Z: number | null;
 }

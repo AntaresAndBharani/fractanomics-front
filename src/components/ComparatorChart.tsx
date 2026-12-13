@@ -9,12 +9,16 @@ import {
   type ISeriesApi,
   type Time,
 } from "lightweight-charts";
-import type {
-  Interval,
-  NormPeriod,
-  PriceScaleModeOption,
-  ThemeMode,
+import {
+  DEFAULT_STD_DEV_OPTION,
+  type Interval,
+  type NormPeriod,
+  type PriceScaleModeOption,
+  type StdDevOption,
+  type ThemeMode,
 } from "../types/market";
+import { RollingBandPrimitive } from "../utils/bandPrimitive";
+import { hexToRgba, materializeBandPoints } from "../utils/bands";
 import {
   computeMinBarSpacing,
   getBaseChartOptions,
@@ -30,7 +34,12 @@ import {
   type PeriodComparisonData,
   type ZoomRangePreset,
 } from "../utils/comparator";
-import { formatUtcTimestamp, isoDateToEpochSeconds } from "../utils/format";
+import {
+  formatUtcTimestamp,
+  formatZScore,
+  isoDateToEpochSeconds,
+} from "../utils/format";
+import { acquireBodyScrollLock } from "../utils/scrollLock";
 
 interface ComparatorChartProps {
   period: NormPeriod;
@@ -40,10 +49,12 @@ interface ComparatorChartProps {
   sharedUnionIsoDates: readonly string[];
   interval: Interval;
   scale: PriceScaleModeOption;
+  stdDev?: StdDevOption;
   theme: ThemeMode;
   loading: boolean;
   hoveredIsoDate: string | null;
   isMaximized: boolean;
+  escapeDisabled?: boolean;
   syncBus: ComparatorSyncBus;
   onToggleMaximize: (period: NormPeriod) => void;
   onSwitchDaily: () => void;
@@ -64,10 +75,12 @@ export function ComparatorChart({
   sharedUnionIsoDates,
   interval,
   scale,
+  stdDev = DEFAULT_STD_DEV_OPTION,
   theme,
   loading,
   hoveredIsoDate,
   isMaximized,
+  escapeDisabled = false,
   syncBus,
   onToggleMaximize,
   onSwitchDaily,
@@ -79,13 +92,25 @@ export function ComparatorChart({
   const plottedSeriesRef = useRef<
     Array<{ symbol: string; series: ISeriesApi<"Line"> }>
   >([]);
+  const plottedPrimitivesRef = useRef<
+    Array<{
+      symbol: string;
+      series: ISeriesApi<"Line">;
+      primitive: RollingBandPrimitive;
+    }>
+  >([]);
 
   const intervalRef = useRef<Interval>(interval);
   const scaleRef = useRef<PriceScaleModeOption>(scale);
+  const stdDevRef = useRef<StdDevOption>(stdDev);
+  const escapeDisabledRef = useRef(escapeDisabled);
   const dataRef = useRef<PeriodComparisonData>(data);
   const sharedDatesRef = useRef<readonly string[]>(sharedUnionIsoDates);
   const syncBusRef = useRef<ComparatorSyncBus>(syncBus);
   const plottedSymbolsRef = useRef<string[]>([]);
+
+  stdDevRef.current = stdDev;
+  escapeDisabledRef.current = escapeDisabled;
 
   const expectedProgrammaticRangeRef = useRef<{ from: string; to: string } | null>(
     null
@@ -118,19 +143,18 @@ export function ComparatorChart({
 
   const activeLegendIsoDate = hoveredIsoDate ?? data.maxIsoDate;
 
-  // Escape & body scroll lock when maximized
+  // Escape & ref-counted body scroll lock when maximized
   useEffect(() => {
     if (!isMaximized) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScroll = acquireBodyScrollLock();
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !escapeDisabledRef.current && !e.defaultPrevented) {
         onToggleMaximize(period);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScroll();
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [isMaximized, onToggleMaximize, period]);
@@ -483,6 +507,11 @@ export function ComparatorChart({
 
     const activeSeries: ISeriesApi<"Line">[] = [];
     const plottedSeries: Array<{ symbol: string; series: ISeriesApi<"Line"> }> = [];
+    const plottedPrimitives: Array<{
+      symbol: string;
+      series: ISeriesApi<"Line">;
+      primitive: RollingBandPrimitive;
+    }> = [];
     const isIntervalOrInitial = lastAppliedIntervalRef.current !== interval;
 
     isApplyingProgrammaticChangeRef.current = true;
@@ -518,15 +547,17 @@ export function ComparatorChart({
           activeSeries.push(anchorSeries);
         }
 
+        const multiSeries = plottedSymbols.length >= 2;
         let baselineAttached = false;
         for (const sym of plottedSymbols) {
           const points = data.seriesBySymbol[sym];
           if (!points || points.length === 0) continue;
 
+          const color = getAssetColor(sym, theme);
           const lineSeries = chart.addSeries(
             LineSeries,
             {
-              color: getAssetColor(sym, theme),
+              color,
               lineWidth: 2,
               priceFormat: {
                 type: "price",
@@ -544,6 +575,23 @@ export function ComparatorChart({
               value: pt.value,
             }))
           );
+
+          const bandPoints = materializeBandPoints(
+            data.bandStatsBySymbol[sym],
+            stdDevRef.current
+          );
+          const bandPrimitive = new RollingBandPrimitive({
+            points: bandPoints,
+            color,
+            multiSeries,
+            theme,
+          });
+          lineSeries.attachPrimitive?.(bandPrimitive);
+          plottedPrimitives.push({
+            symbol: sym,
+            series: lineSeries,
+            primitive: bandPrimitive,
+          });
 
           if (!baselineAttached) {
             lineSeries.createPriceLine({
@@ -570,6 +618,7 @@ export function ComparatorChart({
 
         activeSeriesRef.current = activeSeries;
         plottedSeriesRef.current = plottedSeries;
+        plottedPrimitivesRef.current = plottedPrimitives;
         plottedSymbolsRef.current = plottedSeries.map((item) => item.symbol);
 
         const applyRebuildRange = (from: string, to: string) => {
@@ -621,6 +670,7 @@ export function ComparatorChart({
       } else {
         activeSeriesRef.current = [];
         plottedSeriesRef.current = [];
+        plottedPrimitivesRef.current = [];
         plottedSymbolsRef.current = [];
       }
     } finally {
@@ -644,6 +694,15 @@ export function ComparatorChart({
           savedRangeRef.current = null;
         }
 
+        for (const item of plottedPrimitives) {
+          try {
+            item.series.detachPrimitive?.(item.primitive);
+          } catch {
+            // Series or chart may already be disposed on unmount
+          }
+        }
+        plottedPrimitivesRef.current = [];
+
         for (let i = activeSeries.length - 1; i >= 0; i--) {
           try {
             chart.removeSeries(activeSeries[i]);
@@ -659,6 +718,25 @@ export function ComparatorChart({
       }
     };
   }, [data, sharedUnionIsoDates, plottedSymbols, interval, theme, loading, showEmpty]);
+
+  // Update attached band primitives in-place when σ changes without rebuilding series or altering zoom/pan
+  useEffect(() => {
+    const active = plottedPrimitivesRef.current;
+    if (active.length === 0) return;
+    const multiSeries = active.length >= 2;
+    for (const item of active) {
+      const bandPoints = materializeBandPoints(
+        data.bandStatsBySymbol[item.symbol],
+        stdDev
+      );
+      item.primitive.update({
+        points: bandPoints,
+        color: getAssetColor(item.symbol, theme),
+        multiSeries,
+        theme,
+      });
+    }
+  }, [stdDev, data, theme]);
 
   return (
     <>
@@ -774,6 +852,15 @@ export function ComparatorChart({
                     : formatted.tone === "negative"
                       ? "text-rose-600 dark:text-rose-400"
                       : "text-slate-500 dark:text-slate-400";
+                const stat = data.bandStatsBySymbol[sym]?.byIsoDate.get(
+                  activeLegendIsoDate
+                );
+                const zText =
+                  stdDev !== "off" ? formatZScore(stat?.zScore ?? null) : null;
+                const breached =
+                  stdDev !== "off" &&
+                  stat !== undefined &&
+                  Math.abs(stat.zScore) >= stdDev;
 
                 return (
                   <span
@@ -793,6 +880,27 @@ export function ComparatorChart({
                     </span>
                     {formatted.deltaText !== null && (
                       <span className={deltaColor}>({formatted.deltaText})</span>
+                    )}
+                    {zText !== null && (
+                      <span
+                        data-testid={`comparator-z-${period}-${sym}`}
+                        style={
+                          breached
+                            ? {
+                                backgroundColor: hexToRgba(color, 0.2),
+                                borderColor: hexToRgba(color, 0.55),
+                                color,
+                              }
+                            : undefined
+                        }
+                        className={
+                          breached
+                            ? "px-1.5 py-0.5 rounded border font-semibold"
+                            : "text-slate-500 dark:text-slate-400"
+                        }
+                      >
+                        {zText}
+                      </span>
                     )}
                   </span>
                 );

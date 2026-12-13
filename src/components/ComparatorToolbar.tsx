@@ -1,10 +1,13 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronUp, Link2, Unlink2 } from "lucide-react";
 import {
+  DEFAULT_STD_DEV_OPTION,
   SUPPORTED_INTERVALS,
+  type InfoGuideTab,
   type InstrumentSummary,
   type Interval,
   type PriceScaleModeOption,
+  type StdDevOption,
   type ThemeMode,
 } from "../types/market";
 import {
@@ -12,6 +15,7 @@ import {
   getAssetColor,
   type ZoomRangePreset,
 } from "../utils/comparator";
+import { StdDevSelector } from "./StdDevSelector";
 
 interface ComparatorToolbarProps {
   instruments: readonly InstrumentSummary[];
@@ -23,6 +27,7 @@ interface ComparatorToolbarProps {
   activePreset: ZoomRangePreset | null;
   scale: PriceScaleModeOption;
   syncEnabled: boolean;
+  stdDev?: StdDevOption;
   theme: ThemeMode;
   onBaseChange: (nextBase: string) => void;
   onToggleAsset: (symbol: string) => void;
@@ -32,6 +37,8 @@ interface ComparatorToolbarProps {
   onSelectZoomPreset: (preset: ZoomRangePreset) => void;
   onScaleChange: (scale: PriceScaleModeOption) => void;
   onToggleSync: () => void;
+  onStdDevChange?: (next: StdDevOption) => void;
+  onOpenGuide?: (tab?: InfoGuideTab) => void;
 }
 
 const PRESET_LABELS: Readonly<Record<ZoomRangePreset, string>> = {
@@ -52,6 +59,7 @@ export function ComparatorToolbar({
   activePreset,
   scale,
   syncEnabled,
+  stdDev = DEFAULT_STD_DEV_OPTION,
   theme,
   onBaseChange,
   onToggleAsset,
@@ -61,6 +69,8 @@ export function ComparatorToolbar({
   onSelectZoomPreset,
   onScaleChange,
   onToggleSync,
+  onStdDevChange,
+  onOpenGuide,
 }: ComparatorToolbarProps) {
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
 
@@ -267,6 +277,24 @@ export function ComparatorToolbar({
               })}
             </div>
           </div>
+
+          {onStdDevChange && (
+            <>
+              <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 hidden md:block" />
+              <StdDevSelector
+                value={stdDev}
+                onChange={onStdDevChange}
+                groupLabel="Comparator standard deviation"
+                testIdPrefix="comparator-sd"
+                label="Std Dev"
+                onOpenInfo={
+                  onOpenGuide ? () => onOpenGuide("comparator") : undefined
+                }
+                infoLabel="Explain Comparator and standard deviation bands"
+                infoTitle="Explain Comparator & ±σ bands"
+              />
+            </>
+          )}
 
           <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 hidden md:block" />
 

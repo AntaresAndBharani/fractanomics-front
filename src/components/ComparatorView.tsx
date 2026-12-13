@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, AlertTriangle } from "lucide-react";
 import {
+  DEFAULT_STD_DEV_OPTION,
   type Candle,
+  type InfoGuideTab,
   type InstrumentSummary,
   type Interval,
   type NormPeriod,
   type PriceScaleModeOption,
+  type StdDevOption,
   type ThemeMode,
 } from "../types/market";
 import {
@@ -13,6 +16,7 @@ import {
   computeComparatorData,
   getDefaultZoomPreset,
   type ChartSyncHandle,
+  type ComparatorDataset,
   type ComparatorSyncBus,
   type ZoomRangePreset,
 } from "../utils/comparator";
@@ -32,6 +36,8 @@ interface ComparatorViewProps {
   errorsBySymbol: Readonly<Record<string, string>>;
   latestUpdatedAt: string | null;
   theme: ThemeMode;
+  dataset?: ComparatorDataset;
+  escapeDisabled?: boolean;
   onUpdateComparator: (
     updater:
       | ComparatorUrlState
@@ -40,6 +46,7 @@ interface ComparatorViewProps {
   ) => void;
   onRetryFailed: () => void;
   onRefreshAll: () => void;
+  onOpenGuide?: (tab?: InfoGuideTab) => void;
 }
 
 export function ComparatorView({
@@ -53,9 +60,12 @@ export function ComparatorView({
   errorsBySymbol,
   latestUpdatedAt,
   theme,
+  dataset: datasetProp,
+  escapeDisabled = false,
   onUpdateComparator,
   onRetryFailed,
   onRefreshAll,
+  onOpenGuide,
 }: ComparatorViewProps) {
   const baseSymbol = useMemo(() => {
     if (catalogSymbols.includes(comparatorState.base)) {
@@ -76,6 +86,8 @@ export function ComparatorView({
       ),
     [comparatorState.assets, baseSymbol, catalogSymbols]
   );
+
+  const stdDev = comparatorState.sd ?? DEFAULT_STD_DEV_OPTION;
 
   const [activePreset, setActivePreset] = useState<ZoomRangePreset | null>(() =>
     getDefaultZoomPreset(comparatorState.interval)
@@ -112,12 +124,13 @@ export function ComparatorView({
 
   const dataset = useMemo(
     () =>
+      datasetProp ??
       computeComparatorData({
         baseSymbol,
         comparedSymbols: selectedAssets,
         candlesBySymbol,
       }),
-    [baseSymbol, selectedAssets, candlesBySymbol]
+    [datasetProp, baseSymbol, selectedAssets, candlesBySymbol]
   );
 
   const syncBus = useMemo<ComparatorSyncBus>(
@@ -293,6 +306,21 @@ export function ComparatorView({
     [comparatorState.scale, baseSymbol, catalogSymbols, onUpdateComparator]
   );
 
+  const handleStdDevChange = useCallback(
+    (nextSd: StdDevOption) => {
+      if (nextSd === stdDev) return;
+      onUpdateComparator(
+        (prev) => ({
+          ...prev,
+          base: baseSymbol,
+          sd: nextSd,
+        }),
+        catalogSymbols
+      );
+    },
+    [stdDev, baseSymbol, catalogSymbols, onUpdateComparator]
+  );
+
   const handleToggleSync = useCallback(() => {
     const nextSync = !comparatorState.sync;
     lastSyncedRangeRef.current = null;
@@ -360,6 +388,7 @@ export function ComparatorView({
         activePreset={activePreset}
         scale={comparatorState.scale}
         syncEnabled={comparatorState.sync}
+        stdDev={stdDev}
         theme={theme}
         onBaseChange={handleBaseChange}
         onToggleAsset={handleToggleAsset}
@@ -369,6 +398,8 @@ export function ComparatorView({
         onSelectZoomPreset={handleSelectZoomPreset}
         onScaleChange={handleScaleChange}
         onToggleSync={handleToggleSync}
+        onStdDevChange={handleStdDevChange}
+        onOpenGuide={onOpenGuide}
       />
 
       {!showGlobalError && nonBaseErrors.length > 0 && (
@@ -403,10 +434,26 @@ export function ComparatorView({
             Ratio = Norm(Asset, N) / Norm(Base, N)
           </span>
           <span>•</span>
-          <span>Exact UTC date intersection (no weekend forward-fill)</span>
+          <span>
+            {stdDev === "off"
+              ? "Exact UTC date intersection (no weekend forward-fill)"
+              : `Rolling log-space ±${stdDev}σ bands (window N, expanding warmup ≥20)`}
+          </span>
         </div>
-        <div className="hidden md:block">
-          Scroll wheel to zoom • Drag horizontally to pan • Maximize any chart for fullscreen
+        <div className="flex items-center gap-3">
+          <span className="hidden lg:inline">
+            Scroll wheel to zoom • Drag horizontally to pan • Maximize any chart for fullscreen
+          </span>
+          {onOpenGuide && (
+            <button
+              type="button"
+              onClick={() => onOpenGuide("playbook")}
+              data-testid="comparator-formula-guide"
+              className="text-blue-600 dark:text-blue-400 hover:underline font-medium shrink-0"
+            >
+              How to read &amp; trade?
+            </button>
+          )}
         </div>
       </div>
 
@@ -450,10 +497,12 @@ export function ComparatorView({
               sharedUnionIsoDates={dataset.sharedUnionIsoDates}
               interval={comparatorState.interval}
               scale={comparatorState.scale}
+              stdDev={stdDev}
               theme={theme}
               loading={comparatorLoading}
               hoveredIsoDate={hoveredIsoByPeriod[period]}
               isMaximized={maximizedPeriod === period}
+              escapeDisabled={escapeDisabled}
               syncBus={syncBus}
               onToggleMaximize={handleToggleMaximize}
               onSwitchDaily={() => handleIntervalChange("1D")}

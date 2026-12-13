@@ -11,14 +11,19 @@ import {
   type LogicalRange,
   type Time,
 } from "lightweight-charts";
-import type {
-  Candle,
-  ChartType,
-  CrosshairReadout,
-  Interval,
-  PriceScaleModeOption,
-  ThemeMode,
+import {
+  DEFAULT_STD_DEV_OPTION,
+  type Candle,
+  type ChartType,
+  type CrosshairReadout,
+  type Interval,
+  type NormPeriod,
+  type PriceScaleModeOption,
+  type StdDevOption,
+  type ThemeMode,
 } from "../types/market";
+import { RollingBandPrimitive } from "../utils/bandPrimitive";
+import { materializeBandPoints } from "../utils/bands";
 import {
   computeMinBarSpacing,
   getBaseChartOptions,
@@ -46,6 +51,7 @@ interface MarketChartProps {
   showNorm50: boolean;
   showNorm200: boolean;
   showNorm1000: boolean;
+  normStdDev?: StdDevOption;
   onCrosshairChange: (readout: CrosshairReadout | null) => void;
 }
 
@@ -71,10 +77,19 @@ export function MarketChart({
   showNorm50,
   showNorm200,
   showNorm1000,
+  normStdDev = DEFAULT_STD_DEV_OPTION,
   onCrosshairChange,
 }: MarketChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const normPrimitivesRef = useRef<
+    Array<{
+      period: NormPeriod;
+      series: ISeriesApi<"Line">;
+      primitive: RollingBandPrimitive;
+      color: string;
+    }>
+  >([]);
 
   const { candleByIsoDate, isoDateByTime } = useMemo(() => {
     const byIso = new Map<string, Candle>();
@@ -89,17 +104,22 @@ export function MarketChart({
 
   const candleByIsoDateRef = useRef(candleByIsoDate);
   const indicatorLookupRef = useRef(indicators.lookup);
+  const normBandStatsRef = useRef(indicators.normBandStats);
   const heikinAshiByTimeRef = useRef(indicators.heikinAshiByTime);
   const onCrosshairRef = useRef(onCrosshairChange);
   const intervalRef = useRef<Interval>(interval);
   const priceScaleModeRef = useRef<PriceScaleModeOption>(priceScaleMode);
+  const normStdDevRef = useRef<StdDevOption>(normStdDev);
   const lastDatasetKeyRef = useRef<string | null>(null);
   const savedLogicalRangeRef = useRef<LogicalRange | null>(null);
   const lastFitAllTickRef = useRef(fitAllTick);
 
+  normStdDevRef.current = normStdDev;
+
   useLayoutEffect(() => {
     candleByIsoDateRef.current = candleByIsoDate;
     indicatorLookupRef.current = indicators.lookup;
+    normBandStatsRef.current = indicators.normBandStats;
     heikinAshiByTimeRef.current = indicators.heikinAshiByTime;
     onCrosshairRef.current = onCrosshairChange;
     intervalRef.current = interval;
@@ -107,6 +127,7 @@ export function MarketChart({
   }, [
     candleByIsoDate,
     indicators.lookup,
+    indicators.normBandStats,
     indicators.heikinAshiByTime,
     onCrosshairChange,
     interval,
@@ -148,6 +169,7 @@ export function MarketChart({
       }
       const ind = indicatorLookupRef.current.get(bar.time);
       const haPoint = heikinAshiByTimeRef.current.get(bar.time);
+      const bandStats = normBandStatsRef.current;
       onCrosshairRef.current({
         time: bar.time,
         open: bar.open,
@@ -170,6 +192,9 @@ export function MarketChart({
         norm50: ind?.norm50 ?? null,
         norm200: ind?.norm200 ?? null,
         norm1000: ind?.norm1000 ?? null,
+        norm50Z: bandStats[50].byTime.get(bar.time)?.zScore ?? null,
+        norm200Z: bandStats[200].byTime.get(bar.time)?.zScore ?? null,
+        norm1000Z: bandStats[1000].byTime.get(bar.time)?.zScore ?? null,
       });
     });
 
@@ -236,6 +261,13 @@ export function MarketChart({
     const activeSeries: ISeriesApi<"Candlestick" | "Line" | "Histogram">[] = [];
     const datasetKey = `${symbol}:${interval}`;
     const isNewDataset = lastDatasetKeyRef.current !== datasetKey;
+
+    const normPrimitives: Array<{
+      period: NormPeriod;
+      series: ISeriesApi<"Line">;
+      primitive: RollingBandPrimitive;
+      color: string;
+    }> = [];
 
     if (candles.length > 0) {
       const containerWidth = containerRef.current?.clientWidth || 800;
@@ -358,21 +390,25 @@ export function MarketChart({
       // Synced Index Normalization Sub-Pane (Pane 1, always Linear)
       if (showIndexNorm) {
         const normConfigs: ReadonlyArray<{
+          period: NormPeriod;
           enabled: boolean;
           points: readonly LinePoint[];
           color: string;
         }> = [
           {
+            period: 50,
             enabled: showNorm50,
             points: indicators.norm50,
             color: theme === "dark" ? "#2dd4bf" : "#0d9488",
           },
           {
+            period: 200,
             enabled: showNorm200,
             points: indicators.norm200,
             color: theme === "dark" ? "#fb923c" : "#ea580c",
           },
           {
+            period: 1000,
             enabled: showNorm1000,
             points: indicators.norm1000,
             color: theme === "dark" ? "#818cf8" : "#4f46e5",
@@ -384,6 +420,7 @@ export function MarketChart({
         );
 
         if (activeNormSeriesList.length > 0) {
+          const multiSeries = activeNormSeriesList.length >= 2;
           let baselineAttached = false;
           for (const item of activeNormSeriesList) {
             const normSeries = chart.addSeries(
@@ -407,6 +444,24 @@ export function MarketChart({
                 value: p.value,
               }))
             );
+            const bandPoints = materializeBandPoints(
+              indicators.normBandStats[item.period],
+              normStdDevRef.current
+            );
+            const bandPrimitive = new RollingBandPrimitive({
+              points: bandPoints,
+              color: item.color,
+              multiSeries,
+              theme,
+            });
+            normSeries.attachPrimitive?.(bandPrimitive);
+            normPrimitives.push({
+              period: item.period,
+              series: normSeries,
+              primitive: bandPrimitive,
+              color: item.color,
+            });
+
             if (!baselineAttached) {
               normSeries.createPriceLine({
                 price: 1,
@@ -434,6 +489,8 @@ export function MarketChart({
         }
       }
 
+      normPrimitivesRef.current = normPrimitives;
+
       chart.priceScale("right", 0).applyOptions({
         mode:
           priceScaleModeRef.current === "log"
@@ -454,6 +511,8 @@ export function MarketChart({
       } else {
         chart.timeScale().setVisibleLogicalRange(savedLogicalRangeRef.current);
       }
+    } else {
+      normPrimitivesRef.current = [];
     }
 
     return () => {
@@ -462,6 +521,14 @@ export function MarketChart({
       } catch {
         savedLogicalRangeRef.current = null;
       }
+      for (const item of normPrimitives) {
+        try {
+          item.series.detachPrimitive?.(item.primitive);
+        } catch {
+          // Series or chart may already be disposed on unmount
+        }
+      }
+      normPrimitivesRef.current = [];
       for (let i = activeSeries.length - 1; i >= 0; i--) {
         try {
           chart.removeSeries(activeSeries[i]);
@@ -496,6 +563,25 @@ export function MarketChart({
     showNorm1000,
     theme,
   ]);
+
+  // Update attached band primitives in-place when σ changes without rebuilding series or altering zoom
+  useLayoutEffect(() => {
+    const active = normPrimitivesRef.current;
+    if (active.length === 0) return;
+    const multiSeries = active.length >= 2;
+    for (const item of active) {
+      const bandPoints = materializeBandPoints(
+        indicators.normBandStats[item.period],
+        normStdDev
+      );
+      item.primitive.update({
+        points: bandPoints,
+        color: item.color,
+        multiSeries,
+        theme,
+      });
+    }
+  }, [normStdDev, indicators, theme]);
 
   return <div ref={containerRef} data-testid="market-chart-canvas" className="w-full h-full" />;
 }

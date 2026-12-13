@@ -9,6 +9,7 @@ import {
   formatUtcTimeOnly,
   formatUtcTimestamp,
   formatVolume,
+  formatZScore,
   isoDateToEpochSeconds,
 } from "./format";
 
@@ -27,6 +28,16 @@ describe("format utilities", () => {
     expect(formatRatio(undefined)).toBe("—");
     expect(formatRatio(Number.NaN)).toBe("—");
     expect(formatRatio(Number.POSITIVE_INFINITY)).toBe("—");
+  });
+
+  it("formats signed z-scores with 1 decimal and safe zero/non-finite handling", () => {
+    expect(formatZScore(1.84)).toBe("+1.8σ");
+    expect(formatZScore(-2.16)).toBe("-2.2σ");
+    expect(formatZScore(0)).toBe("0.0σ");
+    expect(formatZScore(-0.04)).toBe("0.0σ");
+    expect(formatZScore(null)).toBeNull();
+    expect(formatZScore(undefined)).toBeNull();
+    expect(formatZScore(Number.NaN)).toBeNull();
   });
 
   it("formats signed change and percentage values", () => {

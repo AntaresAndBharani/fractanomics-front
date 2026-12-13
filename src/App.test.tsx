@@ -21,6 +21,13 @@ const {
     options: Record<string, unknown> | undefined;
     paneIndex: number;
     data: unknown[];
+    primitives: Array<{
+      getOptions?: () => {
+        points: unknown[];
+        color: string;
+        multiSeries: boolean;
+      };
+    }>;
   }> = [];
   const createPriceLine = vi.fn(() => ({}));
   const removePriceLine = vi.fn();
@@ -102,7 +109,19 @@ const {
       while (paneList.length <= paneIndex) {
         paneList.push(makePane(subPanePriceScale));
       }
-      const entry = { type, options, paneIndex, data: [] as unknown[] };
+      const entry = {
+        type,
+        options,
+        paneIndex,
+        data: [] as unknown[],
+        primitives: [] as Array<{
+          getOptions?: () => {
+            points: unknown[];
+            color: string;
+            multiSeries: boolean;
+          };
+        }>,
+      };
       seriesCalls.push(entry);
       const instance = {
         setData: (data: unknown[]) => {
@@ -112,6 +131,15 @@ const {
         priceScale: series.priceScale,
         createPriceLine: series.createPriceLine,
         removePriceLine: series.removePriceLine,
+        attachPrimitive: vi.fn((primitive: (typeof entry.primitives)[number]) => {
+          entry.primitives.push(primitive);
+        }),
+        detachPrimitive: vi.fn((primitive: (typeof entry.primitives)[number]) => {
+          const idx = entry.primitives.indexOf(primitive);
+          if (idx >= 0) {
+            entry.primitives.splice(idx, 1);
+          }
+        }),
       };
       paneList[paneIndex].series.add(instance);
       return instance;
@@ -163,6 +191,7 @@ vi.mock("lightweight-charts", () => ({
   ColorType: { Solid: "solid" },
   CrosshairMode: { Normal: 0 },
   LineStyle: { Solid: 0, Dotted: 1, Dashed: 2, LargeDashed: 3, SparseDotted: 4 },
+  MismatchDirection: { NearestLeft: -1, None: 0, NearestRight: 1 },
   PriceScaleMode: { Normal: 0, Logarithmic: 1 },
   TickMarkType: { Year: 0, Month: 1, DayOfMonth: 2, Time: 3, TimeWithSeconds: 4 },
   isBusinessDay: (t: unknown) => typeof t === "object" && t !== null && "year" in t,
@@ -722,5 +751,86 @@ describe("App Trading Terminal", () => {
       expect(screen.queryByTestId("norm-insufficient-notice")).not.toBeInTheDocument();
     });
     expect(mockSeriesCalls.filter((c) => c.paneIndex === 1).length).toBeGreaterThan(0);
+  });
+
+  it("renders default 1.5σ log-space bands + z-scores on Terminal Idx Norm, updates primitives in-place, and opens Info Guide drawer", async () => {
+    const user = userEvent.setup();
+    const bars1050 = makeDenseCandles(6084.5, 1050);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/v1/markets") {
+          return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(makeCandlesPayload("US500", "1D", { candles: bars1050 })),
+            { status: 200 }
+          )
+        );
+      })
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
+    });
+
+    // Clicking a σ multiplier while Idx Norm is off turns Idx Norm on and attaches 3 band primitives
+    mockSeriesCalls.length = 0;
+    await user.click(screen.getByTestId("terminal-sd-2"));
+    expect(screen.getByRole("button", { name: "Idx Norm" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("terminal-sd-2")).toHaveAttribute("aria-pressed", "true");
+
+    const pane1Series = mockSeriesCalls.filter((c) => c.paneIndex === 1);
+    expect(pane1Series).toHaveLength(3);
+    for (const s of pane1Series) {
+      expect(s.primitives).toHaveLength(1);
+      expect(s.primitives[0].getOptions?.().points.length).toBeGreaterThan(0);
+      expect(s.primitives[0].getOptions?.().multiSeries).toBe(true);
+    }
+
+    const normLegend = screen.getByTestId("norm-legend");
+    expect(normLegend).toHaveTextContent("±2σ log-band");
+    expect(screen.getByTestId("norm-z-50")).toHaveTextContent(/σ\)?$/);
+    expect(screen.getByTestId("norm-z-200")).toHaveTextContent(/σ\)?$/);
+    expect(screen.getByTestId("norm-z-1000")).toHaveTextContent(/σ\)?$/);
+
+    // Switching to Off updates existing primitives in-place (points=[]) WITHOUT recreating Pane 1 series
+    mockSeriesCalls.length = 0;
+    await user.click(screen.getByTestId("terminal-sd-off"));
+    expect(mockSeriesCalls).toHaveLength(0);
+    for (const s of pane1Series) {
+      expect(s.primitives[0].getOptions?.().points).toEqual([]);
+    }
+    expect(screen.queryByTestId("norm-z-50")).not.toBeInTheDocument();
+
+    // Switching to 3σ restores bands in-place
+    await user.click(screen.getByTestId("terminal-sd-3"));
+    expect(mockSeriesCalls).toHaveLength(0);
+    for (const s of pane1Series) {
+      expect(s.primitives[0].getOptions?.().points.length).toBeGreaterThan(0);
+    }
+    expect(screen.getByTestId("norm-legend")).toHaveTextContent("±3σ log-band");
+
+    // Contextual '?' opens Info Guide drawer on Normalized Index tab with US500 Live Snapshot
+    await user.click(screen.getByTestId("terminal-sd-info"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("guide-tab-normalized")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("guide-live-snapshot")).toHaveTextContent("Live Snapshot — US500 (1D)");
+
+    // Header Guide button also opens / updates cleanly and Escape dismisses drawer
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("header-guide-button"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByTestId("guide-tab-playbook"));
+    expect(screen.getByTestId("guide-tab-playbook")).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

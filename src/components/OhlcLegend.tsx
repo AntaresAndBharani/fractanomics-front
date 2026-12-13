@@ -1,5 +1,18 @@
-import type { ChartType, CrosshairReadout, Interval } from "../types/market";
-import { formatPrice, formatRatio, formatUtcTimestamp, formatVolume } from "../utils/format";
+import {
+  DEFAULT_STD_DEV_OPTION,
+  type ChartType,
+  type CrosshairReadout,
+  type Interval,
+  type NormPeriod,
+  type StdDevOption,
+} from "../types/market";
+import {
+  formatPrice,
+  formatRatio,
+  formatUtcTimestamp,
+  formatVolume,
+  formatZScore,
+} from "../utils/format";
 
 interface OhlcLegendProps {
   readout: CrosshairReadout | null;
@@ -15,6 +28,7 @@ interface OhlcLegendProps {
   showNorm50: boolean;
   showNorm200: boolean;
   showNorm1000: boolean;
+  normStdDev?: StdDevOption;
 }
 
 export function OhlcLegend({
@@ -31,6 +45,7 @@ export function OhlcLegend({
   showNorm50,
   showNorm200,
   showNorm1000,
+  normStdDev = DEFAULT_STD_DEV_OPTION,
 }: OhlcLegendProps) {
   if (!readout) {
     return (
@@ -46,6 +61,40 @@ export function OhlcLegend({
   const valColor = isUp
     ? "text-emerald-600 dark:text-emerald-400"
     : "text-rose-600 dark:text-rose-400";
+
+  const renderNormItem = (
+    period: NormPeriod,
+    value: number | null,
+    zScore: number | null,
+    colorClass: string
+  ) => {
+    const zText = normStdDev !== "off" ? formatZScore(zScore) : null;
+    const breached =
+      normStdDev !== "off" &&
+      zScore !== null &&
+      Number.isFinite(zScore) &&
+      Math.abs(zScore) >= normStdDev;
+
+    return (
+      <span className={`inline-flex items-center gap-1 ${colorClass}`}>
+        <span>
+          Norm{period}: {formatRatio(value, 3)}
+        </span>
+        {zText !== null && (
+          <span
+            data-testid={`norm-z-${period}`}
+            className={
+              breached
+                ? "px-1 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-semibold"
+                : "text-slate-500 dark:text-slate-400"
+            }
+          >
+            {breached ? zText : `(${zText})`}
+          </span>
+        )}
+      </span>
+    );
+  };
 
   return (
     <div
@@ -122,24 +171,32 @@ export function OhlcLegend({
           className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-1 border-t border-slate-200/70 dark:border-slate-800/70"
         >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {showNorm50 && (
-              <span className="text-teal-700 dark:text-teal-400">
-                Norm50: {formatRatio(readout.norm50, 3)}
-              </span>
-            )}
-            {showNorm200 && (
-              <span className="text-orange-700 dark:text-orange-400">
-                Norm200: {formatRatio(readout.norm200, 3)}
-              </span>
-            )}
-            {showNorm1000 && (
-              <span className="text-indigo-600 dark:text-indigo-400">
-                Norm1000: {formatRatio(readout.norm1000, 3)}
-              </span>
-            )}
+            {showNorm50 &&
+              renderNormItem(
+                50,
+                readout.norm50,
+                readout.norm50Z,
+                "text-teal-700 dark:text-teal-400"
+              )}
+            {showNorm200 &&
+              renderNormItem(
+                200,
+                readout.norm200,
+                readout.norm200Z,
+                "text-orange-700 dark:text-orange-400"
+              )}
+            {showNorm1000 &&
+              renderNormItem(
+                1000,
+                readout.norm1000,
+                readout.norm1000Z,
+                "text-indigo-600 dark:text-indigo-400"
+              )}
           </div>
           <span className="text-slate-500 dark:text-slate-400">
-            OHLC4 / SMA(OHLC4, N) • Linear
+            {normStdDev === "off"
+              ? "OHLC4 / SMA(OHLC4, N) • Linear"
+              : `OHLC4 / SMA(OHLC4, N) • ±${normStdDev}σ log-band`}
           </span>
         </div>
       )}

@@ -34,6 +34,16 @@ export function formatRatio(value: number | null | undefined, decimals = 3): str
   return value.toFixed(decimals);
 }
 
+export function formatZScore(value: number | null | undefined): string | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return null;
+  }
+  const rounded = Number(value.toFixed(1));
+  const clean = Object.is(rounded, -0) ? 0 : rounded;
+  const sign = clean > 0 ? "+" : "";
+  return `${sign}${clean.toFixed(1)}σ`;
+}
+
 export function formatSignedChange(value: number, decimals = 2): string {
   const sign = value >= 0 ? "+" : "-";
   return `${sign}${formatPrice(Math.abs(value), decimals)}`;

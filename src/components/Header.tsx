@@ -1,4 +1,4 @@
-import { Moon, RefreshCw, Sun } from "lucide-react";
+import { HelpCircle, Moon, RefreshCw, Sun } from "lucide-react";
 import type { ThemeMode } from "../types/market";
 import type { AppView } from "../utils/urlState";
 
@@ -13,6 +13,7 @@ interface HeaderProps {
   onSelectView?: (view: AppView) => void;
   wide?: boolean;
   comparatorHref?: string;
+  onOpenGuide?: () => void;
 }
 
 export function Header({
@@ -26,6 +27,7 @@ export function Header({
   onSelectView,
   wide = false,
   comparatorHref = "/comparator",
+  onOpenGuide,
 }: HeaderProps) {
   const dotColor =
     statusTone === "error"
@@ -114,6 +116,19 @@ export function Header({
               Auto {countdown}s
             </span>
           </div>
+
+          {onOpenGuide && (
+            <button
+              type="button"
+              onClick={onOpenGuide}
+              data-testid="header-guide-button"
+              aria-label="Open trading guide and indicator info"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:opacity-90 text-xs font-medium transition-opacity"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              <span>Guide</span>
+            </button>
+          )}
 
           <button
             type="button"
