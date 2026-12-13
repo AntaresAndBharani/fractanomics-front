@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, fetchCandles, fetchMarkets } from "../api/client";
 import type { CandlesResponse, InstrumentSummary, Interval } from "../types/market";
+import type { SharedCandleCache } from "./useCandleCache";
 
 const AUTO_REFRESH_SECONDS = 60;
 
 export interface MarketDataOptions {
   loadCandlesEnabled?: boolean;
+  candleCache?: SharedCandleCache;
 }
 
 export interface MarketDataState {
@@ -47,6 +49,7 @@ export function useMarketData(
   options: MarketDataOptions = {}
 ): MarketDataState {
   const loadCandlesEnabled = options.loadCandlesEnabled ?? true;
+  const candleCache = options.candleCache;
 
   const [activeSymbol, setActiveSymbolState] = useState(initialSymbol);
   const [interval, setIntervalState] = useState<Interval>(initialInterval);
@@ -107,13 +110,25 @@ export function useMarketData(
       const controller = new AbortController();
       candlesAbortRef.current = controller;
 
+      const immediateHit = candleCache?.get(symbol, tf, tick) ?? null;
+      if (immediateHit) {
+        lastLoadedCandleKeyRef.current = `${symbol}:${tf}:${tick}`;
+        setCandlesData(immediateHit);
+        setCandlesError(null);
+        setCandlesLoading(false);
+        setLastUpdated((prev) => prev ?? immediateHit.updated_at);
+        return;
+      }
+
       if (!background) {
         setCandlesLoading(true);
         setCandlesError(null);
       }
 
       try {
-        const res = await fetchCandles(symbol, tf, controller.signal);
+        const res = candleCache
+          ? await candleCache.fetch(symbol, tf, tick, controller.signal)
+          : await fetchCandles(symbol, tf, controller.signal);
         if (controller.signal.aborted) return;
         lastLoadedCandleKeyRef.current = `${symbol}:${tf}:${tick}`;
         setCandlesData(res);
@@ -132,7 +147,7 @@ export function useMarketData(
         }
       }
     },
-    []
+    [candleCache]
   );
 
   // Initial & manual markets fetch
