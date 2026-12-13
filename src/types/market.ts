@@ -22,7 +22,7 @@ export type StdDevOption = "off" | StdDevMultiplier;
 export const DEFAULT_STD_DEV_OPTION: StdDevOption = 1.5;
 export const MIN_STD_DEV_WARMUP = 20;
 
-export type InfoGuideTab = "normalized" | "comparator" | "playbook";
+export type InfoGuideTab = "normalized" | "comparator" | "playbook" | "strategy";
 
 export type PriceScaleModeOption = "linear" | "log";
 

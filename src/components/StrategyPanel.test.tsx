@@ -1,0 +1,340 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import {
+  DEFAULT_NORM200_PARAMS,
+  type StrategySimulationResult,
+  type TradeCohort,
+} from "../strategies/types";
+import { StrategyPanel } from "./StrategyPanel";
+
+function makeSampleCohort(
+  num: number,
+  overrides: Partial<TradeCohort> = {}
+): TradeCohort {
+  return {
+    id: `#T${num}`,
+    cohortNumber: num,
+    status: "closed_full_tp",
+    entrySignalTime: 1700000000 + num * 86400,
+    entrySignalIsoDate: "2025-01-10",
+    entrySignalBarIndex: 210 + num * 5,
+    entryTime: 1700086400 + num * 86400,
+    entryIsoDate: `2025-01-1${Math.min(9, num)}`,
+    entryBarIndex: 211 + num * 5,
+    entryPrice: 100,
+    entryAllocation: 1000,
+    initialQty: 10,
+    remainingQty: 0,
+    remainingPct: 0,
+    initialStopPrice: 50,
+    activeStopPrice: 100,
+    stopPhase: "closed",
+    overlappingCountAtEntry: 1,
+    overlapsAnyOther: false,
+    tp1Time: 1700300000,
+    tp1IsoDate: "2025-01-14",
+    tp1BarIndex: 214 + num * 5,
+    tp2TargetTime: 1700904800,
+    tp2TargetIsoDate: "2025-01-21",
+    tp2Time: 1700904800,
+    tp2IsoDate: "2025-01-21",
+    tp3TargetTime: 1701509600,
+    tp3TargetIsoDate: "2025-01-28",
+    tp3Time: 1701509600,
+    tp3IsoDate: "2025-01-28",
+    exitTime: 1701509600,
+    exitIsoDate: "2025-01-28",
+    exitBarIndex: 224 + num * 5,
+    realizedPnlDollars: 150,
+    unrealizedPnlDollars: 0,
+    totalPnlDollars: 150,
+    totalFeesDollars: 0,
+    roiPct: 15,
+    hasFlaggedBar: false,
+    flaggedReasons: [],
+    legs: [
+      {
+        id: `#T${num}-entry`,
+        type: "entry",
+        status: "executed",
+        label: "Entry 100%",
+        triggerReason: "Norm200 z crossed above -1.0σ",
+        signalTime: 1700000000,
+        signalIsoDate: "2025-01-10",
+        targetTime: null,
+        targetIsoDate: null,
+        execTime: 1700086400,
+        execIsoDate: "2025-01-11",
+        price: 100,
+        qty: 10,
+        pctOfInitial: 100,
+        feeDollars: 0,
+        grossPnlDollars: null,
+        netPnlDollars: null,
+        returnPct: null,
+        barFlags: [],
+        note: "Filled Next Open",
+      },
+      {
+        id: `#T${num}-tp1`,
+        type: "tp1",
+        status: "executed",
+        label: "TP1 50%",
+        triggerReason: "Norm200 z crossed above +1.0σ",
+        signalTime: 1700213600,
+        signalIsoDate: "2025-01-13",
+        targetTime: null,
+        targetIsoDate: null,
+        execTime: 1700300000,
+        execIsoDate: "2025-01-14",
+        price: 112,
+        qty: 5,
+        pctOfInitial: 50,
+        feeDollars: 0,
+        grossPnlDollars: 60,
+        netPnlDollars: 60,
+        returnPct: 12,
+        barFlags: [],
+        note: "SL moved to breakeven",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function makeSimulation(
+  overrides: Partial<StrategySimulationResult> = {}
+): StrategySimulationResult {
+  const c1 = makeSampleCohort(1, {
+    hasFlaggedBar: true,
+    flaggedReasons: ["roll_suspect"],
+  });
+  const c2 = makeSampleCohort(2, {
+    status: "open_post_tp1",
+    stopPhase: "breakeven",
+    remainingPct: 50,
+    remainingQty: 5,
+    exitTime: null,
+    exitIsoDate: null,
+    exitBarIndex: null,
+    overlapsAnyOther: true,
+    overlappingCountAtEntry: 2,
+    totalPnlDollars: 90,
+    roiPct: 9,
+  });
+  return {
+    strategyId: "norm200_1s",
+    symbol: "US500",
+    insufficientHistory: false,
+    closedCandleCount: 400,
+    droppedUnclosedBars: 0,
+    dataCaveats: ["roll_suspect"],
+    flaggedCohortCount: 1,
+    cohorts: [c1, c2],
+    events: [],
+    normCrossovers: [],
+    scheduledProjections: [],
+    kpis: {
+      totalCohorts: 2,
+      openCohorts: 1,
+      closedCohorts: 1,
+      overlappingCohorts: 1,
+      fullTpCount: 1,
+      breakevenStopCount: 0,
+      timeStopCount: 0,
+      initialSlCount: 0,
+      profitableClosedCount: 1,
+      winRatePct: 100,
+      avgCohortReturnPct: 12,
+      medianCohortReturnPct: 12,
+      realizedPnlDollars: 240,
+      unrealizedPnlDollars: 0,
+      totalNetPnlDollars: 240,
+      totalFeesDollars: 0,
+      grossProfitDollars: 240,
+      grossLossDollars: 0,
+      profitFactor: null,
+      maxConcurrentCohorts: 2,
+      peakCapitalDeployed: 2000,
+      returnOnPeakCapitalPct: 12,
+      exposureDays: 30,
+      evaluatedTradingDays: 200,
+      exposurePct: 15,
+      maxDrawdownDollars: -45,
+      maxDrawdownPctOfPeakCapital: -2.25,
+      benchmarkBuyHold: {
+        available: true,
+        startIsoDate: "2025-01-11",
+        endIsoDate: "2025-12-10",
+        entryPrice: 100,
+        exitPrice: 120,
+        capitalBasisDollars: 2000,
+        netPnlDollars: 400,
+        returnPct: 20,
+        maxDrawdownDollars: -80,
+        maxDrawdownPct: -4,
+      },
+    },
+    status: {
+      strategyId: "norm200_1s",
+      code: "open",
+      label: "OPEN ×1 • TP2 2025-01-21",
+      lastClosedIsoDate: "2025-12-10",
+      latestNorm200: 1.02,
+      latestZScore: 0.35,
+      armed: true,
+      entryPendingNextOpen: false,
+      tp1PendingNextOpen: false,
+      openCohortCount: 1,
+      nextScheduledExitIsoDate: "2025-01-21",
+      nextScheduledExitKind: "tp2",
+      openUnrealizedPnlDollars: 90,
+    },
+    ...overrides,
+  };
+}
+
+describe("StrategyPanel", () => {
+  it("renders populated KPIs, Buy & Hold benchmark, inline Alloc edit, filters, expandable legs, and keyboard nav", () => {
+    const onToggleLedger = vi.fn();
+    const onUpdateAllocation = vi.fn();
+    const onFocusCohort = vi.fn();
+
+    render(
+      <StrategyPanel
+        symbol="US500"
+        interval="1W"
+        decimals={2}
+        params={DEFAULT_NORM200_PARAMS}
+        simulation={makeSimulation()}
+        loading={false}
+        error={null}
+        ledgerOpen={true}
+        activeCohortId={null}
+        onToggleLedger={onToggleLedger}
+        onUpdateAllocation={onUpdateAllocation}
+        onFocusCohort={onFocusCohort}
+        onSwitchToDaily={vi.fn()}
+        onClearStartDate={vi.fn()}
+        onOpenRulebook={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId("strategy-panel-drift-note")).toHaveTextContent(
+      "Simulated on 1D (viewing 1W)"
+    );
+    const kpis = screen.getByTestId("strategy-kpi-strip");
+    expect(kpis).toHaveTextContent("+$240.00");
+    expect(kpis).toHaveTextContent("+$400.00");
+    expect(kpis).toHaveTextContent("Peak ×2 ($2,000)");
+    expect(kpis).toHaveTextContent("∞");
+
+    const ddTile = screen.getByTestId("strategy-kpi-drawdown");
+    expect(ddTile).toHaveTextContent("-$45.00");
+    expect(ddTile).toHaveTextContent("-2.3% peak");
+    expect(ddTile.textContent).not.toContain("--");
+    expect(ddTile.textContent).not.toContain("-$-");
+
+    // Inline Quick Alloc edit commits on Enter
+    fireEvent.click(screen.getByTestId("quick-alloc-chip"));
+    const allocInput = screen.getByLabelText("Quick edit allocation");
+    fireEvent.change(allocInput, { target: { value: "5000" } });
+    fireEvent.keyDown(allocInput, { key: "Enter" });
+    expect(onUpdateAllocation).toHaveBeenCalledWith(5000);
+
+    // Caveats banner present for roll_suspect
+    expect(screen.getByTestId("strategy-data-caveats")).toHaveTextContent("roll_suspect");
+
+    // Pressing Enter inside expand button does not get swallowed by row keydown
+    const expandBtn = screen.getByTestId("ledger-expand-#T1");
+    fireEvent.keyDown(expandBtn, { key: "Enter" });
+    expect(onFocusCohort).not.toHaveBeenCalled();
+
+    // Expand cohort legs sub-row
+    fireEvent.click(expandBtn);
+    const legsRow = screen.getByTestId("ledger-legs-#T1");
+    expect(within(legsRow).getByText("Entry 100%")).toBeInTheDocument();
+    expect(within(legsRow).getByText("SL moved to breakeven")).toBeInTheDocument();
+
+    // Row click selects & pans chart
+    fireEvent.click(screen.getByTestId("ledger-row-#T2"));
+    expect(onFocusCohort).toHaveBeenCalledWith("#T2", true);
+
+    // Keyboard ArrowDown moves highlight without pan & Enter pans
+    const row2 = screen.getByTestId("ledger-row-#T2");
+    fireEvent.keyDown(row2, { key: "ArrowDown" });
+    expect(onFocusCohort).toHaveBeenCalledWith("#T1", false);
+    fireEvent.keyDown(row2, { key: "Escape" });
+    expect(onFocusCohort).toHaveBeenCalledWith(null);
+
+    // Filter empty state + Show All reset
+    fireEvent.click(screen.getByTestId("ledger-filter-sl"));
+    expect(screen.getByTestId("strategy-ledger-filter-empty")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Show All (2)"));
+    expect(screen.getByTestId("ledger-row-#T1")).toBeInTheDocument();
+  });
+
+  it("renders Loading, Insufficient History, Empty 0 Signals, and Error states explicitly", () => {
+    const baseProps = {
+      symbol: "BTCUSD",
+      interval: "1D" as const,
+      decimals: 2,
+      params: { ...DEFAULT_NORM200_PARAMS, startDate: "2026-01-01" },
+      ledgerOpen: true,
+      activeCohortId: null,
+      onToggleLedger: vi.fn(),
+      onUpdateAllocation: vi.fn(),
+      onFocusCohort: vi.fn(),
+      onSwitchToDaily: vi.fn(),
+      onClearStartDate: vi.fn(),
+      onOpenRulebook: vi.fn(),
+    };
+
+    const { rerender } = render(
+      <StrategyPanel {...baseProps} simulation={null} loading={true} error={null} />
+    );
+    expect(screen.getByTestId("strategy-panel-loading")).toBeInTheDocument();
+
+    rerender(
+      <StrategyPanel {...baseProps} simulation={null} loading={false} error="502 Bad Gateway" />
+    );
+    expect(screen.getByTestId("strategy-panel-error")).toHaveTextContent("502 Bad Gateway");
+
+    rerender(
+      <StrategyPanel
+        {...baseProps}
+        loading={false}
+        error={null}
+        simulation={makeSimulation({
+          symbol: "BTCUSD",
+          insufficientHistory: true,
+          closedCandleCount: 120,
+        })}
+      />
+    );
+    expect(screen.getByTestId("strategy-panel-insufficient")).toHaveTextContent(
+      "120 closed bars available"
+    );
+
+    const onClearStartDate = vi.fn();
+    rerender(
+      <StrategyPanel
+        {...baseProps}
+        onClearStartDate={onClearStartDate}
+        loading={false}
+        error={null}
+        simulation={makeSimulation({
+          symbol: "BTCUSD",
+          cohorts: [],
+          dataCaveats: [],
+          flaggedCohortCount: 0,
+        })}
+      />
+    );
+    expect(screen.getByTestId("strategy-ledger-empty")).toHaveTextContent(
+      "0 trade cohorts triggered on BTCUSD"
+    );
+    fireEvent.click(screen.getByText("Clear Start Date (2026-01-01)"));
+    expect(onClearStartDate).toHaveBeenCalledTimes(1);
+  });
+});

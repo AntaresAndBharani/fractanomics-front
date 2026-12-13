@@ -9,8 +9,13 @@ import {
   type IChartApi,
   type ISeriesApi,
   type LogicalRange,
+  type MouseEventParams,
   type Time,
 } from "lightweight-charts";
+import type {
+  StrategyChartEvent,
+  StrategySimulationResult,
+} from "../strategies/types";
 import {
   DEFAULT_STD_DEV_OPTION,
   type Candle,
@@ -31,6 +36,12 @@ import {
 } from "../utils/chartOptions";
 import { epochSecondsToIsoDate } from "../utils/format";
 import type { ComputedIndicators, LinePoint } from "../utils/indicators";
+import {
+  DEFAULT_STRATEGY_LAYER_VISIBILITY,
+  StrategyNormPrimitive,
+  StrategyPricePrimitive,
+  type StrategyLayerVisibility,
+} from "../utils/strategyPrimitive";
 
 interface MarketChartProps {
   symbol: string;
@@ -53,6 +64,17 @@ interface MarketChartProps {
   showNorm1000: boolean;
   normStdDev?: StdDevOption;
   onCrosshairChange: (readout: CrosshairReadout | null) => void;
+  strategyEnabled?: boolean;
+  strategySimulation?: StrategySimulationResult | null;
+  strategyLayers?: StrategyLayerVisibility;
+  activeCohortId?: string | null;
+  focusCohortRequest?: { cohortId: string; requestId: number } | null;
+  onSelectCohort?: (cohortId: string | null) => void;
+  onInspectBarEvents?: (
+    barIsoDate: string | null,
+    events: StrategyChartEvent[],
+    pinned: boolean
+  ) => void;
 }
 
 const DENSE_INITIAL_WINDOW_INTERVALS = new Set<Interval>(["1D", "1W", "2W"]);
@@ -79,6 +101,13 @@ export function MarketChart({
   showNorm1000,
   normStdDev = DEFAULT_STD_DEV_OPTION,
   onCrosshairChange,
+  strategyEnabled = false,
+  strategySimulation = null,
+  strategyLayers = DEFAULT_STRATEGY_LAYER_VISIBILITY,
+  activeCohortId = null,
+  focusCohortRequest = null,
+  onSelectCohort,
+  onInspectBarEvents,
 }: MarketChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -90,6 +119,16 @@ export function MarketChart({
       color: string;
     }>
   >([]);
+  const primarySeriesRef = useRef<ISeriesApi<"Candlestick" | "Line"> | null>(null);
+  const norm200SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const strategyPricePrimitiveRef = useRef<{
+    series: ISeriesApi<"Candlestick" | "Line">;
+    primitive: StrategyPricePrimitive;
+  } | null>(null);
+  const strategyNormPrimitiveRef = useRef<{
+    series: ISeriesApi<"Line">;
+    primitive: StrategyNormPrimitive;
+  } | null>(null);
 
   const { candleByIsoDate, isoDateByTime } = useMemo(() => {
     const byIso = new Map<string, Candle>();
@@ -102,6 +141,22 @@ export function MarketChart({
     return { candleByIsoDate: byIso, isoDateByTime: toTime };
   }, [candles]);
 
+  const strategyEventsByIso = useMemo(() => {
+    const map = new Map<string, StrategyChartEvent[]>();
+    if (!strategySimulation || strategySimulation.symbol !== symbol) {
+      return map;
+    }
+    for (const evt of strategySimulation.events) {
+      const existing = map.get(evt.isoDate);
+      if (existing) {
+        existing.push(evt);
+      } else {
+        map.set(evt.isoDate, [evt]);
+      }
+    }
+    return map;
+  }, [strategySimulation, symbol]);
+
   const candleByIsoDateRef = useRef(candleByIsoDate);
   const indicatorLookupRef = useRef(indicators.lookup);
   const normBandStatsRef = useRef(indicators.normBandStats);
@@ -110,6 +165,13 @@ export function MarketChart({
   const intervalRef = useRef<Interval>(interval);
   const priceScaleModeRef = useRef<PriceScaleModeOption>(priceScaleMode);
   const normStdDevRef = useRef<StdDevOption>(normStdDev);
+  const strategyEnabledRef = useRef(strategyEnabled);
+  const strategySimulationRef = useRef(strategySimulation);
+  const strategyLayersRef = useRef(strategyLayers);
+  const activeCohortIdRef = useRef(activeCohortId);
+  const strategyEventsByIsoRef = useRef(strategyEventsByIso);
+  const onSelectCohortRef = useRef(onSelectCohort);
+  const onInspectBarEventsRef = useRef(onInspectBarEvents);
   const lastDatasetKeyRef = useRef<string | null>(null);
   const savedLogicalRangeRef = useRef<LogicalRange | null>(null);
   const lastFitAllTickRef = useRef(fitAllTick);
@@ -124,6 +186,13 @@ export function MarketChart({
     onCrosshairRef.current = onCrosshairChange;
     intervalRef.current = interval;
     priceScaleModeRef.current = priceScaleMode;
+    strategyEnabledRef.current = strategyEnabled;
+    strategySimulationRef.current = strategySimulation;
+    strategyLayersRef.current = strategyLayers;
+    activeCohortIdRef.current = activeCohortId;
+    strategyEventsByIsoRef.current = strategyEventsByIso;
+    onSelectCohortRef.current = onSelectCohort;
+    onInspectBarEventsRef.current = onInspectBarEvents;
   }, [
     candleByIsoDate,
     indicators.lookup,
@@ -132,6 +201,13 @@ export function MarketChart({
     onCrosshairChange,
     interval,
     priceScaleMode,
+    strategyEnabled,
+    strategySimulation,
+    strategyLayers,
+    activeCohortId,
+    strategyEventsByIso,
+    onSelectCohort,
+    onInspectBarEvents,
   ]);
 
   // Create chart instance once per mount
@@ -151,21 +227,28 @@ export function MarketChart({
       mode: priceScaleMode === "log" ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
     });
 
-    chart.subscribeCrosshairMove((param) => {
+    const handleCrosshairMove = (param: MouseEventParams<Time>) => {
       const t = param.time;
       if (t === undefined) {
         onCrosshairRef.current(null);
+        onInspectBarEventsRef.current?.(null, [], false);
         return;
       }
       const iso = timeToIsoDate(t);
       if (!iso) {
         onCrosshairRef.current(null);
+        onInspectBarEventsRef.current?.(null, [], false);
         return;
       }
       const bar = candleByIsoDateRef.current.get(iso);
       if (!bar) {
         onCrosshairRef.current(null);
+        onInspectBarEventsRef.current?.(null, [], false);
         return;
+      }
+      if (strategyEnabledRef.current && intervalRef.current === "1D") {
+        const barEvents = strategyEventsByIsoRef.current.get(iso) ?? [];
+        onInspectBarEventsRef.current?.(iso, barEvents, false);
       }
       const ind = indicatorLookupRef.current.get(bar.time);
       const haPoint = heikinAshiByTimeRef.current.get(bar.time);
@@ -196,7 +279,27 @@ export function MarketChart({
         norm200Z: bandStats[200].byTime.get(bar.time)?.zScore ?? null,
         norm1000Z: bandStats[1000].byTime.get(bar.time)?.zScore ?? null,
       });
-    });
+    };
+
+    const handleChartClick = (param: MouseEventParams<Time>) => {
+      if (!strategyEnabledRef.current || intervalRef.current !== "1D") {
+        return;
+      }
+      const iso = param.time !== undefined ? timeToIsoDate(param.time) : null;
+      const barEvents = iso ? strategyEventsByIsoRef.current.get(iso) ?? [] : [];
+      if (!iso || barEvents.length === 0) {
+        onSelectCohortRef.current?.(null);
+        onInspectBarEventsRef.current?.(null, [], false);
+        return;
+      }
+      onInspectBarEventsRef.current?.(iso, barEvents, true);
+      if (barEvents.length === 1) {
+        onSelectCohortRef.current?.(barEvents[0].cohortId);
+      }
+    };
+
+    chart.subscribeCrosshairMove(handleCrosshairMove);
+    chart.subscribeClick?.(handleChartClick);
 
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -209,6 +312,8 @@ export function MarketChart({
     observer.observe(container);
 
     return () => {
+      chart.unsubscribeCrosshairMove?.(handleCrosshairMove);
+      chart.unsubscribeClick?.(handleChartClick);
       observer.disconnect();
       chart.remove();
       chartRef.current = null;
@@ -306,6 +411,7 @@ export function MarketChart({
         activeSeries.push(volSeries);
       }
 
+      let primarySeries: ISeriesApi<"Candlestick" | "Line"> | null = null;
       if (chartType === "candlestick" || chartType === "heikinAshi") {
         const candleSeries = chart.addSeries(
           CandlestickSeries,
@@ -330,6 +436,7 @@ export function MarketChart({
           }))
         );
         activeSeries.push(candleSeries);
+        primarySeries = candleSeries;
       } else {
         const lineSeries = chart.addSeries(
           LineSeries,
@@ -347,7 +454,9 @@ export function MarketChart({
           }))
         );
         activeSeries.push(lineSeries);
+        primarySeries = lineSeries;
       }
+      primarySeriesRef.current = primarySeries;
 
       const addPriceMaOverlay = (
         points: readonly LinePoint[],
@@ -462,6 +571,10 @@ export function MarketChart({
               color: item.color,
             });
 
+            if (item.period === 200) {
+              norm200SeriesRef.current = normSeries;
+            }
+
             if (!baselineAttached) {
               normSeries.createPriceLine({
                 price: 1,
@@ -513,6 +626,8 @@ export function MarketChart({
       }
     } else {
       normPrimitivesRef.current = [];
+      primarySeriesRef.current = null;
+      norm200SeriesRef.current = null;
     }
 
     return () => {
@@ -520,6 +635,28 @@ export function MarketChart({
         savedLogicalRangeRef.current = chart.timeScale().getVisibleLogicalRange();
       } catch {
         savedLogicalRangeRef.current = null;
+      }
+      primarySeriesRef.current = null;
+      norm200SeriesRef.current = null;
+      if (strategyPricePrimitiveRef.current) {
+        try {
+          strategyPricePrimitiveRef.current.series.detachPrimitive?.(
+            strategyPricePrimitiveRef.current.primitive
+          );
+        } catch {
+          // Series or chart may already be disposed on unmount
+        }
+        strategyPricePrimitiveRef.current = null;
+      }
+      if (strategyNormPrimitiveRef.current) {
+        try {
+          strategyNormPrimitiveRef.current.series.detachPrimitive?.(
+            strategyNormPrimitiveRef.current.primitive
+          );
+        } catch {
+          // Series or chart may already be disposed on unmount
+        }
+        strategyNormPrimitiveRef.current = null;
       }
       for (const item of normPrimitives) {
         try {
@@ -583,5 +720,179 @@ export function MarketChart({
     }
   }, [normStdDev, indicators, theme]);
 
-  return <div ref={containerRef} data-testid="market-chart-canvas" className="w-full h-full" />;
+  // Attach and update strategy primitives only when strategyEnabled is true
+  useLayoutEffect(() => {
+    const detachStrategyPrimitives = () => {
+      if (strategyPricePrimitiveRef.current) {
+        try {
+          strategyPricePrimitiveRef.current.series.detachPrimitive?.(
+            strategyPricePrimitiveRef.current.primitive
+          );
+        } catch {
+          // Series may already be disposed
+        }
+        strategyPricePrimitiveRef.current = null;
+      }
+      if (strategyNormPrimitiveRef.current) {
+        try {
+          strategyNormPrimitiveRef.current.series.detachPrimitive?.(
+            strategyNormPrimitiveRef.current.primitive
+          );
+        } catch {
+          // Series may already be disposed
+        }
+        strategyNormPrimitiveRef.current = null;
+      }
+    };
+
+    if (!strategyEnabled) {
+      detachStrategyPrimitives();
+      return;
+    }
+
+    const effectiveSim =
+      interval === "1D" &&
+      strategySimulation &&
+      strategySimulation.symbol === symbol &&
+      !strategySimulation.insufficientHistory
+        ? strategySimulation
+        : null;
+
+    const primarySeries = primarySeriesRef.current;
+    if (primarySeries) {
+      const nextPriceOpts = {
+        enabled: Boolean(effectiveSim),
+        cohorts: effectiveSim?.cohorts ?? [],
+        events: effectiveSim?.events ?? [],
+        scheduledProjections: effectiveSim?.scheduledProjections ?? [],
+        candles,
+        isoDateByTime,
+        lastClosedIsoDate: effectiveSim?.status.lastClosedIsoDate ?? null,
+        activeCohortId,
+        layers: strategyLayers,
+        theme,
+      };
+      if (strategyPricePrimitiveRef.current?.series === primarySeries) {
+        strategyPricePrimitiveRef.current.primitive.update(nextPriceOpts);
+      } else {
+        if (strategyPricePrimitiveRef.current) {
+          try {
+            strategyPricePrimitiveRef.current.series.detachPrimitive?.(
+              strategyPricePrimitiveRef.current.primitive
+            );
+          } catch {
+            // Ignore disposed series
+          }
+        }
+        const pricePrimitive = new StrategyPricePrimitive(nextPriceOpts);
+        primarySeries.attachPrimitive?.(pricePrimitive);
+        strategyPricePrimitiveRef.current = {
+          series: primarySeries,
+          primitive: pricePrimitive,
+        };
+      }
+    }
+
+    const norm200Series = norm200SeriesRef.current;
+    if (norm200Series && showIndexNorm && showNorm200) {
+      const nextNormOpts = {
+        enabled: Boolean(effectiveSim),
+        crossovers: effectiveSim?.normCrossovers ?? [],
+        isoDateByTime,
+        theme,
+      };
+      if (strategyNormPrimitiveRef.current?.series === norm200Series) {
+        strategyNormPrimitiveRef.current.primitive.update(nextNormOpts);
+      } else {
+        if (strategyNormPrimitiveRef.current) {
+          try {
+            strategyNormPrimitiveRef.current.series.detachPrimitive?.(
+              strategyNormPrimitiveRef.current.primitive
+            );
+          } catch {
+            // Ignore disposed series
+          }
+        }
+        const normPrimitive = new StrategyNormPrimitive(nextNormOpts);
+        norm200Series.attachPrimitive?.(normPrimitive);
+        strategyNormPrimitiveRef.current = {
+          series: norm200Series,
+          primitive: normPrimitive,
+        };
+      }
+    } else if (strategyNormPrimitiveRef.current) {
+      try {
+        strategyNormPrimitiveRef.current.series.detachPrimitive?.(
+          strategyNormPrimitiveRef.current.primitive
+        );
+      } catch {
+        // Ignore disposed series
+      }
+      strategyNormPrimitiveRef.current = null;
+    }
+  }, [
+    strategyEnabled,
+    interval,
+    symbol,
+    strategySimulation,
+    strategyLayers,
+    activeCohortId,
+    candles,
+    isoDateByTime,
+    showIndexNorm,
+    showNorm50,
+    showNorm200,
+    showNorm1000,
+    showVolume,
+    showSma20,
+    showEma50,
+    showSma200,
+    showSma1000,
+    decimals,
+    chartType,
+    theme,
+  ]);
+
+  // Pan/zoom viewport to a selected cohort when requested from Trade Ledger
+  useLayoutEffect(() => {
+    if (!focusCohortRequest || interval !== "1D" || candles.length === 0) {
+      return;
+    }
+    if (!strategySimulation || strategySimulation.symbol !== symbol) {
+      return;
+    }
+    const cohort = strategySimulation.cohorts.find(
+      (c) => c.id === focusCohortRequest.cohortId
+    );
+    const chart = chartRef.current;
+    if (!cohort || !chart) return;
+
+    const from = Math.max(0, cohort.entryBarIndex - 15);
+    const endIdx = cohort.exitBarIndex ?? candles.length - 1;
+    const to = Math.min(candles.length - 1 + 4, endIdx + 15);
+    chart.timeScale().setVisibleLogicalRange({ from, to });
+  }, [focusCohortRequest, interval, symbol, candles.length, strategySimulation]);
+
+  const showRegimePill =
+    strategyEnabled &&
+    showIndexNorm &&
+    showNorm200 &&
+    strategySimulation &&
+    strategySimulation.symbol === symbol &&
+    !strategySimulation.insufficientHistory;
+
+  return (
+    <div className="relative w-full h-full">
+      <div ref={containerRef} data-testid="market-chart-canvas" className="w-full h-full" />
+      {showRegimePill && strategySimulation && (
+        <div
+          data-testid="norm200-regime-badge"
+          className="pointer-events-none absolute bottom-8 left-2.5 z-10 inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-cyan-500/40 bg-white/90 dark:bg-[#131b2b]/90 text-[10px] font-mono text-cyan-800 dark:text-cyan-200 shadow-sm"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-cyan-500" aria-hidden="true" />
+          <span>Norm200 Regime: {strategySimulation.status.label}</span>
+        </div>
+      )}
+    </div>
+  );
 }

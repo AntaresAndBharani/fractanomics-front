@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   DEFAULT_STD_DEV_OPTION,
   SUPPORTED_INTERVALS,
@@ -36,6 +37,7 @@ interface ChartToolbarProps {
   normStdDev?: StdDevOption;
   onNormStdDevChange?: (next: StdDevOption) => void;
   onOpenGuide?: () => void;
+  strategyControl?: ReactNode;
 }
 
 export function ChartToolbar({
@@ -65,6 +67,7 @@ export function ChartToolbar({
   normStdDev = DEFAULT_STD_DEV_OPTION,
   onNormStdDevChange,
   onOpenGuide,
+  strategyControl,
 }: ChartToolbarProps) {
   const normPeriods: ReadonlyArray<{
     period: NormPeriod;
@@ -300,6 +303,11 @@ export function ChartToolbar({
                 infoLabel="Explain Normalized Index"
                 infoTitle="Explain Normalized Index & ±σ bands"
               />
+            </div>
+          )}
+          {strategyControl && (
+            <div className="inline-flex items-center pl-1.5 border-l border-slate-200 dark:border-slate-700">
+              {strategyControl}
             </div>
           )}
         </div>
