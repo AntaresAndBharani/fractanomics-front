@@ -1063,4 +1063,198 @@ describe("App Trading Terminal", () => {
     expect(screen.getByTestId("guide-tab-strategy")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("guide-strategy-rulebook")).toBeInTheDocument();
   });
+
+  it("supports MA Speed sub-pane (200 default on toggle, independent 50/200/1000, Log scale isolation, in-place K override, and guide)", async () => {
+    const user = userEvent.setup();
+    const bars1050 = makeDenseCandles(6084.5, 1050);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/v1/markets") {
+          return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+        }
+        const tf = (new URL(url, "http://localhost").searchParams.get("interval") || "1D") as Interval;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              makeCandlesPayload("US500", tf, {
+                candles: tf === "3Y" ? makeDenseCandles(6084.5, 34) : bars1050,
+              })
+            ),
+            { status: 200 }
+          )
+        );
+      })
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
+    });
+
+    // MA Speed is off by default and does not pollute URL
+    expect(screen.getByTestId("ma-speed-toggle")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("ma-speed-legend")).not.toBeInTheDocument();
+    expect(mockPanes()).toHaveLength(1);
+
+    // Toggling MA Speed on enables only 200 initially and creates Pane 1 (when Idx Norm is off) with dashed Avg + solid Current + dashed 0 baseline
+    mockSeriesCalls.length = 0;
+    mockCreatePriceLine.mockClear();
+    mockSubPanePriceScale.applyOptions.mockClear();
+
+    await user.click(screen.getByTestId("ma-speed-toggle"));
+    expect(screen.getByTestId("ma-speed-toggle")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("ma-speed-period-50")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("ma-speed-period-200")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("ma-speed-period-1000")).toHaveAttribute("aria-pressed", "false");
+    expect(window.location.pathname + window.location.search).toBe("/");
+
+    const speedLegend = screen.getByTestId("ma-speed-legend");
+    expect(speedLegend).toHaveTextContent("Speed200:");
+    expect(speedLegend).toHaveTextContent("Avg200:");
+    expect(speedLegend).not.toHaveTextContent("Speed50:");
+
+    const pane1SpeedSeries = mockSeriesCalls.filter((c) => c.paneIndex === 1);
+    expect(pane1SpeedSeries).toHaveLength(2);
+    expect(pane1SpeedSeries[0].options).toEqual(
+      expect.objectContaining({ lineStyle: 2, lineWidth: 1, lastValueVisible: false })
+    );
+    expect(pane1SpeedSeries[1].options).toEqual(
+      expect.objectContaining({ lineWidth: 2, lastValueVisible: true })
+    );
+    expect(mockCreatePriceLine).toHaveBeenCalledWith(
+      expect.objectContaining({
+        price: 0,
+        lineStyle: 2,
+        title: "0",
+      })
+    );
+    expect(mockGetPaneScaleMode(1)).toBe(0);
+
+    // Custom K override updates dashed average series in-place WITHOUT rebuilding series or resetting zoom, and invalid K shows error
+    mockSeriesCalls.length = 0;
+    const avgInput = screen.getByTestId("ma-speed-avg-input");
+    await user.type(avgInput, "20");
+    expect(mockSeriesCalls).toHaveLength(0);
+    expect(pane1SpeedSeries[0].data.length).toBeGreaterThan(0);
+    expect(screen.getByTestId("ma-speed-legend")).toHaveTextContent("Avg(20):");
+
+    await user.clear(avgInput);
+    await user.type(avgInput, "9999");
+    expect(avgInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByTestId("ma-speed-avg-error")).toBeInTheDocument();
+
+    // Clicking preset 50 clears validation error and updates average in-place
+    await user.click(screen.getByTestId("ma-speed-avg-preset-50"));
+    expect(avgInput).toHaveAttribute("aria-invalid", "false");
+    expect(screen.queryByTestId("ma-speed-avg-error")).not.toBeInTheDocument();
+    expect(screen.getByTestId("ma-speed-legend")).toHaveTextContent("Avg(50):");
+    expect(mockSeriesCalls).toHaveLength(0);
+
+    // Clicking Avg: MA resets back to Match MA
+    await user.click(screen.getByTestId("ma-speed-avg-match"));
+    expect(screen.getByTestId("ma-speed-legend")).toHaveTextContent("Avg200:");
+    expect(screen.getByTestId("ma-speed-legend")).toHaveTextContent("Avg: Match MA");
+    expect(mockSeriesCalls).toHaveLength(0);
+
+    // Enabling Idx Norm puts Idx Norm on Pane 1 and shifts MA Speed below it onto Pane 2 (both locked to Linear even when Pane 0 is Log)
+    mockSeriesCalls.length = 0;
+    await user.click(screen.getByRole("button", { name: "Idx Norm" }));
+    expect(mockPanes()).toHaveLength(3);
+    expect(mockSeriesCalls.filter((c) => c.paneIndex === 1)).toHaveLength(3);
+    expect(mockSeriesCalls.filter((c) => c.paneIndex === 2)).toHaveLength(2);
+
+    // Independent multi-select 50 + 200 + 1000 works without colliding with Row 2 "50" / "200" / "1000" queries
+    await user.click(screen.getByRole("button", { name: "50" }));
+    expect(screen.getByRole("button", { name: "50" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("ma-speed-period-50")).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("button", { name: "MA Speed 50" }));
+    expect(screen.getByTestId("ma-speed-period-50")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "50" })).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(screen.getByRole("button", { name: "Log" }));
+    expect(mockGetPaneScaleMode(0)).toBe(1);
+    expect(mockGetPaneScaleMode(1)).toBe(0);
+    expect(mockGetPaneScaleMode(2)).toBe(0);
+
+    await user.click(screen.getByRole("button", { name: "Toggle dark or light theme" }));
+    expect(mockGetPaneScaleMode(0)).toBe(1);
+    expect(mockGetPaneScaleMode(1)).toBe(0);
+    expect(mockGetPaneScaleMode(2)).toBe(0);
+
+    // Contextual '?' opens InfoGuideDrawer directly on MA Speed tab
+    await user.click(screen.getByTestId("ma-speed-info"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("guide-tab-maSpeed")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("guide-live-ma-speed")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    // Short-history 3Y shows non-blocking insufficient-bars notice for MA Speed and switches cleanly to 1D
+    await user.click(screen.getByRole("button", { name: "50" }));
+    await user.click(screen.getByRole("button", { name: "Idx Norm" }));
+    await user.click(screen.getByRole("button", { name: "3Y" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("ma-speed-insufficient-notice")).toHaveTextContent(
+        "MA Speed unavailable on 3Y — 34 bars loaded (needs ≥51 bars)."
+      );
+    });
+    await user.click(screen.getByRole("button", { name: "Switch to 1D" }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("ma-speed-insufficient-notice")).not.toBeInTheDocument();
+    });
+  });
+
+  it("keeps Norm200 Regime pill shifted to Pane 1 and preserves strategy primitives when MA Speed is toggled on", async () => {
+    const user = userEvent.setup();
+    const strategyBars = makeStrategyBars();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/v1/markets") {
+          return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(makeCandlesPayload("US500", "1D", { candles: strategyBars })),
+            { status: 200 }
+          )
+        );
+      })
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("market-chart-canvas")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId("strategy-trigger-button"));
+    await user.click(screen.getByTestId("strategy-option-norm200_1s"));
+    await waitFor(() => {
+      expect(screen.getByTestId("norm200-regime-badge")).toHaveAttribute(
+        "data-three-panes",
+        "false"
+      );
+    });
+
+    mockSeriesCalls.length = 0;
+    await user.click(screen.getByTestId("ma-speed-toggle"));
+
+    expect(mockPanes()).toHaveLength(3);
+    const badge = screen.getByTestId("norm200-regime-badge");
+    expect(badge).toHaveAttribute("data-three-panes", "true");
+    expect(badge).not.toHaveClass("bottom-8");
+
+    const pane0Main = mockSeriesCalls
+      .filter((c) => c.paneIndex === 0 && c.type === "CandlestickSeries")
+      .slice(-1)[0];
+    expect(pane0Main?.primitives.length).toBe(1);
+    const pane1Series = mockSeriesCalls.filter((c) => c.paneIndex === 1).slice(-3);
+    expect(pane1Series[1]?.primitives.length).toBe(2);
+  });
 });

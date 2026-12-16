@@ -9,6 +9,7 @@ import {
 import {
   formatPrice,
   formatRatio,
+  formatSignedSpeed,
   formatUtcTimestamp,
   formatVolume,
   formatZScore,
@@ -29,6 +30,11 @@ interface OhlcLegendProps {
   showNorm200: boolean;
   showNorm1000: boolean;
   normStdDev?: StdDevOption;
+  showMaSpeed?: boolean;
+  showMaSpeed50?: boolean;
+  showMaSpeed200?: boolean;
+  showMaSpeed1000?: boolean;
+  maSpeedAvgOverride?: number | null;
 }
 
 export function OhlcLegend({
@@ -46,6 +52,11 @@ export function OhlcLegend({
   showNorm200,
   showNorm1000,
   normStdDev = DEFAULT_STD_DEV_OPTION,
+  showMaSpeed = false,
+  showMaSpeed50 = false,
+  showMaSpeed200 = true,
+  showMaSpeed1000 = false,
+  maSpeedAvgOverride = null,
 }: OhlcLegendProps) {
   if (!readout) {
     return (
@@ -92,6 +103,26 @@ export function OhlcLegend({
             {breached ? zText : `(${zText})`}
           </span>
         )}
+      </span>
+    );
+  };
+
+  const renderSpeedItem = (
+    period: NormPeriod,
+    speed: number | null,
+    avgSpeed: number | null,
+    colorClass: string
+  ) => {
+    const avgLabel =
+      maSpeedAvgOverride !== null ? `Avg(${maSpeedAvgOverride})` : `Avg${period}`;
+    return (
+      <span className={`inline-flex items-center gap-1 ${colorClass}`}>
+        <span>
+          Speed{period}: {formatSignedSpeed(speed, decimals)}
+        </span>
+        <span className="text-slate-500 dark:text-slate-400">
+          • {avgLabel}: {formatSignedSpeed(avgSpeed, decimals)}
+        </span>
       </span>
     );
   };
@@ -197,6 +228,42 @@ export function OhlcLegend({
             {normStdDev === "off"
               ? "OHLC4 / SMA(OHLC4, N) • Linear"
               : `OHLC4 / SMA(OHLC4, N) • ±${normStdDev}σ log-band`}
+          </span>
+        </div>
+      )}
+
+      {showMaSpeed && (
+        <div
+          data-testid="ma-speed-legend"
+          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-1 border-t border-slate-200/70 dark:border-slate-800/70"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {showMaSpeed50 &&
+              renderSpeedItem(
+                50,
+                readout.maSpeed50,
+                readout.maSpeedAvg50,
+                "text-teal-700 dark:text-teal-400"
+              )}
+            {showMaSpeed200 &&
+              renderSpeedItem(
+                200,
+                readout.maSpeed200,
+                readout.maSpeedAvg200,
+                "text-orange-700 dark:text-orange-400"
+              )}
+            {showMaSpeed1000 &&
+              renderSpeedItem(
+                1000,
+                readout.maSpeed1000,
+                readout.maSpeedAvg1000,
+                "text-indigo-600 dark:text-indigo-400"
+              )}
+          </div>
+          <span className="text-slate-500 dark:text-slate-400">
+            {maSpeedAvgOverride === null
+              ? "ΔSMA(OHLC4, N) • Avg: Match MA • Linear"
+              : `ΔSMA(OHLC4, N) • Avg: ${maSpeedAvgOverride} bars • Linear`}
           </span>
         </div>
       )}

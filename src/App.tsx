@@ -47,7 +47,7 @@ import {
   getAssetColor,
 } from "./utils/comparator";
 import { epochSecondsToIsoDate, formatUtcTimeOnly } from "./utils/format";
-import { computeIndicators } from "./utils/indicators";
+import { computeIndicators, computeMaSpeedAverages } from "./utils/indicators";
 import {
   DEFAULT_STRATEGY_LAYER_VISIBILITY,
   type StrategyLayerVisibility,
@@ -146,6 +146,11 @@ export function App() {
   const [normStdDev, setNormStdDev] = useState<StdDevOption>(() =>
     strategyEnabled ? 1 : DEFAULT_STD_DEV_OPTION
   );
+  const [showMaSpeed, setShowMaSpeed] = useState(false);
+  const [showMaSpeed50, setShowMaSpeed50] = useState(false);
+  const [showMaSpeed200, setShowMaSpeed200] = useState(true);
+  const [showMaSpeed1000, setShowMaSpeed1000] = useState(false);
+  const [maSpeedAvgOverride, setMaSpeedAvgOverride] = useState<number | null>(null);
   const [hoveredReadout, setHoveredReadout] = useState<CrosshairReadout | null>(null);
   const [infoDrawerOpen, setInfoDrawerOpen] = useState(false);
   const [infoDrawerTab, setInfoDrawerTab] = useState<InfoGuideTab>("normalized");
@@ -172,6 +177,10 @@ export function App() {
   const decimals = activeInstrument?.decimals ?? candlesData?.decimals ?? 2;
 
   const indicators = useMemo(() => computeIndicators(candles), [candles]);
+  const maSpeedAverages = useMemo(
+    () => computeMaSpeedAverages(indicators.maSpeed, maSpeedAvgOverride),
+    [indicators.maSpeed, maSpeedAvgOverride]
+  );
   const defaultReadout: CrosshairReadout | null = useMemo(() => {
     if (!candles.length) return null;
     const latest = candles[candles.length - 1];
@@ -202,8 +211,21 @@ export function App() {
       norm50Z: indicators.normBandStats[50].byTime.get(latest.time)?.zScore ?? null,
       norm200Z: indicators.normBandStats[200].byTime.get(latest.time)?.zScore ?? null,
       norm1000Z: indicators.normBandStats[1000].byTime.get(latest.time)?.zScore ?? null,
+      maSpeed50: indicators.maSpeedByTime[50].get(latest.time) ?? null,
+      maSpeed200: indicators.maSpeedByTime[200].get(latest.time) ?? null,
+      maSpeed1000: indicators.maSpeedByTime[1000].get(latest.time) ?? null,
+      maSpeedAvg50: maSpeedAverages[50].byTime.get(latest.time) ?? null,
+      maSpeedAvg200: maSpeedAverages[200].byTime.get(latest.time) ?? null,
+      maSpeedAvg1000: maSpeedAverages[1000].byTime.get(latest.time) ?? null,
     };
-  }, [candles, indicators.lookup, indicators.heikinAshiByTime, indicators.normBandStats]);
+  }, [
+    candles,
+    indicators.lookup,
+    indicators.heikinAshiByTime,
+    indicators.normBandStats,
+    indicators.maSpeedByTime,
+    maSpeedAverages,
+  ]);
 
   const showChartLoading =
     candlesLoading &&
@@ -235,6 +257,28 @@ export function App() {
     if (showNorm1000) selected.push(1000);
     return selected.length > 0 ? Math.min(...selected) : 50;
   }, [showNorm50, showNorm200, showNorm1000]);
+
+  const hasVisibleMaSpeedData =
+    showMaSpeed &&
+    ((showMaSpeed50 && indicators.maSpeed[50].length > 0) ||
+      (showMaSpeed200 && indicators.maSpeed[200].length > 0) ||
+      (showMaSpeed1000 && indicators.maSpeed[1000].length > 0));
+
+  const showMaSpeedInsufficientNotice =
+    showMaSpeed &&
+    !hasVisibleMaSpeedData &&
+    candles.length > 0 &&
+    !showChartLoading &&
+    !showChartError &&
+    !showChartEmpty;
+
+  const minSelectedMaSpeedPeriod = useMemo(() => {
+    const selected: number[] = [];
+    if (showMaSpeed50) selected.push(50);
+    if (showMaSpeed200) selected.push(200);
+    if (showMaSpeed1000) selected.push(1000);
+    return selected.length > 0 ? Math.min(...selected) : 200;
+  }, [showMaSpeed50, showMaSpeed200, showMaSpeed1000]);
 
   const handleToggleIndexNorm = () => {
     if (!showIndexNorm) {
@@ -279,6 +323,49 @@ export function App() {
         setShowNorm50(true);
         setShowNorm200(true);
         setShowNorm1000(true);
+      }
+    }
+  };
+
+  const handleToggleMaSpeed = () => {
+    if (!showMaSpeed) {
+      setShowMaSpeed(true);
+      if (!showMaSpeed50 && !showMaSpeed200 && !showMaSpeed1000) {
+        setShowMaSpeed200(true);
+      }
+      return;
+    }
+    setShowMaSpeed(false);
+  };
+
+  const handleToggleMaSpeedPeriod = (period: NormPeriod) => {
+    if (!showMaSpeed) {
+      setShowMaSpeed(true);
+      setShowMaSpeed50(period === 50);
+      setShowMaSpeed200(period === 200);
+      setShowMaSpeed1000(period === 1000);
+      return;
+    }
+
+    const next50 = period === 50 ? !showMaSpeed50 : showMaSpeed50;
+    const next200 = period === 200 ? !showMaSpeed200 : showMaSpeed200;
+    const next1000 = period === 1000 ? !showMaSpeed1000 : showMaSpeed1000;
+
+    setShowMaSpeed50(next50);
+    setShowMaSpeed200(next200);
+    setShowMaSpeed1000(next1000);
+
+    if (!next50 && !next200 && !next1000) {
+      setShowMaSpeed(false);
+    }
+  };
+
+  const handleMaSpeedAvgOverrideChange = (nextOverride: number | null) => {
+    setMaSpeedAvgOverride(nextOverride);
+    if (nextOverride !== null && !showMaSpeed) {
+      setShowMaSpeed(true);
+      if (!showMaSpeed50 && !showMaSpeed200 && !showMaSpeed1000) {
+        setShowMaSpeed200(true);
       }
     }
   };
@@ -558,6 +645,29 @@ export function App() {
       };
     });
 
+    const maSpeedPeriods = COMPARATOR_PERIODS.map((period) => {
+      const speed = latestCandle
+        ? indicators.maSpeedByTime[period].get(latestCandle.time) ?? null
+        : null;
+      const avgSeries = maSpeedAverages[period];
+      const avgSpeed = latestCandle
+        ? avgSeries.byTime.get(latestCandle.time) ?? null
+        : null;
+      const active =
+        period === 50
+          ? showMaSpeed50
+          : period === 200
+            ? showMaSpeed200
+            : showMaSpeed1000;
+      return {
+        period,
+        active,
+        speed,
+        avgSpeed,
+        effectiveAvgPeriod: avgSeries.effectivePeriod,
+      };
+    });
+
     const activeStrategyMeta = getStrategyById(terminalStrategy.strategyId);
     const strategySnapshot =
       activeStrategyMeta && activeStrategySimulation
@@ -584,6 +694,12 @@ export function App() {
       stdDev: normStdDev,
       latestIsoDate,
       periods,
+      maSpeed: {
+        showMaSpeed,
+        decimals,
+        avgOverride: maSpeedAvgOverride,
+        periods: maSpeedPeriods,
+      },
       strategy: strategySnapshot,
     };
   }, [
@@ -601,10 +717,18 @@ export function App() {
     candles,
     indicators.lookup,
     indicators.normBandStats,
+    indicators.maSpeedByTime,
+    maSpeedAverages,
     normStdDev,
     showNorm50,
     showNorm200,
     showNorm1000,
+    showMaSpeed,
+    showMaSpeed50,
+    showMaSpeed200,
+    showMaSpeed1000,
+    maSpeedAvgOverride,
+    decimals,
     activeSymbol,
     interval,
     showChartLoading,
@@ -650,10 +774,17 @@ export function App() {
       ? `Feed: ${activeInstrument.provider} (${activeInstrument.upstream_symbol})`
       : "Feed: Market Data Proxy";
 
+  const activeSubPaneCount =
+    !showChartLoading && !showChartError && !showChartEmpty
+      ? (hasVisibleNormData ? 1 : 0) + (hasVisibleMaSpeedData ? 1 : 0)
+      : 0;
+
   const chartStageHeight =
-    hasVisibleNormData && !showChartLoading && !showChartError && !showChartEmpty
-      ? "h-[520px] sm:h-[600px]"
-      : "h-[380px] sm:h-[440px]";
+    activeSubPaneCount >= 2
+      ? "h-[640px] sm:h-[740px]"
+      : activeSubPaneCount === 1
+        ? "h-[520px] sm:h-[600px]"
+        : "h-[380px] sm:h-[440px]";
 
   const comparatorHref = useMemo(
     () => buildLocationHref("comparator", comparator, catalogSymbols),
@@ -763,7 +894,16 @@ export function App() {
                 onToggleNormPeriod={handleToggleNormPeriod}
                 normStdDev={normStdDev}
                 onNormStdDevChange={handleNormStdDevChange}
+                showMaSpeed={showMaSpeed}
+                onToggleMaSpeed={handleToggleMaSpeed}
+                showMaSpeed50={showMaSpeed50}
+                showMaSpeed200={showMaSpeed200}
+                showMaSpeed1000={showMaSpeed1000}
+                onToggleMaSpeedPeriod={handleToggleMaSpeedPeriod}
+                maSpeedAvgOverride={maSpeedAvgOverride}
+                onMaSpeedAvgOverrideChange={handleMaSpeedAvgOverrideChange}
                 onOpenGuide={() => handleOpenGuide("normalized")}
+                onOpenMaSpeedGuide={() => handleOpenGuide("maSpeed")}
                 strategyControl={
                   <StrategyToolbarControl
                     strategyId={terminalStrategy.strategyId}
@@ -798,6 +938,11 @@ export function App() {
                 showNorm200={showNorm200}
                 showNorm1000={showNorm1000}
                 normStdDev={normStdDev}
+                showMaSpeed={showMaSpeed}
+                showMaSpeed50={showMaSpeed50}
+                showMaSpeed200={showMaSpeed200}
+                showMaSpeed1000={showMaSpeed1000}
+                maSpeedAvgOverride={maSpeedAvgOverride}
               />
 
               <div className={`relative w-full ${chartStageHeight}`}>
@@ -808,6 +953,7 @@ export function App() {
                       interval={interval}
                       candles={candles}
                       indicators={indicators}
+                      maSpeedAverages={maSpeedAverages}
                       decimals={decimals}
                       chartType={chartType}
                       priceScaleMode={priceScaleMode}
@@ -823,6 +969,10 @@ export function App() {
                       showNorm200={showNorm200}
                       showNorm1000={showNorm1000}
                       normStdDev={normStdDev}
+                      showMaSpeed={showMaSpeed}
+                      showMaSpeed50={showMaSpeed50}
+                      showMaSpeed200={showMaSpeed200}
+                      showMaSpeed1000={showMaSpeed1000}
                       onCrosshairChange={setHoveredReadout}
                       strategyEnabled={strategyEnabled}
                       strategySimulation={activeStrategySimulation}
@@ -889,6 +1039,30 @@ export function App() {
                     bars loaded (needs ≥{minSelectedNormPeriod} bars).
                   </span>
                   {interval !== "1D" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHoveredReadout(null);
+                        setIntervalValue("1D");
+                      }}
+                      className="font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      Switch to 1D
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {showMaSpeedInsufficientNotice && (
+                <div
+                  data-testid="ma-speed-insufficient-notice"
+                  className="px-4 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono"
+                >
+                  <span>
+                    MA Speed unavailable on {interval} — {candles.length.toLocaleString("en-US")}{" "}
+                    bars loaded (needs ≥{minSelectedMaSpeedPeriod + 1} bars).
+                  </span>
+                  {interval !== "1D" && !showNormInsufficientNotice && (
                     <button
                       type="button"
                       onClick={() => {

@@ -6,8 +6,13 @@ import type {
   NormPeriod,
   StdDevOption,
 } from "../types/market";
-import { formatRatio, formatUtcTimestamp, formatZScore } from "../utils/format";
-import { isoDateToEpochSeconds } from "../utils/format";
+import {
+  formatRatio,
+  formatSignedSpeed,
+  formatUtcTimestamp,
+  formatZScore,
+  isoDateToEpochSeconds,
+} from "../utils/format";
 import { acquireBodyScrollLock } from "../utils/scrollLock";
 
 export interface TerminalSnapshotPeriod {
@@ -17,6 +22,21 @@ export interface TerminalSnapshotPeriod {
   zScore: number | null;
   breached: boolean;
   hasBandStats: boolean;
+}
+
+export interface TerminalMaSpeedSnapshotPeriod {
+  period: NormPeriod;
+  active: boolean;
+  speed: number | null;
+  avgSpeed: number | null;
+  effectiveAvgPeriod: number;
+}
+
+export interface TerminalMaSpeedSnapshot {
+  showMaSpeed: boolean;
+  decimals: number;
+  avgOverride: number | null;
+  periods: TerminalMaSpeedSnapshotPeriod[];
 }
 
 export interface TerminalStrategySnapshot {
@@ -40,6 +60,7 @@ export interface TerminalLiveSnapshot {
   stdDev: StdDevOption;
   latestIsoDate: string | null;
   periods: TerminalSnapshotPeriod[];
+  maSpeed?: TerminalMaSpeedSnapshot | null;
   strategy?: TerminalStrategySnapshot | null;
 }
 
@@ -83,6 +104,7 @@ interface InfoGuideDrawerProps {
 
 const TABS: ReadonlyArray<{ id: InfoGuideTab; label: string }> = [
   { id: "normalized", label: "Normalized Index" },
+  { id: "maSpeed", label: "MA Speed" },
   { id: "comparator", label: "Comparator & σ Bands" },
   { id: "playbook", label: "Trading Playbook" },
   { id: "strategy", label: "Strategy Rulebook" },
@@ -125,7 +147,7 @@ function LiveSnapshotCard({ snapshot }: { snapshot: GuideLiveSnapshot }) {
     <section
       data-testid="guide-live-snapshot"
       aria-label="Live chart statistical snapshot"
-      className="mx-4 mt-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-2 shrink-0 text-xs"
+      className="mx-4 mt-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-2 shrink-0 max-h-56 overflow-y-auto text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="font-semibold text-slate-900 dark:text-slate-100">
@@ -208,6 +230,58 @@ function LiveSnapshotCard({ snapshot }: { snapshot: GuideLiveSnapshot }) {
               </div>
             );
           })}
+          {snapshot.maSpeed && (
+            <div
+              data-testid="guide-live-ma-speed"
+              className="mt-1.5 pt-1.5 border-t border-slate-200 dark:border-slate-800 space-y-1"
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  MA Speed (ΔSMA OHLC4)
+                </span>
+                <span className="font-mono text-slate-500 dark:text-slate-400">
+                  {snapshot.maSpeed.avgOverride === null
+                    ? "Avg: Match MA"
+                    : `Avg: ${snapshot.maSpeed.avgOverride} bars`}
+                </span>
+              </div>
+              {snapshot.maSpeed.periods.map((item) => {
+                const avgBadge =
+                  snapshot.maSpeed!.avgOverride !== null
+                    ? `Avg(${item.effectiveAvgPeriod})`
+                    : `Avg${item.period}`;
+                return (
+                  <div
+                    key={`speed-${item.period}`}
+                    className="flex items-center justify-between gap-2 font-mono tabular-nums"
+                  >
+                    <span className="text-slate-800 dark:text-slate-200">
+                      Speed {item.period}
+                      {!item.active && snapshot.maSpeed!.showMaSpeed ? " (off)" : ""}
+                    </span>
+                    <span className="flex items-center gap-2">
+                      {item.speed === null ? (
+                        <span className="font-sans text-slate-500 dark:text-slate-400">
+                          Needs ≥{item.period + 1} bars
+                        </span>
+                      ) : (
+                        <>
+                          <span className="text-slate-900 dark:text-slate-100">
+                            {formatSignedSpeed(item.speed, snapshot.maSpeed!.decimals)}
+                          </span>
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {item.avgSpeed !== null
+                              ? `${avgBadge} ${formatSignedSpeed(item.avgSpeed, snapshot.maSpeed!.decimals)}`
+                              : `Warmup (<${item.effectiveAvgPeriod} bars)`}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {snapshot.strategy?.active && (
             <div
               data-testid="guide-live-strategy"
@@ -470,6 +544,63 @@ export function InfoGuideDrawer({
                 </div>
               </section>
             </>
+          )}
+
+          {activeTab === "maSpeed" && (
+            <section data-testid="guide-ma-speed-section" className="space-y-3">
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  What Is MA Speed? (Position vs. Velocity)
+                </h3>
+                <p>
+                  In physics, position tracks where an object is while velocity
+                  tracks how fast and in what direction that position is changing.
+                  Similarly, while the moving average{" "}
+                  <span className="font-mono text-slate-900 dark:text-slate-100">
+                    SMA(OHLC4, N)
+                  </span>{" "}
+                  acts as the trend baseline, <strong>MA Speed</strong> measures
+                  its bar-to-bar slope in price units per bar:
+                </p>
+                <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] font-mono text-slate-900 dark:text-slate-100 space-y-1">
+                  <div>Speed(N)[t] = MA(N)[t] − MA(N)[t−1]</div>
+                  <div>AvgSpeed(N, K)[t] = SMA(Speed(N), K)[t]</div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  How to Read Current vs. Period Average Speed
+                </h3>
+                <ul className="list-disc pl-4 space-y-1.5">
+                  <li>
+                    <strong>Above / Below 0 Baseline:</strong> Positive readings mean{" "}
+                    <span className="font-mono">SMA(OHLC4, N)</span> is rising;
+                    negative readings mean the baseline is falling;{" "}
+                    <span className="font-mono">0</span> marks a flat turning point.
+                  </li>
+                  <li>
+                    <strong>Solid vs. Dashed Line:</strong> The{" "}
+                    <strong>solid line</strong> shows instantaneous bar-to-bar MA
+                    Speed, while the <strong>dashed line</strong> shows its rolling{" "}
+                    <span className="font-mono">K</span>-bar average speed. When
+                    Current Speed holds above Average Speed, baseline momentum is
+                    accelerating; crossing below signals deceleration before the MA
+                    itself turns down.
+                  </li>
+                  <li>
+                    <strong>Default Avg = Match MA (K = N):</strong> Each horizon
+                    defaults to averaging over its own MA period (
+                    <span className="font-mono">50</span>,{" "}
+                    <span className="font-mono">200</span>, or{" "}
+                    <span className="font-mono">1000</span> bars) using a strict{" "}
+                    <span className="font-mono">K</span>-bar warmup, or you can
+                    type any custom integer <span className="font-mono">K</span>{" "}
+                    (1–2000 bars) in Row 3.
+                  </li>
+                </ul>
+              </div>
+            </section>
           )}
 
           {activeTab === "comparator" && (

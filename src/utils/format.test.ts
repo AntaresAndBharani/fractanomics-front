@@ -6,6 +6,7 @@ import {
   formatRatio,
   formatSignedChange,
   formatSignedPercent,
+  formatSignedSpeed,
   formatUtcTimeOnly,
   formatUtcTimestamp,
   formatVolume,
@@ -45,6 +46,19 @@ describe("format utilities", () => {
     expect(formatSignedChange(-0.265, 3)).toBe("-0.265");
     expect(formatSignedPercent(2.384)).toBe("+2.38%");
     expect(formatSignedPercent(-0.83)).toBe("-0.83%");
+  });
+
+  it("formats signed MA speed with decimals + 1 precision and safe zero/non-finite handling", () => {
+    expect(formatSignedSpeed(1234.5678, 2)).toBe("+1,234.568");
+    expect(formatSignedSpeed(-0.8124, 2)).toBe("-0.812");
+    expect(formatSignedSpeed(0.01234, 3)).toBe("+0.0123");
+    expect(formatSignedSpeed(0, 2)).toBe("0.000");
+    expect(formatSignedSpeed(-0, 2)).toBe("0.000");
+    expect(formatSignedSpeed(-0.0001, 2)).toBe("0.000");
+    expect(formatSignedSpeed(null, 2)).toBe("—");
+    expect(formatSignedSpeed(undefined, 2)).toBe("—");
+    expect(formatSignedSpeed(Number.NaN, 2)).toBe("—");
+    expect(formatSignedSpeed(Number.POSITIVE_INFINITY, 2)).toBe("—");
   });
 
   it("converts pre-1970 and modern epoch timestamps to ISO dates cleanly", () => {

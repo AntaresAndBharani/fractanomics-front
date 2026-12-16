@@ -49,6 +49,25 @@ export function formatSignedChange(value: number, decimals = 2): string {
   return `${sign}${formatPrice(Math.abs(value), decimals)}`;
 }
 
+export function formatSignedSpeed(
+  value: number | null | undefined,
+  decimals = 2
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  const precision = Math.min(8, Math.max(0, decimals + 1));
+  const rounded = Number(value.toFixed(precision));
+  const clean = Object.is(rounded, -0) ? 0 : rounded;
+  const formatted = Math.abs(clean).toLocaleString("en-US", {
+    minimumFractionDigits: precision,
+    maximumFractionDigits: precision,
+  });
+  if (clean > 0) return `+${formatted}`;
+  if (clean < 0) return `-${formatted}`;
+  return formatted;
+}
+
 export function formatSignedPercent(value: number): string {
   const sign = value >= 0 ? "+" : "";
   return `${sign}${value.toFixed(2)}%`;
