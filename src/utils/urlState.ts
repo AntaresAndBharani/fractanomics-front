@@ -15,6 +15,7 @@ import {
 } from "../strategies/types";
 
 export type AppView = "terminal" | "comparator";
+export type TerminalPaneMode = "chart" | "portfolio";
 
 export interface ComparatorUrlState {
   base: string;
@@ -127,6 +128,31 @@ function parseOptionalFiniteNumber(raw: string | null): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+export function parseTerminalPaneMode(search: string): TerminalPaneMode {
+  const params = new URLSearchParams(search);
+  return params.get("view")?.trim().toLowerCase() === "portfolio"
+    ? "portfolio"
+    : "chart";
+}
+
+export function extractAndStripPairFromUrl(
+  pathname: string,
+  search: string,
+  hash = ""
+): { pairKey: string | null; strippedHref: string | null } {
+  const params = new URLSearchParams(search);
+  if (!params.has("pair")) {
+    return { pairKey: null, strippedHref: null };
+  }
+  const raw = params.get("pair");
+  const pairKey = raw && raw.trim().length > 0 ? raw.trim() : null;
+  params.delete("pair");
+  const qs = params.toString();
+  const basePath = pathname || "/";
+  const strippedHref = `${basePath}${qs ? `?${qs}` : ""}${hash}`;
+  return { pairKey, strippedHref };
+}
+
 export function parseTerminalStrategyParams(
   search: string
 ): TerminalStrategyUrlState {
@@ -168,43 +194,49 @@ export function terminalUrlStateToParams(
   });
 }
 
-export function buildTerminalHref(state: TerminalStrategyUrlState): string {
-  if (!state.strategyId) {
-    return "/";
-  }
-  const normalized = sanitizeNorm200Params({
-    allocation: state.alloc,
-    feePct: state.fee,
-    slPct: state.sl,
-    timeStopBars: state.tstop,
-    reArmDepth: state.rearm,
-    startDate: state.start,
-  });
-
+export function buildTerminalHref(
+  state: TerminalStrategyUrlState,
+  terminalView: TerminalPaneMode = "chart"
+): string {
   const params = new URLSearchParams();
-  params.set("strategy", state.strategyId);
-  if (normalized.allocation !== DEFAULT_NORM200_PARAMS.allocation) {
-    params.set("alloc", String(normalized.allocation));
+  if (terminalView === "portfolio") {
+    params.set("view", "portfolio");
   }
-  if (normalized.feePct !== DEFAULT_NORM200_PARAMS.feePct) {
-    params.set("fee", String(normalized.feePct));
+  if (state.strategyId) {
+    const normalized = sanitizeNorm200Params({
+      allocation: state.alloc,
+      feePct: state.fee,
+      slPct: state.sl,
+      timeStopBars: state.tstop,
+      reArmDepth: state.rearm,
+      startDate: state.start,
+    });
+
+    params.set("strategy", state.strategyId);
+    if (normalized.allocation !== DEFAULT_NORM200_PARAMS.allocation) {
+      params.set("alloc", String(normalized.allocation));
+    }
+    if (normalized.feePct !== DEFAULT_NORM200_PARAMS.feePct) {
+      params.set("fee", String(normalized.feePct));
+    }
+    if (normalized.slPct !== DEFAULT_NORM200_PARAMS.slPct) {
+      params.set("sl", String(normalized.slPct));
+    }
+    if (normalized.timeStopBars !== DEFAULT_NORM200_PARAMS.timeStopBars) {
+      params.set("tstop", String(normalized.timeStopBars));
+    }
+    if (normalized.reArmDepth !== DEFAULT_NORM200_PARAMS.reArmDepth) {
+      params.set("rearm", String(normalized.reArmDepth));
+    }
+    if (normalized.startDate !== null) {
+      params.set("start", normalized.startDate);
+    }
+    if (state.ledger) {
+      params.set("ledger", "open");
+    }
   }
-  if (normalized.slPct !== DEFAULT_NORM200_PARAMS.slPct) {
-    params.set("sl", String(normalized.slPct));
-  }
-  if (normalized.timeStopBars !== DEFAULT_NORM200_PARAMS.timeStopBars) {
-    params.set("tstop", String(normalized.timeStopBars));
-  }
-  if (normalized.reArmDepth !== DEFAULT_NORM200_PARAMS.reArmDepth) {
-    params.set("rearm", String(normalized.reArmDepth));
-  }
-  if (normalized.startDate !== null) {
-    params.set("start", normalized.startDate);
-  }
-  if (state.ledger) {
-    params.set("ledger", "open");
-  }
-  return `/?${params.toString()}`;
+  const qs = params.toString();
+  return qs ? `/?${qs}` : "/";
 }
 
 export function parseLocationState(
@@ -267,10 +299,14 @@ export function buildLocationHref(
   view: AppView,
   comparator: ComparatorUrlState,
   catalogSymbols?: readonly string[],
-  terminalStrategy?: TerminalStrategyUrlState
+  terminalStrategy?: TerminalStrategyUrlState,
+  terminalView: TerminalPaneMode = "chart"
 ): string {
   if (view === "terminal") {
-    return terminalStrategy ? buildTerminalHref(terminalStrategy) : "/";
+    return buildTerminalHref(
+      terminalStrategy ?? DEFAULT_TERMINAL_STRATEGY_STATE,
+      terminalView
+    );
   }
 
   const base = normalizeSymbol(comparator.base) ?? DEFAULT_COMPARATOR_URL_STATE.base;

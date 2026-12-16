@@ -595,4 +595,140 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     expect(sim.cohorts).toHaveLength(0);
     expect(sim.status.awaitingSpeed).toBe(false);
   });
+
+  it("bounds entry signals to [windowStartDate, windowEndDate] while preserving warmup and closing open cohorts at bar close", () => {
+    const closes = steadyWarmupPrices(230);
+    closes.push(
+      95.0, // 230: dip < -1σ
+      100.8, // 231: crosses up -1σ with Speed200 > Avg20 -> pending entry
+      100.8, // 232: Cohort #1 enters @ 100.8 Open
+      101.2, // 233: still pre-TP1
+      104.5, // 234: if NOT liquidated earlier, keeps rising
+      105.0, // 235
+      106.0 // 236
+    );
+    const candles = makeDailyCandlesFromCloses(closes, {
+      startIso: "2025-01-01",
+      overrides: {
+        233: { open: 101.0, high: 101.4, low: 100.6, close: 102.8 },
+      },
+    });
+    const entrySignalIso = new Date(candles[231].time * 1000).toISOString().slice(0, 10);
+    const entryFillIso = new Date(candles[232].time * 1000).toISOString().slice(0, 10);
+    const closeIso = new Date(candles[233].time * 1000).toISOString().slice(0, 10);
+
+    // Window starting AFTER signal bar (231) ignores Cohort #1
+    const afterSignalSim = simulateNorm200MeanReversion(candles, DEFAULT_NORM200_PARAMS, {
+      symbol: "US500",
+      nowEpochSeconds: BASE_NOW,
+      windowStartDate: entryFillIso,
+      includeDailySeries: true,
+    });
+    expect(afterSignalSim.cohorts).toHaveLength(0);
+    expect(afterSignalSim.dailySeries?.length).toBeGreaterThan(0);
+    expect(afterSignalSim.dailySeries?.[0].isoDate).toBe(entryFillIso);
+
+    // Window including signal bar (231) and closing at bar 233 liquidates @ 102.8 with fee and flat status
+    const closedSim = simulateNorm200MeanReversion(
+      candles,
+      { ...DEFAULT_NORM200_PARAMS, allocation: 1000, feePct: 0.1, slPct: 50 },
+      {
+        symbol: "US500",
+        nowEpochSeconds: BASE_NOW,
+        windowStartDate: entrySignalIso,
+        windowEndDate: closeIso,
+        liquidateOnWindowEnd: true,
+        includeDailySeries: true,
+      }
+    );
+    expect(closedSim.cohorts).toHaveLength(1);
+    const liquidated = closedSim.cohorts[0];
+    expect(liquidated.status).toBe("closed_portfolio_exit");
+    expect(liquidated.exitIsoDate).toBe(closeIso);
+    expect(liquidated.remainingPct).toBe(0);
+    const exitLeg = liquidated.legs.find((l) => l.type === "portfolio_exit");
+    expect(exitLeg).toBeDefined();
+    expect(exitLeg?.price).toBeCloseTo(102.8, 6);
+    expect(exitLeg?.feeDollars).toBeGreaterThan(0);
+    expect(closedSim.status.code).toBe("flat");
+    expect(closedSim.kpis.openCohorts).toBe(0);
+    expect(closedSim.kpis.benchmarkBuyHold.endIsoDate).toBe(closeIso);
+    expect(closedSim.dailySeries?.at(-1)?.isoDate).toBe(closeIso);
+    expect(closedSim.dailySeries?.at(-1)?.openCohortCount).toBe(0);
+  });
+
+  it("keeps intraday liquidationPriceOverride immutable even after future closed bars land on windowEndDate", () => {
+    const closes = steadyWarmupPrices(230);
+    closes.push(
+      95.0, // 230
+      100.8, // 231: signal
+      100.8 // 232: entry @ 100.8 Open
+    );
+    const candlesDay1 = makeDailyCandlesFromCloses(closes, { startIso: "2025-01-01" });
+    const startIso = new Date(candlesDay1[231].time * 1000).toISOString().slice(0, 10);
+    const removalDayEpoch = candlesDay1[232].time + DAY_SEC;
+    const removalIso = new Date(removalDayEpoch * 1000).toISOString().slice(0, 10);
+    const simBeforeClose = simulateNorm200MeanReversion(
+      candlesDay1,
+      { ...DEFAULT_NORM200_PARAMS, allocation: 1000, feePct: 0.1, slPct: 50 },
+      {
+        symbol: "BTCUSD",
+        nowEpochSeconds: removalDayEpoch + DAY_SEC * 5,
+        windowStartDate: startIso,
+        windowEndDate: removalIso,
+        liquidateOnWindowEnd: true,
+        liquidationPriceOverride: 107.5,
+        includeDailySeries: true,
+      }
+    );
+
+    // Later, bar 233 (on removalIso) closes sharply down to 50.0 (would trigger SL if evaluated!)
+    const candlesNextDay = makeDailyCandlesFromCloses([...closes, 50.0], {
+      startIso: "2025-01-01",
+    });
+    const simAfterBarArrives = simulateNorm200MeanReversion(
+      candlesNextDay,
+      { ...DEFAULT_NORM200_PARAMS, allocation: 1000, feePct: 0.1, slPct: 50 },
+      {
+        symbol: "BTCUSD",
+        nowEpochSeconds: removalDayEpoch + DAY_SEC * 5,
+        windowStartDate: startIso,
+        windowEndDate: removalIso,
+        liquidateOnWindowEnd: true,
+        liquidationPriceOverride: 107.5,
+        includeDailySeries: true,
+      }
+    );
+
+    expect(simBeforeClose.cohorts).toHaveLength(1);
+    expect(simBeforeClose.cohorts[0].status).toBe("closed_portfolio_exit");
+    expect(simBeforeClose.cohorts[0].exitIsoDate).toBe(removalIso);
+    expect(simBeforeClose.kpis.realizedPnlDollars).toBeCloseTo(
+      simAfterBarArrives.kpis.realizedPnlDollars,
+      8
+    );
+    expect(simAfterBarArrives.cohorts[0].status).toBe("closed_portfolio_exit");
+    expect(simAfterBarArrives.dailySeries?.at(-1)).toMatchObject({
+      isoDate: removalIso,
+      openCohortCount: 0,
+      unrealizedPnl: 0,
+    });
+  });
+
+  it("returns empty evaluated state safely when windowEndDate precedes all closed candles", () => {
+    const candles = makeDailyCandlesFromCloses(steadyWarmupPrices(230), {
+      startIso: "2025-01-01",
+    });
+    const sim = simulateNorm200MeanReversion(candles, DEFAULT_NORM200_PARAMS, {
+      symbol: "XAGUSD",
+      nowEpochSeconds: BASE_NOW,
+      windowStartDate: "2024-01-01",
+      windowEndDate: "2024-12-31",
+      liquidateOnWindowEnd: true,
+      includeDailySeries: true,
+    });
+    expect(sim.insufficientHistory).toBe(false);
+    expect(sim.cohorts).toHaveLength(0);
+    expect(sim.dailySeries).toEqual([]);
+  });
 });

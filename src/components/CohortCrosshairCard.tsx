@@ -31,6 +31,8 @@ function formatStatusLabel(status: TradeCohort["status"]): string {
       return "Initial SL";
     case "closed_time_stop":
       return "Time Stop";
+    case "closed_portfolio_exit":
+      return "Portfolio Exit";
   }
 }
 

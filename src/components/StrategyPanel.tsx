@@ -101,6 +101,12 @@ function statusMeta(status: CohortStatus): {
         badgeClass:
           "bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-500/40",
       };
+    case "closed_portfolio_exit":
+      return {
+        label: "Portfolio Exit",
+        badgeClass:
+          "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-400/50",
+      };
   }
 }
 

@@ -19,6 +19,7 @@ import {
   type ScheduledExitProjection,
   type SimulateOptions,
   type StrategyChartEvent,
+  type StrategyDailyPoint,
   type StrategyDefinition,
   type StrategyKpis,
   type StrategyNormCrossover,
@@ -523,8 +524,84 @@ export function simulateNorm200MeanReversion(
     };
   }
 
+  const parseStrictIsoEpoch = (raw: string | null | undefined): number | null => {
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+    const epoch = isoDateToEpochSeconds(trimmed);
+    if (!Number.isFinite(epoch) || epochSecondsToIsoDate(epoch) !== trimmed) {
+      return null;
+    }
+    return epoch;
+  };
+
   const startEpoch =
     params.startDate !== null ? isoDateToEpochSeconds(params.startDate) : -Infinity;
+  const windowStartEpoch = parseStrictIsoEpoch(options.windowStartDate) ?? -Infinity;
+  const effectiveStartEpoch = Math.max(startEpoch, windowStartEpoch);
+  const windowEndIso =
+    parseStrictIsoEpoch(options.windowEndDate) !== null
+      ? options.windowEndDate!.trim()
+      : null;
+  const windowEndEpoch = parseStrictIsoEpoch(windowEndIso);
+  const liquidateOnWindowEnd = Boolean(
+    options.liquidateOnWindowEnd && windowEndEpoch !== null
+  );
+  const hasLiquidationOverride =
+    typeof options.liquidationPriceOverride === "number" &&
+    Number.isFinite(options.liquidationPriceOverride) &&
+    options.liquidationPriceOverride > 0;
+
+  let loopEndIndex = closedCandles.length - 1;
+  if (windowEndEpoch !== null) {
+    loopEndIndex = -1;
+    for (let k = closedCandles.length - 1; k >= 0; k--) {
+      const barTime = closedCandles[k].time;
+      const matches =
+        liquidateOnWindowEnd && hasLiquidationOverride
+          ? barTime < windowEndEpoch
+          : barTime <= windowEndEpoch;
+      if (matches) {
+        loopEndIndex = k;
+        break;
+      }
+    }
+  }
+
+  if (loopEndIndex < 0) {
+    return {
+      strategyId: "norm200_1s",
+      symbol,
+      insufficientHistory: false,
+      closedCandleCount: closedCandles.length,
+      droppedUnclosedBars,
+      dataCaveats: [...dataCaveatSet],
+      flaggedCohortCount: 0,
+      cohorts: [],
+      events: [],
+      normCrossovers: [],
+      scheduledProjections: [],
+      kpis: emptyKpis(),
+      status: {
+        strategyId: "norm200_1s",
+        code: "flat",
+        label: "FLAT",
+        lastClosedIsoDate: windowEndIso,
+        latestNorm200: null,
+        latestZScore: null,
+        armed: false,
+        awaitingSpeed: false,
+        entryPendingNextOpen: false,
+        tp1PendingNextOpen: false,
+        openCohortCount: 0,
+        nextScheduledExitIsoDate: null,
+        nextScheduledExitKind: null,
+        openUnrealizedPnlDollars: 0,
+      },
+      ...(options.includeDailySeries ? { dailySeries: [] } : {}),
+    };
+  }
+
   const feeRate = params.feePct / 100;
   const slMultiplier = 1 - params.slPct / 100;
 
@@ -532,6 +609,9 @@ export function simulateNorm200MeanReversion(
   const openCohorts: InternalCohort[] = [];
   const events: StrategyChartEvent[] = [];
   const normCrossovers: StrategyNormCrossover[] = [];
+  const dailySeries: StrategyDailyPoint[] | null = options.includeDailySeries
+    ? []
+    : null;
 
   let armed = true;
   let awaitingSpeed: AwaitingSpeedSetup | null = null;
@@ -560,11 +640,96 @@ export function simulateNorm200MeanReversion(
     return `${reason} on ${canceledAtIso}; canceled ${canceled.join(", ")}`;
   };
 
-  for (let i = 0; i < closedCandles.length; i++) {
+  const liquidateRemainingCohorts = (
+    fillPrice: number,
+    execTime: number,
+    execIsoDate: string,
+    execBarIndex: number,
+    barFlags: CandleFlag[],
+    triggerReason: string,
+    notePrefix: string
+  ): number => {
+    let liquidatedCount = 0;
+    for (let idx = openCohorts.length - 1; idx >= 0; idx--) {
+      const cohort = openCohorts[idx];
+      const sellQty = cohort.remainingQty;
+      const pctClosed = cohort.remainingPct;
+      const grossProceeds = sellQty * fillPrice;
+      const exitFee = grossProceeds * feeRate;
+      const grossPnl = (fillPrice - cohort.entryPrice) * sellQty;
+
+      for (const f of barFlags) cohort.flagsSet.add(f);
+      cohort.grossRealizedDollars += grossPnl;
+      cohort.totalFeesDollars += exitFee;
+      realizedGrossTotal += grossPnl;
+      totalFeesPaid += exitFee;
+
+      const cancelNote = cancelUnfilledTranches(
+        cohort,
+        "Removed from portfolio",
+        execIsoDate
+      );
+
+      cohort.legs.push({
+        id: `${cohort.id}-portfolio_exit`,
+        type: "portfolio_exit",
+        status: "executed",
+        label: `PORTFOLIO EXIT (${pctClosed}%)`,
+        triggerReason,
+        signalTime: execTime,
+        signalIsoDate: execIsoDate,
+        targetTime: execTime,
+        targetIsoDate: execIsoDate,
+        execTime,
+        execIsoDate,
+        price: fillPrice,
+        qty: sellQty,
+        pctOfInitial: pctClosed,
+        feeDollars: exitFee,
+        grossPnlDollars: grossPnl,
+        netPnlDollars: grossPnl - exitFee,
+        returnPct:
+          cohort.entryPrice > 0
+            ? ((fillPrice - cohort.entryPrice) / cohort.entryPrice) * 100
+            : 0,
+        barFlags,
+        note: cancelNote ? `${notePrefix}; ${cancelNote}` : notePrefix,
+      });
+
+      events.push({
+        cohortId: cohort.id,
+        kind: "portfolio_exit",
+        time: execTime,
+        isoDate: execIsoDate,
+        barIndex: execBarIndex,
+        price: fillPrice,
+        signalTime: execTime,
+        signalIsoDate: execIsoDate,
+        normValue: null,
+        zScore: null,
+        barFlags,
+      });
+
+      cohort.remainingQty = 0;
+      cohort.remainingPct = 0;
+      cohort.stopPhase = "closed";
+      cohort.status = "closed_portfolio_exit";
+      cohort.exitTime = execTime;
+      cohort.exitIsoDate = execIsoDate;
+      cohort.exitBarIndex = execBarIndex;
+      openCohorts.splice(idx, 1);
+      liquidatedCount++;
+    }
+    return liquidatedCount;
+  };
+
+  for (let i = 0; i <= loopEndIndex; i++) {
     const bar = closedCandles[i];
     const barIso = epochSecondsToIsoDate(bar.time);
     const barFlags = sanitizeFlags(bar.flags);
-    const inEvaluationWindow = bar.time >= startEpoch;
+    const inEvaluationWindow = bar.time >= effectiveStartEpoch;
+    const isClosingBar =
+      liquidateOnWindowEnd && !hasLiquidationOverride && i === loopEndIndex;
     if (inEvaluationWindow) {
       evaluatedTradingDays++;
     }
@@ -806,7 +971,7 @@ export function simulateNorm200MeanReversion(
     // 2c. Pending Entry from bar i - 1 (filled at bar.open)
     const entrySig = pendingEntry;
     pendingEntry = null;
-    if (entrySig && bar.open > 0) {
+    if (entrySig && bar.open > 0 && !isClosingBar) {
       const sig = entrySig;
       const entryPrice = bar.open;
       const initialQty = params.allocation / entryPrice;
@@ -1115,7 +1280,7 @@ export function simulateNorm200MeanReversion(
     }
 
     // 4. End-of-bar signal evaluation (scheduled for next bar's Open, or flagged as Pending Next Open on last closed bar)
-    if (inEvaluationWindow && i > 0) {
+    if (inEvaluationWindow && i > 0 && !isClosingBar) {
       const prevBar = closedCandles[i - 1];
       const prevStat = normBandStats200.byTime.get(prevBar.time);
       const currStat = normBandStats200.byTime.get(bar.time);
@@ -1250,6 +1415,26 @@ export function simulateNorm200MeanReversion(
       }
     }
 
+    if (isClosingBar) {
+      pendingEntry = null;
+      awaitingSpeed = null;
+      for (const cohort of openCohorts) {
+        cohort.pendingTp1 = null;
+        cohort.pendingTimeStop = null;
+      }
+      if (openCohorts.length > 0 && bar.close > 0) {
+        liquidateRemainingCohorts(
+          bar.close,
+          bar.time,
+          barIso,
+          i,
+          barFlags,
+          `Removed from Portfolio (${barIso})`,
+          `Liquidated at Close (${barIso}) upon portfolio removal`
+        );
+      }
+    }
+
     // 5. Mark-to-market daily exposure & drawdown tracking
     if (inEvaluationWindow) {
       if (barHadExposure || openCohorts.length > 0) {
@@ -1259,8 +1444,10 @@ export function simulateNorm200MeanReversion(
         maxConcurrentCohorts = openCohorts.length;
       }
       let openUnrealized = 0;
+      let openCostBasis = 0;
       for (const cohort of openCohorts) {
         openUnrealized += (bar.close - cohort.entryPrice) * cohort.remainingQty;
+        openCostBasis += cohort.remainingQty * cohort.entryPrice;
       }
       const mtmEquity = realizedGrossTotal - totalFeesPaid + openUnrealized;
       if (mtmEquity > peakEquity) {
@@ -1270,10 +1457,69 @@ export function simulateNorm200MeanReversion(
       if (dd < maxDrawdownDollars) {
         maxDrawdownDollars = dd;
       }
+      if (dailySeries !== null) {
+        dailySeries.push({
+          isoDate: barIso,
+          time: bar.time,
+          realizedNetPnl: realizedGrossTotal - totalFeesPaid,
+          unrealizedPnl: openUnrealized,
+          netPnl: mtmEquity,
+          openCostBasis,
+          openCohortCount: openCohorts.length,
+          totalFeesPaid,
+        });
+      }
     }
   }
 
-  const lastBar = closedCandles[closedCandles.length - 1];
+  if (liquidateOnWindowEnd && windowEndEpoch !== null && windowEndIso !== null) {
+    pendingEntry = null;
+    awaitingSpeed = null;
+    for (const cohort of openCohorts) {
+      cohort.pendingTp1 = null;
+      cohort.pendingTimeStop = null;
+    }
+    if (hasLiquidationOverride && openCohorts.length > 0) {
+      const overridePrice = options.liquidationPriceOverride!;
+      liquidateRemainingCohorts(
+        overridePrice,
+        windowEndEpoch,
+        windowEndIso,
+        loopEndIndex,
+        [],
+        `Removed from Portfolio (${windowEndIso})`,
+        `Liquidated at live quote (${overridePrice.toFixed(2)}) upon portfolio removal on ${windowEndIso}`
+      );
+      const mtmEquity = realizedGrossTotal - totalFeesPaid;
+      if (mtmEquity > peakEquity) {
+        peakEquity = mtmEquity;
+      }
+      const dd = mtmEquity - peakEquity;
+      if (dd < maxDrawdownDollars) {
+        maxDrawdownDollars = dd;
+      }
+      if (dailySeries !== null) {
+        const point: StrategyDailyPoint = {
+          isoDate: windowEndIso,
+          time: windowEndEpoch,
+          realizedNetPnl: realizedGrossTotal - totalFeesPaid,
+          unrealizedPnl: 0,
+          netPnl: realizedGrossTotal - totalFeesPaid,
+          openCostBasis: 0,
+          openCohortCount: 0,
+          totalFeesPaid,
+        };
+        const lastPt = dailySeries[dailySeries.length - 1];
+        if (lastPt && lastPt.isoDate === windowEndIso) {
+          dailySeries[dailySeries.length - 1] = point;
+        } else {
+          dailySeries.push(point);
+        }
+      }
+    }
+  }
+
+  const lastBar = closedCandles[loopEndIndex];
   const lastIsoDate = epochSecondsToIsoDate(lastBar.time);
   const lastStat = normBandStats200.byTime.get(lastBar.time);
 
@@ -1374,8 +1620,10 @@ export function simulateNorm200MeanReversion(
         : grossProfitDollars / grossLossDollars;
 
   const firstCohort = cohorts[0] ?? null;
+  const effectiveCandlesForBenchmark =
+    windowEndEpoch !== null ? closedCandles.slice(0, loopEndIndex + 1) : closedCandles;
   const benchmarkBuyHold = computeBuyHoldBenchmark(
-    closedCandles,
+    effectiveCandlesForBenchmark,
     firstCohort ? firstCohort.entryBarIndex : null,
     firstCohort ? firstCohort.entryPrice : null,
     peakCapitalDeployed
@@ -1407,10 +1655,10 @@ export function simulateNorm200MeanReversion(
   } else if (awaitingSpeedConfirmation) {
     statusCode = "awaiting_speed";
     statusLabel = "WAIT SPEED200";
-  } else if (latestZScore !== null && latestZScore < -1 && armed) {
+  } else if (!liquidateOnWindowEnd && latestZScore !== null && latestZScore < -1 && armed) {
     statusCode = "primed";
     statusLabel = "PRIMED (< -1σ)";
-  } else if (!armed) {
+  } else if (!liquidateOnWindowEnd && !armed) {
     statusCode = "rearm_pending";
     statusLabel = `RE-ARM (< -${params.reArmDepth}σ)`;
   }
@@ -1474,6 +1722,7 @@ export function simulateNorm200MeanReversion(
       nextScheduledExitKind,
       openUnrealizedPnlDollars: unrealizedPnlDollars,
     },
+    ...(dailySeries !== null ? { dailySeries } : {}),
   };
 }
 
