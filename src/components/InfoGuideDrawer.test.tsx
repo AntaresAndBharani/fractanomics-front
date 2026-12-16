@@ -235,6 +235,8 @@ describe("InfoGuideDrawer", () => {
 
     const rulebook = screen.getByTestId("guide-strategy-rulebook");
     expect(rulebook).toHaveTextContent("Norm200 ±1σ Staged Mean Reversion — Strategy Rulebook");
+    expect(rulebook).toHaveTextContent("Speed200 > SMA(Speed200, 20)");
+    expect(rulebook).toHaveTextContent("WAIT SPEED200");
     expect(rulebook).toHaveTextContent("SL always beats TP");
     expect(rulebook).toHaveTextContent("roll_suspect");
   });

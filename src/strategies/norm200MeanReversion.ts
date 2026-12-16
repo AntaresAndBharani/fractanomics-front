@@ -3,7 +3,11 @@ import {
   epochSecondsToIsoDate,
   isoDateToEpochSeconds,
 } from "../utils/format";
-import { calculateIndexNormalization } from "../utils/indicators";
+import {
+  calculateIndexNormalization,
+  calculateLineSMA,
+  calculateMaSpeed,
+} from "../utils/indicators";
 import { computeRollingLogStats } from "../utils/bands";
 import {
   DEFAULT_NORM200_PARAMS,
@@ -25,6 +29,7 @@ import {
 const DAY_SECONDS = 86_400;
 const TP2_OFFSET_DAYS = 7;
 const TP3_OFFSET_DAYS = 14;
+const MA_SPEED_AVG_PERIOD = 20;
 const SHORT_MONTHS = [
   "Jan",
   "Feb",
@@ -44,9 +49,18 @@ interface PendingSignal {
   signalBarIndex: number;
   signalTime: number;
   signalIsoDate: string;
+  crossIsoDate?: string;
   normValue: number;
   zScore: number;
   barFlags: CandleFlag[];
+}
+
+interface AwaitingSpeedSetup {
+  crossBarIndex: number;
+  crossTime: number;
+  crossIsoDate: string;
+  touchedUpper1s: boolean;
+  crossBarFlags: CandleFlag[];
 }
 
 interface InternalCohort {
@@ -433,7 +447,7 @@ export function simulateNorm200MeanReversion(
   }
 
   // Reuse passed indicators only when they were built over the exact closed candle array;
-  // otherwise compute Norm200 + rolling log-space σ bands directly over closedCandles.
+  // otherwise compute Norm200 + rolling log-space σ bands + MA Speed(200) directly over closedCandles.
   const norm200Series =
     options.indicators && droppedUnclosedBars === 0
       ? options.indicators.norm200
@@ -442,8 +456,27 @@ export function simulateNorm200MeanReversion(
     options.indicators && droppedUnclosedBars === 0
       ? options.indicators.normBandStats[200]
       : computeRollingLogStats(norm200Series, 200);
+  const speed200Series =
+    options.indicators && droppedUnclosedBars === 0
+      ? options.indicators.maSpeed[200]
+      : calculateMaSpeed(closedCandles, 200);
+  const speed200ByTime =
+    options.indicators && droppedUnclosedBars === 0
+      ? options.indicators.maSpeedByTime[200]
+      : new Map(speed200Series.map((p) => [p.time, p.value]));
+  const speed200Avg20Series = calculateLineSMA(
+    speed200Series,
+    MA_SPEED_AVG_PERIOD
+  );
+  const speed200Avg20ByTime = new Map(
+    speed200Avg20Series.map((p) => [p.time, p.value])
+  );
 
-  if (closedCandles.length < 200 || normBandStats200.points.length < 2) {
+  if (
+    closedCandles.length < 200 ||
+    normBandStats200.points.length < 2 ||
+    speed200Avg20Series.length === 0
+  ) {
     const lastBar = closedCandles[closedCandles.length - 1];
     const lastIso = lastBar ? epochSecondsToIsoDate(lastBar.time) : null;
     const lastNormPoint =
@@ -479,6 +512,7 @@ export function simulateNorm200MeanReversion(
         latestNorm200,
         latestZScore,
         armed: false,
+        awaitingSpeed: false,
         entryPendingNextOpen: false,
         tp1PendingNextOpen: false,
         openCohortCount: 0,
@@ -500,6 +534,7 @@ export function simulateNorm200MeanReversion(
   const normCrossovers: StrategyNormCrossover[] = [];
 
   let armed = true;
+  let awaitingSpeed: AwaitingSpeedSetup | null = null;
   let pendingEntry: PendingSignal | null = null;
   let nextCohortNum = 1;
   let maxConcurrentCohorts = 0;
@@ -834,7 +869,10 @@ export function simulateNorm200MeanReversion(
             type: "entry",
             status: "executed",
             label: "ENTRY (100%)",
-            triggerReason: `-1σ Cross Up (z=${sig.zScore.toFixed(2)}σ on ${sig.signalIsoDate})`,
+            triggerReason:
+              sig.crossIsoDate && sig.crossIsoDate !== sig.signalIsoDate
+                ? `-1σ Cross (${sig.crossIsoDate}) -> Speed200 > Avg20 (z=${sig.zScore.toFixed(2)}σ on ${sig.signalIsoDate})`
+                : `-1σ Cross Up + Speed200 > Avg20 (z=${sig.zScore.toFixed(2)}σ on ${sig.signalIsoDate})`,
             signalTime: sig.signalTime,
             signalIsoDate: sig.signalIsoDate,
             targetTime: bar.time,
@@ -1081,25 +1119,78 @@ export function simulateNorm200MeanReversion(
       const prevBar = closedCandles[i - 1];
       const prevStat = normBandStats200.byTime.get(prevBar.time);
       const currStat = normBandStats200.byTime.get(bar.time);
+      const currSpeed200 = speed200ByTime.get(bar.time);
+      const currSpeedAvg20 = speed200Avg20ByTime.get(bar.time);
+      const isSpeedOverAvg20 =
+        currSpeed200 !== undefined &&
+        currSpeedAvg20 !== undefined &&
+        Number.isFinite(currSpeed200) &&
+        Number.isFinite(currSpeedAvg20) &&
+        currSpeed200 > currSpeedAvg20;
 
       if (currStat) {
         if (!armed && currStat.zScore < -params.reArmDepth) {
           armed = true;
         }
 
-        if (prevStat) {
-          if (prevStat.zScore < -1 && currStat.zScore >= -1) {
-            const triggeredEntry = armed;
-            if (armed) {
+        if (awaitingSpeed !== null) {
+          if (!armed) {
+            awaitingSpeed = null;
+          } else if (currStat.zScore < -1) {
+            // Invalidated by closing back below -1σ before Speed200 > Avg20; keep armed = true.
+            awaitingSpeed = null;
+          } else if (awaitingSpeed.touchedUpper1s && currStat.zScore < 1) {
+            // Invalidated by crossing +1σ before Speed200 > Avg20 and then dropping under +1σ; keep armed = true.
+            awaitingSpeed = null;
+          } else {
+            if (currStat.zScore >= 1) {
+              awaitingSpeed.touchedUpper1s = true;
+            }
+            if (isSpeedOverAvg20) {
+              const mergedFlags = Array.from(
+                new Set<CandleFlag>([...awaitingSpeed.crossBarFlags, ...barFlags])
+              );
               pendingEntry = {
                 signalBarIndex: i,
                 signalTime: bar.time,
                 signalIsoDate: barIso,
+                crossIsoDate: awaitingSpeed.crossIsoDate,
                 normValue: currStat.value,
                 zScore: currStat.zScore,
-                barFlags,
+                barFlags: mergedFlags,
               };
+              awaitingSpeed = null;
               armed = false;
+            }
+          }
+        }
+
+        if (prevStat) {
+          if (prevStat.zScore < -1 && currStat.zScore >= -1) {
+            let triggeredEntry = false;
+            if (armed) {
+              if (isSpeedOverAvg20) {
+                pendingEntry = {
+                  signalBarIndex: i,
+                  signalTime: bar.time,
+                  signalIsoDate: barIso,
+                  crossIsoDate: barIso,
+                  normValue: currStat.value,
+                  zScore: currStat.zScore,
+                  barFlags,
+                };
+                awaitingSpeed = null;
+                armed = false;
+                triggeredEntry = true;
+              } else {
+                awaitingSpeed = {
+                  crossBarIndex: i,
+                  crossTime: bar.time,
+                  crossIsoDate: barIso,
+                  touchedUpper1s: currStat.zScore >= 1,
+                  crossBarFlags: [...barFlags],
+                };
+              }
             }
             normCrossovers.push({
               kind: "cross_up_lower_1s",
@@ -1293,6 +1384,7 @@ export function simulateNorm200MeanReversion(
   // Live Status on last closed daily bar
   const entryPendingNextOpen = pendingEntry !== null;
   const tp1PendingNextOpen = openCohorts.some((c) => c.pendingTp1 !== null);
+  const awaitingSpeedConfirmation = awaitingSpeed !== null;
   const latestZScore = lastStat?.zScore ?? null;
   const latestNorm200 = lastStat?.value ?? null;
 
@@ -1305,11 +1397,16 @@ export function simulateNorm200MeanReversion(
     statusCode = "open";
     if (tp1PendingNextOpen) {
       statusLabel = `OPEN ×${openList.length} • TP1 NEXT OPEN`;
+    } else if (awaitingSpeedConfirmation) {
+      statusLabel = `OPEN ×${openList.length} • WAIT SPEED`;
     } else if (nextScheduledExitIsoDate && nextScheduledExitKind) {
       statusLabel = `OPEN ×${openList.length} • ${nextScheduledExitKind.toUpperCase()} ${formatShortIsoDate(nextScheduledExitIsoDate)}`;
     } else {
       statusLabel = `OPEN ×${openList.length} (PRE-TP1)`;
     }
+  } else if (awaitingSpeedConfirmation) {
+    statusCode = "awaiting_speed";
+    statusLabel = "WAIT SPEED200";
   } else if (latestZScore !== null && latestZScore < -1 && armed) {
     statusCode = "primed";
     statusLabel = "PRIMED (< -1σ)";
@@ -1369,6 +1466,7 @@ export function simulateNorm200MeanReversion(
       latestNorm200,
       latestZScore,
       armed,
+      awaitingSpeed: awaitingSpeedConfirmation,
       entryPendingNextOpen,
       tp1PendingNextOpen,
       openCohortCount: openList.length,
@@ -1384,10 +1482,11 @@ export const NORM200_MEAN_REVERSION_STRATEGY: StrategyDefinition<Norm200Strategy
   name: "Norm200 ±1σ Staged Mean Reversion",
   shortName: "Norm200 1σ",
   summary:
-    "Long-only 1D mean reversion entering on -1σ cross-ups (with -1.5σ re-arm) and scaling out 50%/25%/25% with SL moving to breakeven at TP1.",
+    "Long-only 1D mean reversion entering when an armed -1σ cross-up confirms with MA Speed(200) > 20-bar MA (before < -1σ or +1σ → < +1σ invalidation), scaling out 50%/25%/25% with SL → BE at TP1.",
   fixedRules: [
     "1D Closed Bars",
     "Next Open Fill",
+    "Speed200 > Avg20",
     "Overlap: ON",
     "TP: 50% (+1σ) • 25% (+7d) • 25% (+14d)",
     "SL: → BE @ TP1",

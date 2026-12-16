@@ -316,6 +316,7 @@ describe("StrategyPanel", () => {
       "120 closed bars available"
     );
 
+    const baseStatus = makeSimulation().status;
     const onClearStartDate = vi.fn();
     rerender(
       <StrategyPanel
@@ -328,12 +329,23 @@ describe("StrategyPanel", () => {
           cohorts: [],
           dataCaveats: [],
           flaggedCohortCount: 0,
+          status: {
+            ...baseStatus,
+            code: "awaiting_speed",
+            label: "WAIT SPEED200",
+            awaitingSpeed: true,
+            openCohortCount: 0,
+            nextScheduledExitIsoDate: null,
+            nextScheduledExitKind: null,
+          },
         })}
       />
     );
-    expect(screen.getByTestId("strategy-ledger-empty")).toHaveTextContent(
-      "0 trade cohorts triggered on BTCUSD"
-    );
+    expect(screen.getByTestId("strategy-panel")).toHaveTextContent("WAIT SPEED200");
+    expect(screen.getByText("WAIT SPEED200").className).toContain("text-violet-800");
+    const emptyNotice = screen.getByTestId("strategy-ledger-empty");
+    expect(emptyNotice).toHaveTextContent("0 trade cohorts triggered on BTCUSD");
+    expect(emptyNotice).toHaveTextContent("MA Speed (200) > 20-bar MA");
     fireEvent.click(screen.getByText("Clear Start Date (2026-01-01)"));
     expect(onClearStartDate).toHaveBeenCalledTimes(1);
   });

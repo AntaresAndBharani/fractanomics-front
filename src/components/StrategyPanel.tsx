@@ -300,7 +300,7 @@ export function StrategyPanel({
             Norm200 ±1σ ({symbol})
           </strong>{" "}
           — insufficient 1D history ({validSimulation.closedCandleCount} closed bars
-          available; needs ≥ 200 closed daily bars for Norm200 warmup).
+          available; needs ≥ 220 closed daily bars for Norm200 &amp; MA Speed(200) warmup).
         </span>
         <button
           type="button"
@@ -333,7 +333,13 @@ export function StrategyPanel({
             <span className="w-2 h-2 rounded-full bg-cyan-500" aria-hidden="true" />
             <span>Norm200 ±1σ</span>
           </span>
-          <span className="px-2 py-0.5 rounded-full border border-cyan-500/40 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-200 font-mono text-[11px]">
+          <span
+            className={`px-2 py-0.5 rounded-full border font-mono text-[11px] ${
+              status.code === "awaiting_speed"
+                ? "border-violet-500/50 bg-violet-50 dark:bg-violet-950/45 text-violet-800 dark:text-violet-200"
+                : "border-cyan-500/40 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-200"
+            }`}
+          >
             {status.label}
           </span>
           {status.nextScheduledExitIsoDate && (
@@ -582,8 +588,9 @@ export function StrategyPanel({
                 0 trade cohorts triggered on {symbol} (1D) under current parameters.
               </p>
               <p>
-                Entries require a closed 1D Norm200 z-score crossing up above -1.0σ after
-                arming below -{params.reArmDepth.toFixed(1)}σ.
+                Entries require a closed 1D Norm200 z-score crossing up above -1.0σ (after
+                arming below -{params.reArmDepth.toFixed(1)}σ) confirmed by MA Speed (200)
+                &gt; 20-bar MA before invalidation.
               </p>
               <div className="flex items-center justify-center gap-3 pt-1">
                 {params.startDate !== null && (

@@ -207,6 +207,7 @@ export interface StrategyKpis {
 export type AssetStrategyStatusCode =
   | "insufficient"
   | "entry_signal"
+  | "awaiting_speed"
   | "open"
   | "primed"
   | "rearm_pending"
@@ -220,6 +221,7 @@ export interface AssetStrategyStatus {
   latestNorm200: number | null;
   latestZScore: number | null;
   armed: boolean;
+  awaitingSpeed?: boolean;
   entryPendingNextOpen: boolean;
   tp1PendingNextOpen: boolean;
   openCohortCount: number;
