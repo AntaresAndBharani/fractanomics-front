@@ -299,4 +299,84 @@ describe("PortfolioWorkspaceView with real lightweight-charts canvas", () => {
     expect(onResolveOverwrite).toHaveBeenCalledTimes(1);
     expect(container).toBeTruthy();
   });
+
+  it("formats Active Invested and Committed KPIs in non-USD catalog currency when instruments lack closed symbol quotes", () => {
+    const candles = makeWarmupCandles();
+    const addedAt = new Date(candles[205].time * 1000).toISOString().slice(0, 10);
+    const nowEpoch = candles[candles.length - 1].time;
+
+    const doc: PortfolioDocument = {
+      schemaVersion: 1,
+      updatedAt: "2026-12-16T00:00:00Z",
+      intervals: [
+        {
+          intervalId: "iv-ibex-closed",
+          symbol: "IBEX35",
+          strategyId: "norm200_1s",
+          strategyParams: {
+            allocation: 1000,
+            feePct: 0,
+            slPct: 50,
+            timeStopBars: 252,
+            reArmDepth: 1.5,
+          },
+          addedAt,
+          removedAt: new Date(candles[234].time * 1000).toISOString().slice(0, 10),
+          status: "CLOSED",
+          exitPriceOverride: null,
+          createdAt: "2025-01-01T00:00:00Z",
+          updatedAt: "2025-01-01T00:00:00Z",
+        },
+      ],
+    };
+
+    const analytics = computePortfolioAnalytics({
+      document: doc,
+      candlesBySymbol: new Map([["IBEX35", candles]]),
+      livePricesBySymbol: new Map(),
+      nowEpochSeconds: nowEpoch,
+    });
+
+    render(
+      <PortfolioWorkspaceView
+        theme="dark"
+        instruments={[]}
+        catalog={[
+          {
+            symbol: "IBEX35",
+            name: "IBEX 35 Spain",
+            category: "Europe Equities",
+            group: "indices",
+            asset_class: "equity_index",
+            currency: "EUR",
+            decimals: 2,
+            provider: "yahoo",
+            upstream_symbol: "^IBEX",
+          },
+        ]}
+        document={doc}
+        analytics={analytics}
+        version="1"
+        syncStatus="synced"
+        syncError={null}
+        conflictState={null}
+        pairNotice={null}
+        candlesLoading={false}
+        onBackToChart={vi.fn()}
+        onInspectSymbol={vi.fn()}
+        onOpenMembershipDialog={vi.fn()}
+        onOpenPairModal={vi.fn()}
+        onDeleteInterval={vi.fn()}
+        onRetrySync={vi.fn()}
+        onResolveConflictReload={vi.fn()}
+        onResolveConflictOverwrite={vi.fn()}
+        onDismissPairNotice={vi.fn()}
+      />
+    );
+
+    const activeCard = screen.getByText("Active Invested").closest("div")?.parentElement;
+    expect(activeCard).toHaveTextContent("0.00 EUR");
+    expect(activeCard).toHaveTextContent("Committed 0 EUR");
+    expect(activeCard?.textContent).not.toContain("$");
+  });
 });

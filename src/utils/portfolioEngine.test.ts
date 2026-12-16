@@ -229,4 +229,41 @@ describe("portfolioEngine", () => {
     ]);
     expect(errored.activeRows[0].hasFailedLoad).toBe(true);
   });
+
+  it("roundtrips optional pinnedSymbols and customInstruments workspace preferences", () => {
+    const doc: PortfolioDocument = {
+      schemaVersion: 1,
+      updatedAt: "2026-12-16T12:00:00Z",
+      intervals: [],
+      pinnedSymbols: ["US500", "IBEX35", "SOL-EUR"],
+      customInstruments: [
+        {
+          symbol: "SOL-EUR",
+          name: "Solana EUR",
+          category: "Cryptocurrency",
+          group: "crypto",
+          assetClass: "crypto_spot",
+          currency: "EUR",
+          decimals: 2,
+          provider: "yahoo",
+          upstreamSymbol: "SOL-EUR",
+        },
+      ],
+    };
+
+    const wire = toPortfolioDocumentWire(doc);
+    expect(wire.pinned_symbols).toEqual(["US500", "IBEX35", "SOL-EUR"]);
+    expect(wire.custom_instruments?.[0]).toEqual({
+      symbol: "SOL-EUR",
+      name: "Solana EUR",
+      category: "Cryptocurrency",
+      group: "crypto",
+      asset_class: "crypto_spot",
+      currency: "EUR",
+      decimals: 2,
+      provider: "yahoo",
+      upstream_symbol: "SOL-EUR",
+    });
+    expect(parsePortfolioDocumentWire(wire)).toEqual(doc);
+  });
 });

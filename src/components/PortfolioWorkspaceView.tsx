@@ -14,13 +14,15 @@ import {
   Trash2,
 } from "lucide-react";
 import type { PortfolioConflictState, PortfolioMutationResult } from "../hooks/usePortfolioSync";
-import type { InstrumentSummary, ThemeMode } from "../types/market";
+import type { CatalogInstrument, InstrumentSummary, ThemeMode } from "../types/market";
 import type {
   PortfolioAnalyticsResult,
   PortfolioDocument,
   PortfolioSyncStatus,
 } from "../types/portfolio";
 import {
+  formatAllocationChip,
+  formatMoneyInCurrency,
   formatPrice,
   formatSignedChange,
   formatSignedPercent,
@@ -35,6 +37,7 @@ import { PortfolioPerformanceChart } from "./PortfolioPerformanceChart";
 interface PortfolioWorkspaceViewProps {
   theme: ThemeMode;
   instruments: readonly InstrumentSummary[];
+  catalog?: readonly CatalogInstrument[];
   document: PortfolioDocument;
   analytics: PortfolioAnalyticsResult;
   version: string;
@@ -111,6 +114,7 @@ function formatCohortStatusBadge(status: string): {
 export function PortfolioWorkspaceView({
   theme,
   instruments,
+  catalog = [],
   document: portfolioDoc,
   analytics,
   version,
@@ -143,10 +147,19 @@ export function PortfolioWorkspaceView({
     null
   );
 
-  const instrumentBySymbol = useMemo(
-    () => new Map(instruments.map((inst) => [inst.symbol, inst])),
-    [instruments]
-  );
+  const instrumentBySymbol = useMemo(() => {
+    const map = new Map<string, { currency?: string; decimals: number }>();
+    for (const item of catalog) {
+      map.set(item.symbol, {
+        currency: item.currency,
+        decimals: item.decimals,
+      });
+    }
+    for (const inst of instruments) {
+      map.set(inst.symbol, inst);
+    }
+    return map;
+  }, [catalog, instruments]);
 
   const lotSymbols = useMemo(() => {
     const set = new Set<string>();
@@ -203,6 +216,29 @@ export function PortfolioWorkspaceView({
                 ? "Sync Error"
                 : "Idle";
 
+  const distinctCurrencies = useMemo(() => {
+    const set = new Set<string>();
+    for (const iv of portfolioDoc.intervals) {
+      set.add(instrumentBySymbol.get(iv.symbol)?.currency ?? "USD");
+    }
+    return set;
+  }, [portfolioDoc.intervals, instrumentBySymbol]);
+
+  const isMultiCurrency = distinctCurrencies.size > 1;
+  const summaryCurrency =
+    distinctCurrencies.size === 1 ? [...distinctCurrencies][0] : "USD";
+  const formatSummaryMoney = (
+    val: number,
+    options?: { signed?: boolean; decimals?: number }
+  ) => {
+    const signed = options?.signed ?? false;
+    const decimals = options?.decimals ?? 2;
+    if (isMultiCurrency) {
+      return `${signed ? formatSignedChange(val, decimals) : formatPrice(val, decimals)} nom`;
+    }
+    return formatMoneyInCurrency(val, summaryCurrency, { signed, decimals });
+  };
+
   const hasAnyIntervals = portfolioDoc.intervals.length > 0;
 
   return (
@@ -225,6 +261,15 @@ export function PortfolioWorkspaceView({
               <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-300">
                 Norm200 ±1σ • Strategy-Synced
               </span>
+              {isMultiCurrency && (
+                <span
+                  data-testid="portfolio-fx-badge"
+                  title="Cross-currency holdings aggregate nominal units without live FX conversion; use TWR % and ROI % for cross-currency comparisons."
+                  className="px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/40 font-mono text-[10px] font-semibold text-cyan-700 dark:text-cyan-300"
+                >
+                  NOMINAL • FX-HEDGED
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {kpis.activeAssetCount} active • {analytics.closedRows.length} closed window(s)
@@ -410,11 +455,14 @@ export function PortfolioWorkspaceView({
                 Active Invested
               </div>
               <div className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                ${formatPrice(kpis.activeInvestedDollars, 2)}
+                {formatSummaryMoney(kpis.activeInvestedDollars)}
               </div>
               <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                Committed ${formatPrice(kpis.committedCapitalDollars, 0)} •{" "}
-                {kpis.openCohortsCount} open lots
+                Committed{" "}
+                {formatSummaryMoney(kpis.committedCapitalDollars, {
+                  decimals: 0,
+                })}{" "}
+                • {kpis.openCohortsCount} open lots
               </div>
             </div>
 
@@ -423,10 +471,10 @@ export function PortfolioWorkspaceView({
                 Portfolio Value
               </div>
               <div className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                ${formatPrice(kpis.portfolioValueDollars, 2)}
+                {formatSummaryMoney(kpis.portfolioValueDollars)}
               </div>
               <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                Idle Reserve ${formatPrice(kpis.idleCashDollars, 0)}
+                Idle Reserve {formatSummaryMoney(kpis.idleCashDollars, { decimals: 0 })}
               </div>
             </div>
 
@@ -456,7 +504,7 @@ export function PortfolioWorkspaceView({
                     : "text-rose-600 dark:text-rose-400"
                 }`}
               >
-                ${formatSignedChange(kpis.unrealizedPnlDollars, 2)}
+                {formatSummaryMoney(kpis.unrealizedPnlDollars, { signed: true })}
               </div>
               <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                 {formatSignedPercent(kpis.unrealizedPnlPct)} on open cost
@@ -474,7 +522,7 @@ export function PortfolioWorkspaceView({
                     : "text-rose-600 dark:text-rose-400"
                 }`}
               >
-                ${formatSignedChange(kpis.realizedPnlDollars, 2)}
+                {formatSummaryMoney(kpis.realizedPnlDollars, { signed: true })}
               </div>
               <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                 {kpis.closedCohortsCount} closed • Win {kpis.winRatePct.toFixed(0)}%
@@ -503,11 +551,11 @@ export function PortfolioWorkspaceView({
                     : "text-rose-600 dark:text-rose-400"
                 }`}
               >
-                ${formatSignedChange(kpis.totalNetPnlDollars, 2)}
+                {formatSummaryMoney(kpis.totalNetPnlDollars, { signed: true })}
               </div>
               <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                Max DD {kpis.maxDrawdownPct.toFixed(1)}% • Fees $
-                {formatPrice(kpis.totalFeesDollars, 2)}
+                Max DD {kpis.maxDrawdownPct.toFixed(1)}% • Fees{" "}
+                {formatSummaryMoney(kpis.totalFeesDollars)}
               </div>
             </div>
           </div>
@@ -621,9 +669,9 @@ export function PortfolioWorkspaceView({
                             const expanded = expandedIntervalIds.has(
                               row.interval.intervalId
                             );
-                            const decimals =
-                              instrumentBySymbol.get(row.interval.symbol)?.decimals ??
-                              2;
+                            const meta = instrumentBySymbol.get(row.interval.symbol);
+                            const decimals = meta?.decimals ?? 2;
+                            const rowCurrency = meta?.currency ?? "USD";
                             return (
                               <Fragment key={row.interval.intervalId}>
                                 <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
@@ -644,8 +692,13 @@ export function PortfolioWorkspaceView({
                                         )}
                                       </button>
                                       <div>
-                                        <div className="font-semibold text-slate-900 dark:text-slate-100">
-                                          {row.interval.symbol}
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                            {row.interval.symbol}
+                                          </span>
+                                          <span className="px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-[9px] font-mono text-slate-500 dark:text-slate-400">
+                                            {rowCurrency}
+                                          </span>
                                         </div>
                                         <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
                                           {row.openCohorts.length} open • {row.closedCount} closed
@@ -656,7 +709,11 @@ export function PortfolioWorkspaceView({
                                   <td className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300">
                                     <div>{row.interval.addedAt}</div>
                                     <div className="text-[10px] text-slate-500">
-                                      ${formatPrice(row.interval.strategyParams.allocation, 0)}/sig
+                                      {formatAllocationChip(
+                                        row.interval.strategyParams.allocation,
+                                        rowCurrency
+                                      )}
+                                      /sig
                                     </div>
                                   </td>
                                   <td className="py-2.5 px-3 font-mono text-[11px]">
@@ -666,9 +723,18 @@ export function PortfolioWorkspaceView({
                                     </span>
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">
-                                    <div>${formatPrice(row.openCostBasisDollars, 2)}</div>
+                                    <div>
+                                      {formatMoneyInCurrency(
+                                        row.openCostBasisDollars,
+                                        rowCurrency
+                                      )}
+                                    </div>
                                     <div className="text-[10px] text-slate-500">
-                                      Live MV ${formatPrice(row.marketValueDollars, 2)}
+                                      Live MV{" "}
+                                      {formatMoneyInCurrency(
+                                        row.marketValueDollars,
+                                        rowCurrency
+                                      )}
                                     </div>
                                   </td>
                                   <td
@@ -678,7 +744,11 @@ export function PortfolioWorkspaceView({
                                         : "text-rose-600 dark:text-rose-400"
                                     }`}
                                   >
-                                    ${formatSignedChange(row.unrealizedPnlDollars, 2)}
+                                    {formatMoneyInCurrency(
+                                      row.unrealizedPnlDollars,
+                                      rowCurrency,
+                                      { signed: true }
+                                    )}
                                   </td>
                                   <td
                                     className={`py-2.5 px-3 text-right font-mono tabular-nums ${
@@ -687,7 +757,11 @@ export function PortfolioWorkspaceView({
                                         : "text-rose-600 dark:text-rose-400"
                                     }`}
                                   >
-                                    ${formatSignedChange(row.realizedPnlDollars, 2)}
+                                    {formatMoneyInCurrency(
+                                      row.realizedPnlDollars,
+                                      rowCurrency,
+                                      { signed: true }
+                                    )}
                                   </td>
                                   <td
                                     className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${
@@ -696,7 +770,11 @@ export function PortfolioWorkspaceView({
                                         : "text-rose-600 dark:text-rose-400"
                                     }`}
                                   >
-                                    ${formatSignedChange(row.totalNetPnlDollars, 2)}
+                                    {formatMoneyInCurrency(
+                                      row.totalNetPnlDollars,
+                                      rowCurrency,
+                                      { signed: true }
+                                    )}
                                   </td>
                                   <td className="py-2.5 px-3 text-right">
                                     <div className="inline-flex items-center gap-1.5">
@@ -728,7 +806,12 @@ export function PortfolioWorkspaceView({
                                         <div className="text-[11px] text-slate-500 dark:text-slate-400">
                                           No open cohorts right now. Monitoring{" "}
                                           {row.interval.symbol} since {row.interval.addedAt}{" "}
-                                          (Fees ${formatPrice(row.totalFeesDollars, 2)}).
+                                          (Fees{" "}
+                                          {formatMoneyInCurrency(
+                                            row.totalFeesDollars,
+                                            rowCurrency
+                                          )}
+                                          ).
                                         </div>
                                       ) : (
                                         <div className="space-y-1.5">
@@ -768,14 +851,19 @@ export function PortfolioWorkspaceView({
                                                         : "text-rose-600 dark:text-rose-400 font-semibold"
                                                     }
                                                   >
-                                                    $
-                                                    {formatSignedChange(
+                                                    {formatMoneyInCurrency(
                                                       oc.liveUnrealizedPnlDollars,
-                                                      2
+                                                      rowCurrency,
+                                                      { signed: true }
                                                     )}
                                                   </div>
                                                   <div className="text-[10px] text-slate-500">
-                                                    Cost ${formatPrice(oc.openCostBasisDollars, 0)}
+                                                    Cost{" "}
+                                                    {formatMoneyInCurrency(
+                                                      oc.openCostBasisDollars,
+                                                      rowCurrency,
+                                                      { decimals: 0 }
+                                                    )}
                                                   </div>
                                                 </div>
                                               </div>
@@ -795,60 +883,76 @@ export function PortfolioWorkspaceView({
 
                     {/* Mobile Cards (< md) */}
                     <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800">
-                      {analytics.activeRows.map((row) => (
-                        <div
-                          key={row.interval.intervalId}
-                          className="p-3.5 space-y-2.5"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                {row.interval.symbol}
+                      {analytics.activeRows.map((row) => {
+                        const rowCurrency =
+                          instrumentBySymbol.get(row.interval.symbol)?.currency ??
+                          "USD";
+                        return (
+                          <div
+                            key={row.interval.intervalId}
+                            className="p-3.5 space-y-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                  {row.interval.symbol} ({rowCurrency})
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                  Since {row.interval.addedAt} •{" "}
+                                  {formatAllocationChip(
+                                    row.interval.strategyParams.allocation,
+                                    rowCurrency
+                                  )}
+                                  /sig
+                                </div>
                               </div>
-                              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                                Since {row.interval.addedAt} • $
-                                {formatPrice(row.interval.strategyParams.allocation, 0)}
-                                /sig
+                              <div className="text-right font-mono tabular-nums">
+                                <div
+                                  className={`text-sm font-bold ${
+                                    row.totalNetPnlDollars >= 0
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : "text-rose-600 dark:text-rose-400"
+                                  }`}
+                                >
+                                  {formatMoneyInCurrency(
+                                    row.totalNetPnlDollars,
+                                    rowCurrency,
+                                    { signed: true }
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-slate-500">
+                                  Open {row.openCohorts.length} • Inv{" "}
+                                  {formatMoneyInCurrency(
+                                    row.openCostBasisDollars,
+                                    rowCurrency,
+                                    { decimals: 0 }
+                                  )}
+                                </div>
                               </div>
                             </div>
-                            <div className="text-right font-mono tabular-nums">
-                              <div
-                                className={`text-sm font-bold ${
-                                  row.totalNetPnlDollars >= 0
-                                    ? "text-emerald-600 dark:text-emerald-400"
-                                    : "text-rose-600 dark:text-rose-400"
-                                }`}
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => onInspectSymbol(row.interval.symbol)}
+                                className="flex-1 min-h-[44px] rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
                               >
-                                ${formatSignedChange(row.totalNetPnlDollars, 2)}
-                              </div>
-                              <div className="text-[10px] text-slate-500">
-                                Open {row.openCohorts.length} • Inv $
-                                {formatPrice(row.openCostBasisDollars, 0)}
-                              </div>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                Inspect Chart
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenMembershipDialog(row.interval.symbol)
+                                }
+                                className="flex-1 min-h-[44px] rounded-md border border-amber-500/40 bg-amber-500/15 text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center justify-center gap-1.5"
+                              >
+                                <Settings2 className="w-3.5 h-3.5" />
+                                Manage
+                              </button>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onInspectSymbol(row.interval.symbol)}
-                              className="flex-1 min-h-[44px] rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              Inspect Chart
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenMembershipDialog(row.interval.symbol)
-                              }
-                              className="flex-1 min-h-[44px] rounded-md border border-amber-500/40 bg-amber-500/15 text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center justify-center gap-1.5"
-                            >
-                              <Settings2 className="w-3.5 h-3.5" />
-                              Manage
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </>
                 )}
@@ -879,6 +983,8 @@ export function PortfolioWorkspaceView({
                       <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                         {analytics.closedRows.map((row) => {
                           const iv = row.interval;
+                          const rowCurrency =
+                            instrumentBySymbol.get(iv.symbol)?.currency ?? "USD";
                           const confirmingDelete = confirmDeleteClosedId === iv.intervalId;
                           return (
                             <tr
@@ -887,10 +993,14 @@ export function PortfolioWorkspaceView({
                             >
                               <td className="py-2.5 px-3">
                                 <div className="font-semibold text-slate-900 dark:text-slate-100">
-                                  {iv.symbol}
+                                  {iv.symbol} ({rowCurrency})
                                 </div>
                                 <div className="text-[10px] font-mono text-slate-500">
-                                  ${formatPrice(iv.strategyParams.allocation, 0)}/sig
+                                  {formatAllocationChip(
+                                    iv.strategyParams.allocation,
+                                    rowCurrency
+                                  )}
+                                  /sig
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300">
@@ -924,7 +1034,11 @@ export function PortfolioWorkspaceView({
                                     : "text-rose-600 dark:text-rose-400"
                                 }`}
                               >
-                                ${formatSignedChange(row.realizedPnlDollars, 2)}
+                                {formatMoneyInCurrency(
+                                  row.realizedPnlDollars,
+                                  rowCurrency,
+                                  { signed: true }
+                                )}
                               </td>
                               <td className="py-2.5 px-3 text-right">
                                 {confirmingDelete ? (
@@ -996,8 +1110,9 @@ export function PortfolioWorkspaceView({
                         {filteredLots.map((lot) => {
                           const expanded = expandedLotKeys.has(lot.rowKey);
                           const badge = formatCohortStatusBadge(lot.cohortStatus);
-                          const decimals =
-                            instrumentBySymbol.get(lot.symbol)?.decimals ?? 2;
+                          const meta = instrumentBySymbol.get(lot.symbol);
+                          const decimals = meta?.decimals ?? 2;
+                          const lotCurrency = meta?.currency ?? "USD";
                           return (
                             <Fragment key={lot.rowKey}>
                               <tr
@@ -1031,7 +1146,10 @@ export function PortfolioWorkspaceView({
                                   {lot.exitIsoDate ?? "Open"}
                                 </td>
                                 <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
-                                  ${formatPrice(lot.allocationDollars, 0)}
+                                  {formatAllocationChip(
+                                    lot.allocationDollars,
+                                    lotCurrency
+                                  )}
                                 </td>
                                 <td
                                   className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${
@@ -1040,7 +1158,11 @@ export function PortfolioWorkspaceView({
                                       : "text-rose-600 dark:text-rose-400"
                                   }`}
                                 >
-                                  ${formatSignedChange(lot.totalPnlDollars, 2)}
+                                  {formatMoneyInCurrency(
+                                    lot.totalPnlDollars,
+                                    lotCurrency,
+                                    { signed: true }
+                                  )}
                                 </td>
                                 <td
                                   className={`py-2.5 px-3 text-right font-mono tabular-nums ${
@@ -1079,7 +1201,11 @@ export function PortfolioWorkspaceView({
                                                 : "Scheduled"}
                                             </span>
                                             <span className="text-slate-500">
-                                              Fee ${formatPrice(leg.feeDollars, 2)}
+                                              Fee{" "}
+                                              {formatMoneyInCurrency(
+                                                leg.feeDollars,
+                                                lotCurrency
+                                              )}
                                             </span>
                                             {leg.netPnlDollars !== null && (
                                               <span
@@ -1089,7 +1215,11 @@ export function PortfolioWorkspaceView({
                                                     : "text-rose-600 dark:text-rose-400 font-semibold"
                                                 }
                                               >
-                                                ${formatSignedChange(leg.netPnlDollars, 2)}
+                                                {formatMoneyInCurrency(
+                                                  leg.netPnlDollars,
+                                                  lotCurrency,
+                                                  { signed: true }
+                                                )}
                                               </span>
                                             )}
                                           </div>

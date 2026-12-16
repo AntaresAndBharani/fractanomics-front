@@ -220,6 +220,64 @@ describe("usePortfolioSync", () => {
     });
     expect(result.current.portfolioKey).toBeNull();
     expect(result.current.syncStatus).toBe("local_only");
+    expect(result.current.lastSyncOrigin).toBe("none");
     expect(window.localStorage.getItem(PORTFOLIO_KEY_STORAGE_KEY)).toBeNull();
+  });
+
+  it("seeds getWorkspaceDefaults into initial PUT when server loaded legacy empty pinned_symbols and tracks lastSyncOrigin", async () => {
+    const existingKey = "LegacyKey0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    window.localStorage.setItem(PORTFOLIO_KEY_STORAGE_KEY, existingKey);
+
+    vi.mocked(fetchPortfolio).mockResolvedValueOnce({
+      version: "3",
+      portfolio: {
+        schemaVersion: 1,
+        updatedAt: "2026-12-16T00:00:00Z",
+        intervals: [],
+        pinnedSymbols: [],
+        customInstruments: [],
+      },
+    });
+    vi.mocked(savePortfolio).mockImplementationOnce(async (_k, doc) => ({
+      version: "4",
+      portfolio: doc,
+    }));
+
+    const { result } = renderHook(() =>
+      usePortfolioSync({
+        getWorkspaceDefaults: () => ({
+          pinnedSymbols: ["US500", "US100", "XAUUSD", "XAGUSD", "BTCUSD"],
+          customInstruments: [],
+        }),
+      })
+    );
+
+    await waitFor(() => expect(result.current.syncStatus).toBe("synced"));
+    expect(result.current.lastSyncOrigin).toBe("load");
+
+    await act(async () => {
+      await result.current.addInterval({
+        symbol: "IBEX35",
+        addedAt: "2026-01-01",
+        strategyParams: {
+          allocation: 1000,
+          feePct: 0,
+          slPct: 50,
+          timeStopBars: 252,
+          reArmDepth: 1.5,
+        },
+      });
+    });
+
+    expect(savePortfolio).toHaveBeenCalledTimes(1);
+    const savedDoc = vi.mocked(savePortfolio).mock.calls[0][1];
+    expect(savedDoc.pinnedSymbols).toEqual([
+      "US500",
+      "US100",
+      "XAUUSD",
+      "XAGUSD",
+      "BTCUSD",
+    ]);
+    expect(result.current.lastSyncOrigin).toBe("save");
   });
 });

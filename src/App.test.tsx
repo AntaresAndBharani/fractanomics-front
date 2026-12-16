@@ -1323,4 +1323,93 @@ describe("App Trading Terminal", () => {
     expect(window.location.search).toBe("");
     expect(screen.queryByTestId("portfolio-workspace-view")).not.toBeInTheDocument();
   });
+
+  it("preserves Core 5 pinned watchlist when remote portfolio loads legacy empty pinned_symbols and custom_instruments", async () => {
+    window.localStorage.clear();
+    window.localStorage.setItem(
+      "fractanomics.portfolio.key",
+      "LegacyWorkspaceKey0123456789ABCDEFGH"
+    );
+
+    const catalogPayload = {
+      count: 6,
+      groups: ["indices", "commodities", "etfs", "crypto", "crypto_etfs"],
+      instruments: [
+        ...MARKETS_PAYLOAD.instruments.map((inst, idx) => ({
+          symbol: inst.symbol,
+          name: inst.name,
+          category: inst.category,
+          group: idx < 2 ? "indices" : idx < 4 ? "commodities" : "crypto",
+          asset_class:
+            idx < 2
+              ? "equity_index"
+              : idx < 4
+                ? "continuous_futures"
+                : "crypto_spot",
+          currency: "USD",
+          decimals: inst.decimals,
+          provider: inst.provider,
+          upstream_symbol: inst.upstream_symbol,
+          curated: true,
+        })),
+        {
+          symbol: "IBEX35",
+          name: "IBEX 35 Spain",
+          category: "Europe Equities",
+          group: "indices",
+          asset_class: "equity_index",
+          currency: "EUR",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "^IBEX",
+          curated: true,
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/markets/catalog") {
+        return Promise.resolve(
+          new Response(JSON.stringify(catalogPayload), { status: 200 })
+        );
+      }
+      if (url.startsWith("/api/v1/markets")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 })
+        );
+      }
+      if (url.startsWith("/api/v1/portfolio")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              version: "5",
+              portfolio: {
+                schema_version: 1,
+                updated_at: "2026-12-16T00:00:00Z",
+                intervals: [],
+                pinned_symbols: [],
+                custom_instruments: [],
+              },
+            }),
+            { status: 200, headers: { ETag: '"5"' } }
+          )
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(makeCandlesPayload("US500", "1D")), {
+          status: 200,
+        })
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("watchlist-tab-pinned")).toHaveTextContent("Pinned (5)");
+    });
+    expect(screen.getByTestId("watchlist-item-US500")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-item-BTCUSD")).toBeInTheDocument();
+  });
 });

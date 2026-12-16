@@ -1,4 +1,10 @@
-import type { CandlesResponse, Interval, MarketsResponse } from "../types/market";
+import type {
+  CandlesResponse,
+  CatalogResponse,
+  Interval,
+  MarketSearchResponse,
+  MarketsResponse,
+} from "../types/market";
 import type {
   PortfolioDocument,
   PortfolioEnvelope,
@@ -75,8 +81,66 @@ function stripEtagQuotes(raw: string | null): string | null {
   return /^\d+$/.test(cleaned) ? cleaned : null;
 }
 
-export async function fetchMarkets(signal?: AbortSignal): Promise<MarketsResponse> {
-  const response = await fetch("/api/v1/markets", {
+export async function fetchCatalog(signal?: AbortSignal): Promise<CatalogResponse> {
+  const response = await fetch("/api/v1/markets/catalog", {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as CatalogResponse;
+}
+
+export async function searchMarkets(
+  query: string,
+  limit = 15,
+  signal?: AbortSignal
+): Promise<MarketSearchResponse> {
+  const params = new URLSearchParams({
+    q: query.trim(),
+    limit: String(limit),
+  });
+  const response = await fetch(`/api/v1/markets/search?${params.toString()}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as MarketSearchResponse;
+}
+
+export async function fetchMarkets(
+  signalOrOptions?:
+    | AbortSignal
+    | { symbols?: readonly string[]; signal?: AbortSignal }
+): Promise<MarketsResponse> {
+  let signal: AbortSignal | undefined;
+  let symbols: readonly string[] | undefined;
+
+  if (
+    signalOrOptions &&
+    typeof signalOrOptions === "object" &&
+    "aborted" in signalOrOptions
+  ) {
+    signal = signalOrOptions;
+  } else if (signalOrOptions && typeof signalOrOptions === "object") {
+    signal = signalOrOptions.signal;
+    symbols = signalOrOptions.symbols;
+  }
+
+  let url = "/api/v1/markets";
+  if (symbols && symbols.length > 0) {
+    const cleaned = [...new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))];
+    if (cleaned.length > 0) {
+      url = `/api/v1/markets?symbols=${encodeURIComponent(cleaned.join(","))}`;
+    }
+  }
+
+  const response = await fetch(url, {
     method: "GET",
     headers: { Accept: "application/json" },
     signal,

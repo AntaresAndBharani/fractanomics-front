@@ -236,4 +236,40 @@ describe("urlState utilities", () => {
       strippedHref: "/?view=portfolio",
     });
   });
+
+  it("supports expanded ticker characters, defaults 108-asset comparator to Core 5, and caps at 8 assets", () => {
+    const bigCatalog = [
+      ...CATALOG,
+      "IBEX35",
+      "NATGAS",
+      "CL=F",
+      "^GSPC",
+      "BTC-EUR",
+      "IBIT",
+      "ETHA",
+      "VWCE",
+      "DAX",
+      "HSI",
+    ];
+
+    // Defaults to Core 5 minus base rather than all catalog items
+    expect(resolveSelectedAssets(null, "US500", bigCatalog)).toEqual([
+      "US100",
+      "XAUUSD",
+      "XAGUSD",
+      "BTCUSD",
+    ]);
+
+    // Accepts Yahoo/Binance characters (=, ^, -, .) while rejecting .. traversal
+    const parsed = parseLocationState(
+      "/comparator",
+      "?base=^GSPC&assets=CL=F,BTC-EUR,IBEX35,NATGAS,IBIT,ETHA,VWCE,DAX,HSI,../etc"
+    );
+    expect(parsed.comparator.base).toBe("^GSPC");
+    expect(parsed.comparator.assets).toHaveLength(8);
+    expect(parsed.comparator.assets).toContain("CL=F");
+    expect(parsed.comparator.assets).toContain("BTC-EUR");
+    expect(parsed.comparator.assets).not.toContain("../ETC");
+    expect(parsed.comparator.assets).not.toContain("HSI");
+  });
 });

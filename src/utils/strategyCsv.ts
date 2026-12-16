@@ -129,22 +129,28 @@ export function buildStrategyCsvFilename(sim: StrategySimulationResult): string 
   return `${safeSymbol}_${sim.strategyId}_trades.csv`;
 }
 
-export function buildStrategyCsv(sim: StrategySimulationResult): string {
-  const lines: string[] = [rowToCsv(CSV_HEADERS)];
+export function buildStrategyCsv(
+  sim: StrategySimulationResult,
+  currency = "USD"
+): string {
+  const lines: string[] = [rowToCsv([...CSV_HEADERS, "currency"])];
   for (const cohort of sim.cohorts) {
-    lines.push(buildCohortRow(sim, cohort));
+    lines.push(`${buildCohortRow(sim, cohort)},${escapeCsvCell(currency)}`);
     for (const leg of cohort.legs) {
-      lines.push(buildLegRow(sim, cohort, leg));
+      lines.push(`${buildLegRow(sim, cohort, leg)},${escapeCsvCell(currency)}`);
     }
   }
   return `${lines.join("\n")}\n`;
 }
 
-export function downloadStrategyCsv(sim: StrategySimulationResult): void {
+export function downloadStrategyCsv(
+  sim: StrategySimulationResult,
+  currency = "USD"
+): void {
   if (typeof document === "undefined" || typeof URL === "undefined") {
     return;
   }
-  const csv = buildStrategyCsv(sim);
+  const csv = buildStrategyCsv(sim, currency);
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");

@@ -105,7 +105,7 @@ export function CohortCrosshairCard({
                       <span>
                         {evt.cohortId} • {evt.kind.toUpperCase()}
                       </span>
-                      <span>${formatPrice(evt.price, decimals)}</span>
+                      <span>{formatPrice(evt.price, decimals)}</span>
                     </button>
                   ))}
                 </div>
@@ -141,13 +141,13 @@ export function CohortCrosshairCard({
                     In {displayedCohort.entryIsoDate}
                   </div>
                   <div className="text-right text-slate-900 dark:text-slate-100">
-                    ${formatPrice(displayedCohort.entryPrice, decimals)}
+                    {formatPrice(displayedCohort.entryPrice, decimals)}
                   </div>
                   <div className="text-slate-500 dark:text-slate-400">
                     Active SL ({displayedCohort.stopPhase})
                   </div>
                   <div className="text-right text-slate-900 dark:text-slate-100">
-                    ${formatPrice(displayedCohort.activeStopPrice, decimals)}
+                    {formatPrice(displayedCohort.activeStopPrice, decimals)}
                   </div>
                   <div className="text-slate-500 dark:text-slate-400">Net PnL</div>
                   <div

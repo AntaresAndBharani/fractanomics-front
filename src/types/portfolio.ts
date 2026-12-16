@@ -3,7 +3,7 @@ import type {
   StrategySimulationResult,
   TradeCohort,
 } from "../strategies/types";
-import type { CandleFlag } from "./market";
+import type { AssetClass, CandleFlag, CatalogGroup } from "./market";
 
 export const PORTFOLIO_SCHEMA_VERSION = 1 as const;
 export const PORTFOLIO_MAX_INTERVALS = 500;
@@ -17,6 +17,30 @@ export type PortfolioSyncStatus =
   | "synced"
   | "conflict"
   | "error";
+
+export interface CustomPortfolioInstrument {
+  symbol: string;
+  name: string;
+  category: string;
+  group: CatalogGroup;
+  assetClass: AssetClass;
+  currency: string;
+  decimals: number;
+  provider: string;
+  upstreamSymbol: string;
+}
+
+export interface CustomPortfolioInstrumentWire {
+  symbol: string;
+  name: string;
+  category: string;
+  group: CatalogGroup;
+  asset_class: AssetClass;
+  currency: string;
+  decimals: number;
+  provider: string;
+  upstream_symbol: string;
+}
 
 export interface PortfolioStrategyParams {
   allocation: number;
@@ -43,6 +67,8 @@ export interface PortfolioDocument {
   schemaVersion: 1;
   updatedAt: string;
   intervals: PortfolioInterval[];
+  pinnedSymbols?: string[];
+  customInstruments?: CustomPortfolioInstrument[];
 }
 
 export interface PortfolioStrategyParamsWire {
@@ -70,6 +96,8 @@ export interface PortfolioDocumentWire {
   schema_version: 1;
   updated_at: string;
   intervals: PortfolioIntervalWire[];
+  pinned_symbols?: string[];
+  custom_instruments?: CustomPortfolioInstrumentWire[];
 }
 
 export interface PortfolioEnvelopeResponseWire {

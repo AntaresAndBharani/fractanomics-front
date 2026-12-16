@@ -12,6 +12,27 @@ export const SUPPORTED_INTERVALS: readonly Interval[] = [
   "3Y",
 ];
 
+export const CORE_5_SYMBOLS = [
+  "US500",
+  "US100",
+  "XAUUSD",
+  "XAGUSD",
+  "BTCUSD",
+] as const;
+
+export type CatalogGroup =
+  | "indices"
+  | "commodities"
+  | "etfs"
+  | "crypto"
+  | "crypto_etfs";
+
+export type AssetClass =
+  | "equity_index"
+  | "continuous_futures"
+  | "crypto_spot"
+  | "etf";
+
 export type ChartType = "candlestick" | "heikinAshi" | "line";
 
 export type NormPeriod = 50 | 200 | 1000;
@@ -50,6 +71,44 @@ export interface HeikinAshiOhlc {
   close: number;
 }
 
+export interface CatalogInstrument {
+  symbol: string;
+  name: string;
+  category: string;
+  group: CatalogGroup;
+  asset_class: AssetClass;
+  currency: string;
+  decimals: number;
+  provider: string;
+  upstream_symbol: string;
+  default_pinned?: boolean;
+  curated?: boolean;
+}
+
+export interface CatalogResponse {
+  count: number;
+  instruments: CatalogInstrument[];
+}
+
+export interface SearchResultItem {
+  symbol: string;
+  name: string;
+  category: string;
+  group: CatalogGroup;
+  asset_class: AssetClass;
+  currency: string;
+  decimals: number;
+  provider: string;
+  upstream_symbol: string;
+  exchange?: string | null;
+  curated: boolean;
+}
+
+export interface MarketSearchResponse {
+  query: string;
+  results: SearchResultItem[];
+}
+
 export interface InstrumentSummary {
   symbol: string;
   name: string;
@@ -57,6 +116,10 @@ export interface InstrumentSummary {
   provider: string;
   upstream_symbol: string;
   decimals: number;
+  currency?: string;
+  group?: CatalogGroup;
+  asset_class?: AssetClass;
+  default_pinned?: boolean;
   price: number;
   change: number;
   change_percent: number;
@@ -79,6 +142,7 @@ export interface CandlesResponse {
   provider: string;
   upstream_symbol: string;
   decimals: number;
+  currency?: string;
   stale: boolean;
   warning?: string | null;
   updated_at: string;

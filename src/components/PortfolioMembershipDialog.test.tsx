@@ -253,4 +253,73 @@ describe("PortfolioMembershipDialog", () => {
       )
     );
   });
+
+  it("formats allocation validation error and Close & Liquidate Realized P&L preview in instrument EUR currency", async () => {
+    const user = userEvent.setup();
+    const todayIso = getUtcTodayIsoDate();
+    const ibexInst: InstrumentSummary = {
+      ...BTC_INST,
+      symbol: "IBEX35",
+      name: "IBEX 35 Spain",
+      currency: "EUR",
+      price: 12150,
+    };
+    const candles = makeCandles([
+      ...Array.from({ length: 205 }, () => 12000),
+      11000,
+      11100,
+      12150,
+    ]);
+    const addedAt = new Date(candles[204].time * 1000).toISOString().slice(0, 10);
+
+    render(
+      <PortfolioMembershipDialog
+        open={true}
+        symbol="IBEX35"
+        instrument={ibexInst}
+        activeInterval={{
+          intervalId: "iv-ibex-active",
+          symbol: "IBEX35",
+          strategyId: "norm200_1s",
+          strategyParams: {
+            allocation: 1000,
+            feePct: 0,
+            slPct: 50,
+            timeStopBars: 252,
+            reArmDepth: 1.5,
+          },
+          addedAt,
+          removedAt: null,
+          status: "ACTIVE",
+          exitPriceOverride: null,
+          createdAt: "2025-01-01T00:00:00Z",
+          updatedAt: "2025-01-01T00:00:00Z",
+        }}
+        allIntervals={[]}
+        candles1D={candles}
+        candlesLoading={false}
+        chartStrategyParams={DEFAULT_NORM200_PARAMS}
+        isSaving={false}
+        onClose={vi.fn()}
+        onAddInterval={vi.fn()}
+        onUpdateActiveInterval={vi.fn()}
+        onCloseActiveInterval={vi.fn()}
+        onDeleteInterval={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/Final Realized P&L:/i)).toHaveTextContent(/EUR/);
+    expect(screen.getByText(/Final Realized P&L:/i).textContent).not.toContain("$");
+
+    const allocInput = screen.getByLabelText(/Allocation per Signal Cohort/i);
+    fireEvent.change(allocInput, { target: { value: "5" } });
+    await user.click(screen.getByRole("button", { name: /Save Changes/i }));
+
+    const alertEl = screen.getByRole("alert");
+    expect(alertEl).toHaveTextContent("Allocation must be between 10 EUR and 10,000,000 EUR.");
+
+    // Ensure removedAt today path still works cleanly
+    const closureDateInput = screen.getByLabelText(/Removal \/ Liquidation Date/i);
+    expect(closureDateInput).toHaveValue(todayIso);
+  });
 });

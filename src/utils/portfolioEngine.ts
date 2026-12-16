@@ -5,10 +5,12 @@ import {
   type StrategySimulationResult,
 } from "../strategies/types";
 import { simulateNorm200MeanReversion } from "../strategies/norm200MeanReversion";
-import type { Candle } from "../types/market";
+import type { AssetClass, Candle, CatalogGroup } from "../types/market";
 import {
   PORTFOLIO_MAX_INTERVALS,
   PORTFOLIO_SCHEMA_VERSION,
+  type CustomPortfolioInstrument,
+  type CustomPortfolioInstrumentWire,
   type PortfolioActiveIntervalRow,
   type PortfolioAnalyticsResult,
   type PortfolioChartMarker,
@@ -35,6 +37,20 @@ import { computeIndicators, type ComputedIndicators } from "./indicators";
 const DAY_SECONDS = 86_400;
 const INTERVAL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DYNAMIC_SYMBOL_RE = /^[A-Z0-9._^=-]{1,24}$/;
+const VALID_CATALOG_GROUPS = new Set<CatalogGroup>([
+  "indices",
+  "commodities",
+  "etfs",
+  "crypto",
+  "crypto_etfs",
+]);
+const VALID_ASSET_CLASSES = new Set<AssetClass>([
+  "equity_index",
+  "continuous_futures",
+  "crypto_spot",
+  "etf",
+]);
 
 function floorUtcDay(epochSeconds: number): number {
   return Math.floor(epochSeconds / DAY_SECONDS) * DAY_SECONDS;
@@ -195,14 +211,39 @@ export function toPortfolioIntervalWire(
   };
 }
 
+export function toCustomPortfolioInstrumentWire(
+  inst: CustomPortfolioInstrument
+): CustomPortfolioInstrumentWire {
+  return {
+    symbol: inst.symbol.trim().toUpperCase().slice(0, 24),
+    name: (inst.name.trim() || inst.symbol).slice(0, 120),
+    category: (inst.category.trim() || "Market").slice(0, 60),
+    group: inst.group,
+    asset_class: inst.assetClass,
+    currency: (inst.currency.trim().toUpperCase() || "USD").slice(0, 12),
+    decimals: Math.max(0, Math.min(8, Math.round(inst.decimals))),
+    provider: (inst.provider.trim() || "yahoo").slice(0, 24),
+    upstream_symbol: (inst.upstreamSymbol.trim() || inst.symbol).slice(0, 32),
+  };
+}
+
 export function toPortfolioDocumentWire(
   document: PortfolioDocument
 ): PortfolioDocumentWire {
-  return {
+  const wire: PortfolioDocumentWire = {
     schema_version: document.schemaVersion,
     updated_at: document.updatedAt,
     intervals: document.intervals.map(toPortfolioIntervalWire),
   };
+  if (document.pinnedSymbols !== undefined) {
+    wire.pinned_symbols = document.pinnedSymbols.slice(0, 200);
+  }
+  if (document.customInstruments !== undefined) {
+    wire.custom_instruments = document.customInstruments
+      .slice(0, 200)
+      .map(toCustomPortfolioInstrumentWire);
+  }
+  return wire;
 }
 
 export function validatePortfolioIntervalsInvariant(
@@ -320,6 +361,9 @@ export function parsePortfolioDocumentWire(
       throw new Error(`Interval #${idx + 1} has invalid symbol.`);
     }
     const symbol = item.symbol.trim().toUpperCase();
+    if (symbol.includes("..") || !DYNAMIC_SYMBOL_RE.test(symbol)) {
+      throw new Error(`Interval #${idx + 1} has invalid symbol '${symbol}'.`);
+    }
     if (item.strategy_id !== "norm200_1s") {
       throw new Error(`Unsupported strategy_id '${String(item.strategy_id)}'.`);
     }
@@ -434,11 +478,91 @@ export function parsePortfolioDocumentWire(
     throw new Error(invariantError);
   }
 
-  return {
+  let pinnedSymbols: string[] | undefined;
+  if (raw.pinned_symbols !== undefined && raw.pinned_symbols !== null) {
+    if (!Array.isArray(raw.pinned_symbols)) {
+      throw new Error("Portfolio pinned_symbols must be an array.");
+    }
+    const seenPins = new Set<string>();
+    const nextPins: string[] = [];
+    for (const symRaw of raw.pinned_symbols) {
+      if (typeof symRaw !== "string") continue;
+      const sym = symRaw.trim().toUpperCase();
+      if (!sym || sym.includes("..") || !DYNAMIC_SYMBOL_RE.test(sym) || seenPins.has(sym)) {
+        continue;
+      }
+      seenPins.add(sym);
+      nextPins.push(sym);
+    }
+    pinnedSymbols = nextPins;
+  }
+
+  let customInstruments: CustomPortfolioInstrument[] | undefined;
+  if (raw.custom_instruments !== undefined && raw.custom_instruments !== null) {
+    if (!Array.isArray(raw.custom_instruments)) {
+      throw new Error("Portfolio custom_instruments must be an array.");
+    }
+    const seenCustom = new Set<string>();
+    const nextCustom: CustomPortfolioInstrument[] = [];
+    for (const entry of raw.custom_instruments) {
+      if (!isRecord(entry) || typeof entry.symbol !== "string") continue;
+      const symbol = entry.symbol.trim().toUpperCase();
+      if (!symbol || symbol.includes("..") || !DYNAMIC_SYMBOL_RE.test(symbol) || seenCustom.has(symbol)) {
+        continue;
+      }
+      const group =
+        typeof entry.group === "string" && VALID_CATALOG_GROUPS.has(entry.group as CatalogGroup)
+          ? (entry.group as CatalogGroup)
+          : "etfs";
+      const assetClass =
+        typeof entry.asset_class === "string" &&
+        VALID_ASSET_CLASSES.has(entry.asset_class as AssetClass)
+          ? (entry.asset_class as AssetClass)
+          : "etf";
+      const decimals =
+        typeof entry.decimals === "number" && Number.isInteger(entry.decimals)
+          ? Math.max(0, Math.min(8, entry.decimals))
+          : 2;
+      seenCustom.add(symbol);
+      nextCustom.push({
+        symbol,
+        name: typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : symbol,
+        category:
+          typeof entry.category === "string" && entry.category.trim()
+            ? entry.category.trim()
+            : "ETF",
+        group,
+        assetClass,
+        currency:
+          typeof entry.currency === "string" && entry.currency.trim()
+            ? entry.currency.trim().toUpperCase()
+            : "USD",
+        decimals,
+        provider:
+          typeof entry.provider === "string" && entry.provider.trim()
+            ? entry.provider.trim()
+            : "yahoo",
+        upstreamSymbol:
+          typeof entry.upstream_symbol === "string" && entry.upstream_symbol.trim()
+            ? entry.upstream_symbol.trim()
+            : symbol,
+      });
+    }
+    customInstruments = nextCustom;
+  }
+
+  const parsedDoc: PortfolioDocument = {
     schemaVersion: PORTFOLIO_SCHEMA_VERSION,
     updatedAt: raw.updated_at,
     intervals: parsedIntervals,
   };
+  if (pinnedSymbols !== undefined) {
+    parsedDoc.pinnedSymbols = pinnedSymbols;
+  }
+  if (customInstruments !== undefined) {
+    parsedDoc.customInstruments = customInstruments;
+  }
+  return parsedDoc;
 }
 
 export function fromPortfolioEnvelopeWire(

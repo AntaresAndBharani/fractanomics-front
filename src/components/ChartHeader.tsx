@@ -18,6 +18,7 @@ interface ChartHeaderProps {
   upstreamSymbol?: string;
   category?: string;
   decimals?: number;
+  currency?: string;
 }
 
 export function ChartHeader({
@@ -31,6 +32,7 @@ export function ChartHeader({
   upstreamSymbol,
   category,
   decimals: propDecimals,
+  currency: propCurrency,
 }: ChartHeaderProps) {
   const { highRange, lowRange, historySpan } = useMemo(() => {
     let hi: number | null = null;
@@ -91,6 +93,7 @@ export function ChartHeader({
   const feedLabel = provider ?? instrument?.provider ?? "market";
   const tickerLabel = upstreamSymbol ?? instrument?.upstream_symbol ?? symbol;
   const displayCategory = category ?? instrument?.category ?? "Market";
+  const displayCurrency = propCurrency ?? instrument?.currency ?? "USD";
 
   return (
     <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
@@ -104,6 +107,12 @@ export function ChartHeader({
           )}
           <span className="px-2 py-0.5 rounded text-xs font-mono border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
             {feedLabel} • {tickerLabel}
+          </span>
+          <span
+            data-testid="chart-currency-badge"
+            className="px-1.5 py-0.5 rounded text-[11px] font-mono border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300"
+          >
+            {displayCurrency}
           </span>
           {isStale && (
             <span className="px-2 py-0.5 rounded text-xs font-medium border border-amber-500 text-amber-600 dark:text-amber-400">
@@ -141,12 +150,17 @@ export function ChartHeader({
       </div>
 
       <div className="flex items-baseline gap-3 font-mono tabular-nums">
-        <span
-          data-testid="active-price"
-          className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
-        >
-          {formatPrice(price, decimals)}
-        </span>
+        <div className="flex items-baseline gap-1.5">
+          <span
+            data-testid="active-price"
+            className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
+          >
+            {formatPrice(price, decimals)}
+          </span>
+          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+            {displayCurrency}
+          </span>
+        </div>
         {instrument && (
           <span className={`px-2 py-0.5 rounded-md border text-xs font-semibold ${badgeColors}`}>
             {formatSignedChange(change, decimals)} ({formatSignedPercent(changePercent)})
