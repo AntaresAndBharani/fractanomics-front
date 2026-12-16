@@ -22,7 +22,10 @@ export type StdDevOption = "off" | StdDevMultiplier;
 export const DEFAULT_STD_DEV_OPTION: StdDevOption = 1.5;
 export const MIN_STD_DEV_WARMUP = 20;
 
-export type InfoGuideTab = "normalized" | "comparator" | "playbook" | "strategy";
+export const MA_SPEED_AVG_LIMITS = { min: 1, max: 2000 } as const;
+export const MA_SPEED_AVG_PRESETS = [20, 50, 200] as const;
+
+export type InfoGuideTab = "normalized" | "maSpeed" | "comparator" | "playbook" | "strategy";
 
 export type PriceScaleModeOption = "linear" | "log";
 
@@ -100,4 +103,10 @@ export interface CrosshairReadout {
   norm50Z: number | null;
   norm200Z: number | null;
   norm1000Z: number | null;
+  maSpeed50: number | null;
+  maSpeed200: number | null;
+  maSpeed1000: number | null;
+  maSpeedAvg50: number | null;
+  maSpeedAvg200: number | null;
+  maSpeedAvg1000: number | null;
 }

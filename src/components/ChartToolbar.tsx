@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   DEFAULT_STD_DEV_OPTION,
+  MA_SPEED_AVG_LIMITS,
+  MA_SPEED_AVG_PRESETS,
   SUPPORTED_INTERVALS,
   type ChartType,
   type Interval,
@@ -36,7 +38,16 @@ interface ChartToolbarProps {
   onToggleNormPeriod: (period: NormPeriod) => void;
   normStdDev?: StdDevOption;
   onNormStdDevChange?: (next: StdDevOption) => void;
+  showMaSpeed?: boolean;
+  onToggleMaSpeed?: () => void;
+  showMaSpeed50?: boolean;
+  showMaSpeed200?: boolean;
+  showMaSpeed1000?: boolean;
+  onToggleMaSpeedPeriod?: (period: NormPeriod) => void;
+  maSpeedAvgOverride?: number | null;
+  onMaSpeedAvgOverrideChange?: (next: number | null) => void;
   onOpenGuide?: () => void;
+  onOpenMaSpeedGuide?: () => void;
   strategyControl?: ReactNode;
 }
 
@@ -66,9 +77,78 @@ export function ChartToolbar({
   onToggleNormPeriod,
   normStdDev = DEFAULT_STD_DEV_OPTION,
   onNormStdDevChange,
+  showMaSpeed = false,
+  onToggleMaSpeed,
+  showMaSpeed50 = false,
+  showMaSpeed200 = true,
+  showMaSpeed1000 = false,
+  onToggleMaSpeedPeriod,
+  maSpeedAvgOverride = null,
+  onMaSpeedAvgOverrideChange,
   onOpenGuide,
+  onOpenMaSpeedGuide,
   strategyControl,
 }: ChartToolbarProps) {
+  const [prevAvgOverride, setPrevAvgOverride] = useState<number | null>(
+    maSpeedAvgOverride
+  );
+  const [avgDraft, setAvgDraft] = useState<string>(() =>
+    maSpeedAvgOverride !== null ? String(maSpeedAvgOverride) : ""
+  );
+  const [avgError, setAvgError] = useState(false);
+
+  if (prevAvgOverride !== maSpeedAvgOverride) {
+    setPrevAvgOverride(maSpeedAvgOverride);
+    const trimmed = avgDraft.trim();
+    const parsedDraft =
+      trimmed === "" ? null : /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+    if (parsedDraft !== maSpeedAvgOverride) {
+      setAvgDraft(maSpeedAvgOverride !== null ? String(maSpeedAvgOverride) : "");
+      setAvgError(false);
+    }
+  }
+
+  const handleAvgDraftChange = (raw: string) => {
+    setAvgDraft(raw);
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      setAvgError(false);
+      setPrevAvgOverride(null);
+      onMaSpeedAvgOverrideChange?.(null);
+      return;
+    }
+    if (!/^\d+$/.test(trimmed)) {
+      setAvgError(true);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (
+      !Number.isInteger(parsed) ||
+      parsed < MA_SPEED_AVG_LIMITS.min ||
+      parsed > MA_SPEED_AVG_LIMITS.max
+    ) {
+      setAvgError(true);
+      return;
+    }
+    setAvgError(false);
+    setPrevAvgOverride(parsed);
+    onMaSpeedAvgOverrideChange?.(parsed);
+  };
+
+  const handleSelectMatchMa = () => {
+    setAvgDraft("");
+    setAvgError(false);
+    setPrevAvgOverride(null);
+    onMaSpeedAvgOverrideChange?.(null);
+  };
+
+  const handleSelectAvgPreset = (preset: number) => {
+    setAvgDraft(String(preset));
+    setAvgError(false);
+    setPrevAvgOverride(preset);
+    onMaSpeedAvgOverrideChange?.(preset);
+  };
+
   const normPeriods: ReadonlyArray<{
     period: NormPeriod;
     active: boolean;
@@ -77,6 +157,16 @@ export function ChartToolbar({
     { period: 50, active: showIndexNorm && showNorm50, borderClass: "border-teal-500" },
     { period: 200, active: showIndexNorm && showNorm200, borderClass: "border-orange-500" },
     { period: 1000, active: showIndexNorm && showNorm1000, borderClass: "border-indigo-500" },
+  ];
+
+  const maSpeedPeriods: ReadonlyArray<{
+    period: NormPeriod;
+    active: boolean;
+    borderClass: string;
+  }> = [
+    { period: 50, active: showMaSpeed && showMaSpeed50, borderClass: "border-teal-500" },
+    { period: 200, active: showMaSpeed && showMaSpeed200, borderClass: "border-orange-500" },
+    { period: 1000, active: showMaSpeed && showMaSpeed1000, borderClass: "border-indigo-500" },
   ];
 
   return (
@@ -310,6 +400,161 @@ export function ChartToolbar({
               {strategyControl}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Row 3: MA Speed Indicator */}
+      <div
+        className="px-4 py-2 flex flex-wrap items-center justify-between gap-2"
+        role="group"
+        aria-label="MA Speed indicator"
+      >
+        <div className="inline-flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="ma-speed-toggle"
+            aria-pressed={showMaSpeed}
+            onClick={() => onToggleMaSpeed?.()}
+            className={`px-2.5 py-1 rounded-md border text-xs font-medium transition-colors ${
+              showMaSpeed
+                ? "bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border-orange-500"
+                : "border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            MA Speed
+          </button>
+
+          <div
+            className={`inline-flex items-center gap-1 pl-1.5 border-l border-slate-200 dark:border-slate-700 transition-opacity ${
+              showMaSpeed ? "opacity-100" : "opacity-60"
+            }`}
+          >
+            {maSpeedPeriods.map(({ period, active, borderClass }) => (
+              <button
+                key={period}
+                type="button"
+                data-testid={`ma-speed-period-${period}`}
+                aria-label={`MA Speed ${period}`}
+                title={`MA Speed ${period}`}
+                aria-pressed={active}
+                onClick={() => onToggleMaSpeedPeriod?.(period)}
+                className={`px-2 py-1 rounded-md border text-xs font-mono font-medium transition-colors ${
+                  active
+                    ? `bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-slate-100 ${borderClass}`
+                    : "border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400"
+                }`}
+              >
+                {period}
+              </button>
+            ))}
+          </div>
+
+          <div
+            className={`inline-flex flex-wrap items-center gap-1.5 pl-1.5 border-l border-slate-200 dark:border-slate-700 transition-opacity ${
+              showMaSpeed ? "opacity-100" : "opacity-75 focus-within:opacity-100"
+            }`}
+          >
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
+              Avg
+            </span>
+            <button
+              type="button"
+              data-testid="ma-speed-avg-match"
+              aria-label="Match MA period for MA Speed average"
+              aria-pressed={maSpeedAvgOverride === null && !avgError}
+              title="Average speed over the same period as each selected MA"
+              onClick={handleSelectMatchMa}
+              className={`px-2 py-1 rounded-md border text-xs font-mono font-medium transition-colors ${
+                maSpeedAvgOverride === null && !avgError
+                  ? "bg-blue-600 text-white border-blue-600"
+                  : "border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
+              }`}
+            >
+              MA
+            </button>
+
+            <div
+              className={`inline-flex items-center gap-1 rounded-md border bg-white dark:bg-[#0b0f17] px-1.5 py-0.5 ${
+                avgError
+                  ? "border-rose-500 focus-within:ring-1 focus-within:ring-rose-500"
+                  : "border-slate-200 dark:border-slate-700 focus-within:ring-1 focus-within:ring-blue-500"
+              }`}
+            >
+              <input
+                type="text"
+                inputMode="numeric"
+                value={avgDraft}
+                onChange={(e) => handleAvgDraftChange(e.target.value)}
+                data-testid="ma-speed-avg-input"
+                aria-label="MA Speed custom average period in bars"
+                aria-invalid={avgError}
+                placeholder="Custom K"
+                className="w-16 bg-transparent text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
+              />
+              <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
+                bars
+              </span>
+            </div>
+
+            <div
+              className="hidden sm:inline-flex items-center gap-1"
+              aria-label="MA Speed average presets"
+            >
+              {MA_SPEED_AVG_PRESETS.map((preset) => {
+                const active = maSpeedAvgOverride === preset && !avgError;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    data-testid={`ma-speed-avg-preset-${preset}`}
+                    aria-label={`Set MA Speed average to ${preset} bars`}
+                    aria-pressed={active}
+                    onClick={() => handleSelectAvgPreset(preset)}
+                    className={`px-1.5 py-0.5 rounded border text-xs font-mono transition-colors ${
+                      active
+                        ? "bg-blue-600 text-white border-blue-600"
+                        : "border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+
+            {avgError && (
+              <span
+                data-testid="ma-speed-avg-error"
+                className="text-xs font-mono text-rose-600 dark:text-rose-400"
+              >
+                {MA_SPEED_AVG_LIMITS.min}–{MA_SPEED_AVG_LIMITS.max}
+              </span>
+            )}
+          </div>
+
+          {(onOpenMaSpeedGuide || onOpenGuide) && (
+            <button
+              type="button"
+              data-testid="ma-speed-info"
+              aria-label="Explain MA Speed"
+              title="Explain MA Speed & period average"
+              onClick={() => (onOpenMaSpeedGuide ?? onOpenGuide)?.()}
+              className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 text-xs font-mono font-bold transition-colors shrink-0"
+            >
+              ?
+            </button>
+          )}
+        </div>
+
+        <div className="hidden md:flex items-center gap-3 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block w-4 h-0.5 bg-slate-600 dark:bg-slate-300" />
+            Current
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block w-4 border-t border-dashed border-slate-600 dark:border-slate-300" />
+            Avg
+          </span>
         </div>
       </div>
     </div>

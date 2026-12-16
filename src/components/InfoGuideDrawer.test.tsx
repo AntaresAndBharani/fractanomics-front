@@ -238,4 +238,76 @@ describe("InfoGuideDrawer", () => {
     expect(rulebook).toHaveTextContent("SL always beats TP");
     expect(rulebook).toHaveTextContent("roll_suspect");
   });
+
+  it("renders MA Speed tab and Terminal MA Speed live snapshot including warmup states", async () => {
+    const user = userEvent.setup();
+    const onTabChange = vi.fn();
+
+    const { rerender } = render(
+      <InfoGuideDrawer
+        open
+        activeTab="normalized"
+        onTabChange={onTabChange}
+        onClose={vi.fn()}
+        snapshot={{
+          ...TERMINAL_POPULATED,
+          maSpeed: {
+            showMaSpeed: true,
+            decimals: 2,
+            avgOverride: 20,
+            periods: [
+              {
+                period: 50,
+                active: false,
+                speed: 1.254,
+                avgSpeed: 0.912,
+                effectiveAvgPeriod: 20,
+              },
+              {
+                period: 200,
+                active: true,
+                speed: -0.45,
+                avgSpeed: null,
+                effectiveAvgPeriod: 20,
+              },
+              {
+                period: 1000,
+                active: false,
+                speed: null,
+                avgSpeed: null,
+                effectiveAvgPeriod: 20,
+              },
+            ],
+          },
+        }}
+      />
+    );
+
+    const speedSnap = screen.getByTestId("guide-live-ma-speed");
+    expect(speedSnap).toHaveTextContent("Avg: 20 bars");
+    expect(speedSnap).toHaveTextContent("Speed 50 (off)");
+    expect(speedSnap).toHaveTextContent("+1.254");
+    expect(speedSnap).toHaveTextContent("Avg(20) +0.912");
+    expect(speedSnap).toHaveTextContent("-0.450");
+    expect(speedSnap).toHaveTextContent("Warmup (<20 bars)");
+    expect(speedSnap).toHaveTextContent("Needs ≥1001 bars");
+
+    await user.click(screen.getByTestId("guide-tab-maSpeed"));
+    expect(onTabChange).toHaveBeenCalledWith("maSpeed");
+
+    rerender(
+      <InfoGuideDrawer
+        open
+        activeTab="maSpeed"
+        onTabChange={onTabChange}
+        onClose={vi.fn()}
+        snapshot={TERMINAL_POPULATED}
+      />
+    );
+
+    const section = screen.getByTestId("guide-ma-speed-section");
+    expect(section).toHaveTextContent("Speed(N)[t] = MA(N)[t] − MA(N)[t−1]");
+    expect(section).toHaveTextContent("AvgSpeed(N, K)[t] = SMA(Speed(N), K)[t]");
+    expect(section).toHaveTextContent("Default Avg = Match MA (K = N)");
+  });
 });

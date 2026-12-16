@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CandlestickSeries,
   HistogramSeries,
@@ -35,7 +35,11 @@ import {
   timeToIsoDate,
 } from "../utils/chartOptions";
 import { epochSecondsToIsoDate } from "../utils/format";
-import type { ComputedIndicators, LinePoint } from "../utils/indicators";
+import type {
+  ComputedIndicators,
+  LinePoint,
+  MaSpeedAverageSeries,
+} from "../utils/indicators";
 import {
   DEFAULT_STRATEGY_LAYER_VISIBILITY,
   StrategyNormPrimitive,
@@ -48,6 +52,7 @@ interface MarketChartProps {
   interval: Interval;
   candles: readonly Candle[];
   indicators: ComputedIndicators;
+  maSpeedAverages?: Record<NormPeriod, MaSpeedAverageSeries>;
   decimals: number;
   chartType: ChartType;
   priceScaleMode: PriceScaleModeOption;
@@ -63,6 +68,10 @@ interface MarketChartProps {
   showNorm200: boolean;
   showNorm1000: boolean;
   normStdDev?: StdDevOption;
+  showMaSpeed?: boolean;
+  showMaSpeed50?: boolean;
+  showMaSpeed200?: boolean;
+  showMaSpeed1000?: boolean;
   onCrosshairChange: (readout: CrosshairReadout | null) => void;
   strategyEnabled?: boolean;
   strategySimulation?: StrategySimulationResult | null;
@@ -85,6 +94,7 @@ export function MarketChart({
   interval,
   candles,
   indicators,
+  maSpeedAverages,
   decimals,
   chartType,
   priceScaleMode,
@@ -100,6 +110,10 @@ export function MarketChart({
   showNorm200,
   showNorm1000,
   normStdDev = DEFAULT_STD_DEV_OPTION,
+  showMaSpeed = false,
+  showMaSpeed50 = false,
+  showMaSpeed200 = true,
+  showMaSpeed1000 = false,
   onCrosshairChange,
   strategyEnabled = false,
   strategySimulation = null,
@@ -119,6 +133,13 @@ export function MarketChart({
       color: string;
     }>
   >([]);
+  const maSpeedAvgSeriesRef = useRef<
+    Array<{
+      period: NormPeriod;
+      series: ISeriesApi<"Line">;
+      lastAppliedPoints: readonly LinePoint[];
+    }>
+  >([]);
   const primarySeriesRef = useRef<ISeriesApi<"Candlestick" | "Line"> | null>(null);
   const norm200SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const strategyPricePrimitiveRef = useRef<{
@@ -129,6 +150,18 @@ export function MarketChart({
     series: ISeriesApi<"Line">;
     primitive: StrategyNormPrimitive;
   } | null>(null);
+  const [pane2Height, setPane2Height] = useState<number | null>(null);
+
+  const hasThreePanes =
+    candles.length > 0 &&
+    showIndexNorm &&
+    ((showNorm50 && indicators.norm50.length > 0) ||
+      (showNorm200 && indicators.norm200.length > 0) ||
+      (showNorm1000 && indicators.norm1000.length > 0)) &&
+    showMaSpeed &&
+    ((showMaSpeed50 && indicators.maSpeed[50].length > 0) ||
+      (showMaSpeed200 && indicators.maSpeed[200].length > 0) ||
+      (showMaSpeed1000 && indicators.maSpeed[1000].length > 0));
 
   const { candleByIsoDate, isoDateByTime } = useMemo(() => {
     const byIso = new Map<string, Candle>();
@@ -160,11 +193,14 @@ export function MarketChart({
   const candleByIsoDateRef = useRef(candleByIsoDate);
   const indicatorLookupRef = useRef(indicators.lookup);
   const normBandStatsRef = useRef(indicators.normBandStats);
+  const maSpeedByTimeRef = useRef(indicators.maSpeedByTime);
+  const maSpeedAveragesRef = useRef(maSpeedAverages);
   const heikinAshiByTimeRef = useRef(indicators.heikinAshiByTime);
   const onCrosshairRef = useRef(onCrosshairChange);
   const intervalRef = useRef<Interval>(interval);
   const priceScaleModeRef = useRef<PriceScaleModeOption>(priceScaleMode);
   const normStdDevRef = useRef<StdDevOption>(normStdDev);
+  const hasThreePanesRef = useRef(hasThreePanes);
   const strategyEnabledRef = useRef(strategyEnabled);
   const strategySimulationRef = useRef(strategySimulation);
   const strategyLayersRef = useRef(strategyLayers);
@@ -177,11 +213,15 @@ export function MarketChart({
   const lastFitAllTickRef = useRef(fitAllTick);
 
   normStdDevRef.current = normStdDev;
+  maSpeedAveragesRef.current = maSpeedAverages;
+  hasThreePanesRef.current = hasThreePanes;
 
   useLayoutEffect(() => {
     candleByIsoDateRef.current = candleByIsoDate;
     indicatorLookupRef.current = indicators.lookup;
     normBandStatsRef.current = indicators.normBandStats;
+    maSpeedByTimeRef.current = indicators.maSpeedByTime;
+    maSpeedAveragesRef.current = maSpeedAverages;
     heikinAshiByTimeRef.current = indicators.heikinAshiByTime;
     onCrosshairRef.current = onCrosshairChange;
     intervalRef.current = interval;
@@ -197,6 +237,8 @@ export function MarketChart({
     candleByIsoDate,
     indicators.lookup,
     indicators.normBandStats,
+    indicators.maSpeedByTime,
+    maSpeedAverages,
     indicators.heikinAshiByTime,
     onCrosshairChange,
     interval,
@@ -253,6 +295,8 @@ export function MarketChart({
       const ind = indicatorLookupRef.current.get(bar.time);
       const haPoint = heikinAshiByTimeRef.current.get(bar.time);
       const bandStats = normBandStatsRef.current;
+      const speedByTime = maSpeedByTimeRef.current;
+      const speedAvgs = maSpeedAveragesRef.current;
       onCrosshairRef.current({
         time: bar.time,
         open: bar.open,
@@ -278,6 +322,12 @@ export function MarketChart({
         norm50Z: bandStats[50].byTime.get(bar.time)?.zScore ?? null,
         norm200Z: bandStats[200].byTime.get(bar.time)?.zScore ?? null,
         norm1000Z: bandStats[1000].byTime.get(bar.time)?.zScore ?? null,
+        maSpeed50: speedByTime[50].get(bar.time) ?? null,
+        maSpeed200: speedByTime[200].get(bar.time) ?? null,
+        maSpeed1000: speedByTime[1000].get(bar.time) ?? null,
+        maSpeedAvg50: speedAvgs?.[50].byTime.get(bar.time) ?? null,
+        maSpeedAvg200: speedAvgs?.[200].byTime.get(bar.time) ?? null,
+        maSpeedAvg1000: speedAvgs?.[1000].byTime.get(bar.time) ?? null,
       });
     };
 
@@ -301,17 +351,31 @@ export function MarketChart({
     chart.subscribeCrosshairMove(handleCrosshairMove);
     chart.subscribeClick?.(handleChartClick);
 
+    const syncPane2Height = () => {
+      if (!hasThreePanesRef.current) return;
+      const panes = chart.panes();
+      if (panes.length < 3) return;
+      const raw = panes[2]?.getHeight?.();
+      if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+        const rounded = Math.round(raw);
+        setPane2Height((prev) => (prev === rounded ? prev : rounded));
+      }
+    };
+
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
       const { width, height } = entry.contentRect;
       if (width > 0 && height > 0) {
         chart.applyOptions({ width: Math.floor(width), height: Math.floor(height) });
+        syncPane2Height();
       }
     });
     observer.observe(container);
+    container.addEventListener("pointerup", syncPane2Height);
 
     return () => {
+      container.removeEventListener("pointerup", syncPane2Height);
       chart.unsubscribeCrosshairMove?.(handleCrosshairMove);
       chart.unsubscribeClick?.(handleChartClick);
       observer.disconnect();
@@ -324,7 +388,7 @@ export function MarketChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update theme, localization, and Pane 0 Lin/Log scale without leaking Log into Pane 1
+  // Update theme, localization, and Pane 0 Lin/Log scale without leaking Log into sub-panes
   useLayoutEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -332,8 +396,9 @@ export function MarketChart({
     chart.priceScale("right", 0).applyOptions({
       mode: priceScaleMode === "log" ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
     });
-    if (chart.panes().length > 1) {
-      chart.priceScale("right", 1).applyOptions({
+    const panes = chart.panes();
+    for (let idx = 1; idx < panes.length; idx++) {
+      chart.priceScale("right", idx).applyOptions({
         mode: PriceScaleMode.Normal,
         borderColor: theme === "dark" ? "#243047" : "#cbd5e1",
       });
@@ -372,6 +437,11 @@ export function MarketChart({
       series: ISeriesApi<"Line">;
       primitive: RollingBandPrimitive;
       color: string;
+    }> = [];
+    const maSpeedAvgEntries: Array<{
+      period: NormPeriod;
+      series: ISeriesApi<"Line">;
+      lastAppliedPoints: readonly LinePoint[];
     }> = [];
 
     if (candles.length > 0) {
@@ -497,6 +567,7 @@ export function MarketChart({
       }
 
       // Synced Index Normalization Sub-Pane (Pane 1, always Linear)
+      let hasRenderedNormPane = false;
       if (showIndexNorm) {
         const normConfigs: ReadonlyArray<{
           period: NormPeriod;
@@ -529,6 +600,7 @@ export function MarketChart({
         );
 
         if (activeNormSeriesList.length > 0) {
+          hasRenderedNormPane = true;
           const multiSeries = activeNormSeriesList.length >= 2;
           let baselineAttached = false;
           for (const item of activeNormSeriesList) {
@@ -593,16 +665,140 @@ export function MarketChart({
             mode: PriceScaleMode.Normal,
             borderColor: theme === "dark" ? "#243047" : "#cbd5e1",
           });
-
-          const panes = chart.panes();
-          if (panes.length > 1) {
-            panes[0].setStretchFactor(3);
-            panes[1].setStretchFactor(1);
-          }
         }
       }
 
       normPrimitivesRef.current = normPrimitives;
+
+      // Synced MA Speed Sub-Pane (below Idx Norm when active, always Linear)
+      if (showMaSpeed) {
+        const speedConfigs: ReadonlyArray<{
+          period: NormPeriod;
+          enabled: boolean;
+          speedPoints: readonly LinePoint[];
+          color: string;
+        }> = [
+          {
+            period: 50,
+            enabled: showMaSpeed50,
+            speedPoints: indicators.maSpeed[50],
+            color: theme === "dark" ? "#2dd4bf" : "#0d9488",
+          },
+          {
+            period: 200,
+            enabled: showMaSpeed200,
+            speedPoints: indicators.maSpeed[200],
+            color: theme === "dark" ? "#fb923c" : "#ea580c",
+          },
+          {
+            period: 1000,
+            enabled: showMaSpeed1000,
+            speedPoints: indicators.maSpeed[1000],
+            color: theme === "dark" ? "#818cf8" : "#4f46e5",
+          },
+        ];
+
+        const activeSpeedSeriesList = speedConfigs.filter(
+          (item) => item.enabled && item.speedPoints.length > 0
+        );
+
+        if (activeSpeedSeriesList.length > 0) {
+          const speedPaneIndex = hasRenderedNormPane ? 2 : 1;
+          const speedPrecision = Math.min(8, Math.max(1, decimals + 1));
+          const speedMinMove = Number(
+            Math.pow(10, -speedPrecision).toFixed(speedPrecision)
+          );
+          const speedPriceFormat = {
+            type: "price" as const,
+            precision: speedPrecision,
+            minMove: speedMinMove,
+          };
+          let speedBaselineAttached = false;
+
+          for (const item of activeSpeedSeriesList) {
+            const avgPoints = maSpeedAveragesRef.current?.[item.period].points ?? [];
+            const avgSeries = chart.addSeries(
+              LineSeries,
+              {
+                color: item.color,
+                lineWidth: 1,
+                lineStyle: LineStyle.Dashed,
+                priceFormat: speedPriceFormat,
+                priceLineVisible: false,
+                lastValueVisible: false,
+              },
+              speedPaneIndex
+            );
+            avgSeries.setData(
+              avgPoints.map((p) => ({
+                time: toChartTime(p.time),
+                value: p.value,
+              }))
+            );
+            maSpeedAvgEntries.push({
+              period: item.period,
+              series: avgSeries,
+              lastAppliedPoints: avgPoints,
+            });
+            activeSeries.push(avgSeries);
+
+            const speedSeries = chart.addSeries(
+              LineSeries,
+              {
+                color: item.color,
+                lineWidth: 2,
+                priceFormat: speedPriceFormat,
+                priceLineVisible: false,
+                lastValueVisible: true,
+              },
+              speedPaneIndex
+            );
+            speedSeries.setData(
+              item.speedPoints.map((p) => ({
+                time: toChartTime(p.time),
+                value: p.value,
+              }))
+            );
+            if (!speedBaselineAttached) {
+              speedSeries.createPriceLine({
+                price: 0,
+                color: "#64748b",
+                lineWidth: 1,
+                lineStyle: LineStyle.Dashed,
+                axisLabelVisible: true,
+                title: "0",
+              });
+              speedBaselineAttached = true;
+            }
+            activeSeries.push(speedSeries);
+          }
+
+          chart.priceScale("right", speedPaneIndex).applyOptions({
+            mode: PriceScaleMode.Normal,
+            borderColor: theme === "dark" ? "#243047" : "#cbd5e1",
+          });
+        }
+      }
+
+      maSpeedAvgSeriesRef.current = maSpeedAvgEntries;
+
+      const panes = chart.panes();
+      if (panes.length >= 3) {
+        panes[0]?.setStretchFactor(3);
+        panes[1]?.setStretchFactor(1);
+        panes[2]?.setStretchFactor(1);
+      } else if (panes.length === 2) {
+        panes[0]?.setStretchFactor(3);
+        panes[1]?.setStretchFactor(1);
+      } else if (panes.length === 1) {
+        panes[0]?.setStretchFactor(1);
+      }
+      const nextP2H = panes.length >= 3 ? panes[2]?.getHeight?.() : null;
+      const resolvedP2H =
+        typeof nextP2H === "number" && Number.isFinite(nextP2H) && nextP2H > 0
+          ? Math.round(nextP2H)
+          : null;
+      setPane2Height((prev) => (prev === resolvedP2H ? prev : resolvedP2H));
 
       chart.priceScale("right", 0).applyOptions({
         mode:
@@ -626,6 +822,7 @@ export function MarketChart({
       }
     } else {
       normPrimitivesRef.current = [];
+      maSpeedAvgSeriesRef.current = [];
       primarySeriesRef.current = null;
       norm200SeriesRef.current = null;
     }
@@ -666,6 +863,7 @@ export function MarketChart({
         }
       }
       normPrimitivesRef.current = [];
+      maSpeedAvgSeriesRef.current = [];
       for (let i = activeSeries.length - 1; i >= 0; i--) {
         try {
           chart.removeSeries(activeSeries[i]);
@@ -698,6 +896,10 @@ export function MarketChart({
     showNorm50,
     showNorm200,
     showNorm1000,
+    showMaSpeed,
+    showMaSpeed50,
+    showMaSpeed200,
+    showMaSpeed1000,
     theme,
   ]);
 
@@ -719,6 +921,23 @@ export function MarketChart({
       });
     }
   }, [normStdDev, indicators, theme]);
+
+  // Update MA Speed average series in-place when K changes without rebuilding series or altering zoom
+  useLayoutEffect(() => {
+    const active = maSpeedAvgSeriesRef.current;
+    if (active.length === 0 || !maSpeedAverages) return;
+    for (const item of active) {
+      const nextPoints = maSpeedAverages[item.period].points;
+      if (item.lastAppliedPoints === nextPoints) continue;
+      item.lastAppliedPoints = nextPoints;
+      item.series.setData(
+        nextPoints.map((p) => ({
+          time: isoDateByTime.get(p.time) ?? (epochSecondsToIsoDate(p.time) as Time),
+          value: p.value,
+        }))
+      );
+    }
+  }, [maSpeedAverages, isoDateByTime]);
 
   // Attach and update strategy primitives only when strategyEnabled is true
   useLayoutEffect(() => {
@@ -843,6 +1062,10 @@ export function MarketChart({
     showNorm50,
     showNorm200,
     showNorm1000,
+    showMaSpeed,
+    showMaSpeed50,
+    showMaSpeed200,
+    showMaSpeed1000,
     showVolume,
     showSma20,
     showEma50,
@@ -887,7 +1110,20 @@ export function MarketChart({
       {showRegimePill && strategySimulation && (
         <div
           data-testid="norm200-regime-badge"
-          className="pointer-events-none absolute bottom-8 left-2.5 z-10 inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-cyan-500/40 bg-white/90 dark:bg-[#131b2b]/90 text-[10px] font-mono text-cyan-800 dark:text-cyan-200 shadow-sm"
+          data-three-panes={hasThreePanes ? "true" : "false"}
+          style={
+            hasThreePanes
+              ? {
+                  bottom:
+                    pane2Height !== null && pane2Height > 0
+                      ? `${pane2Height + 32}px`
+                      : "calc(20% + 2rem)",
+                }
+              : undefined
+          }
+          className={`pointer-events-none absolute ${
+            hasThreePanes ? "" : "bottom-8"
+          } left-2.5 z-10 inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-cyan-500/40 bg-white/90 dark:bg-[#131b2b]/90 text-[10px] font-mono text-cyan-800 dark:text-cyan-200 shadow-sm`}
         >
           <span className="w-1.5 h-1.5 rounded-full bg-cyan-500" aria-hidden="true" />
           <span>Norm200 Regime: {strategySimulation.status.label}</span>

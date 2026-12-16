@@ -20,6 +20,12 @@ export interface IndicatorReadout {
   norm1000: number | null;
 }
 
+export interface MaSpeedAverageSeries {
+  points: LinePoint[];
+  byTime: Map<number, number>;
+  effectivePeriod: number;
+}
+
 export interface ComputedIndicators {
   heikinAshi: HeikinAshiPoint[];
   heikinAshiByTime: Map<number, HeikinAshiPoint>;
@@ -31,6 +37,8 @@ export interface ComputedIndicators {
   norm200: LinePoint[];
   norm1000: LinePoint[];
   normBandStats: Record<NormPeriod, RollingLogStatsSeries>;
+  maSpeed: Record<NormPeriod, LinePoint[]>;
+  maSpeedByTime: Record<NormPeriod, Map<number, number>>;
   lookup: Map<number, IndicatorReadout>;
 }
 
@@ -129,6 +137,105 @@ export function calculateIndexNormalization(
   return result;
 }
 
+export function calculateMaSpeed(
+  candles: readonly Candle[],
+  period: number
+): LinePoint[] {
+  if (period <= 0 || !Number.isInteger(period) || candles.length <= period) {
+    return [];
+  }
+  const prefix = new Float64Array(candles.length + 1);
+  const invalidCount = new Int32Array(candles.length + 1);
+  for (let i = 0; i < candles.length; i++) {
+    const c = candles[i];
+    const avgPrice = (c.open + c.high + c.low + c.close) / 4;
+    if (Number.isFinite(avgPrice)) {
+      prefix[i + 1] = prefix[i] + avgPrice;
+      invalidCount[i + 1] = invalidCount[i];
+    } else {
+      prefix[i + 1] = prefix[i];
+      invalidCount[i + 1] = invalidCount[i] + 1;
+    }
+  }
+  const result: LinePoint[] = [];
+  for (let i = period; i < candles.length; i++) {
+    if (invalidCount[i + 1] - invalidCount[i - period] !== 0) {
+      continue;
+    }
+    const prevSma = (prefix[i] - prefix[i - period]) / period;
+    const currSma = (prefix[i + 1] - prefix[i + 1 - period]) / period;
+    const raw = currSma - prevSma;
+    if (Number.isFinite(raw)) {
+      const value = Object.is(raw, -0) || raw === 0 ? 0 : raw;
+      result.push({
+        time: candles[i].time,
+        value,
+      });
+    }
+  }
+  return result;
+}
+
+export function calculateLineSMA(
+  points: readonly LinePoint[],
+  period: number
+): LinePoint[] {
+  if (period <= 0 || !Number.isInteger(period) || points.length < period) {
+    return [];
+  }
+  const prefix = new Float64Array(points.length + 1);
+  const invalidCount = new Int32Array(points.length + 1);
+  for (let i = 0; i < points.length; i++) {
+    const v = points[i].value;
+    if (Number.isFinite(v)) {
+      prefix[i + 1] = prefix[i] + v;
+      invalidCount[i + 1] = invalidCount[i];
+    } else {
+      prefix[i + 1] = prefix[i];
+      invalidCount[i + 1] = invalidCount[i] + 1;
+    }
+  }
+  const result: LinePoint[] = [];
+  for (let i = period - 1; i < points.length; i++) {
+    if (invalidCount[i + 1] - invalidCount[i + 1 - period] !== 0) {
+      continue;
+    }
+    const raw = (prefix[i + 1] - prefix[i + 1 - period]) / period;
+    if (Number.isFinite(raw)) {
+      const value = Object.is(raw, -0) || raw === 0 ? 0 : raw;
+      result.push({
+        time: points[i].time,
+        value,
+      });
+    }
+  }
+  return result;
+}
+
+export function computeMaSpeedAverages(
+  maSpeed: Record<NormPeriod, readonly LinePoint[]>,
+  overridePeriod: number | null
+): Record<NormPeriod, MaSpeedAverageSeries> {
+  const validOverride =
+    overridePeriod !== null && Number.isInteger(overridePeriod) && overridePeriod >= 1
+      ? overridePeriod
+      : null;
+  const buildFor = (period: NormPeriod): MaSpeedAverageSeries => {
+    const effectivePeriod = validOverride ?? period;
+    const points = calculateLineSMA(maSpeed[period], effectivePeriod);
+    return {
+      points,
+      byTime: new Map(points.map((pt) => [pt.time, pt.value])),
+      effectivePeriod,
+    };
+  };
+  return {
+    50: buildFor(50),
+    200: buildFor(200),
+    1000: buildFor(1000),
+  };
+}
+
 export function computeIndicators(candles: readonly Candle[]): ComputedIndicators {
   const heikinAshi = calculateHeikinAshi(candles);
   const sma20 = calculateSMA(candles, 20);
@@ -138,6 +245,9 @@ export function computeIndicators(candles: readonly Candle[]): ComputedIndicator
   const norm50 = calculateIndexNormalization(candles, 50);
   const norm200 = calculateIndexNormalization(candles, 200);
   const norm1000 = calculateIndexNormalization(candles, 1000);
+  const maSpeed50 = calculateMaSpeed(candles, 50);
+  const maSpeed200 = calculateMaSpeed(candles, 200);
+  const maSpeed1000 = calculateMaSpeed(candles, 1000);
 
   const heikinAshiByTime = new Map(heikinAshi.map((p) => [p.time, p]));
   const sma20ByTime = new Map(sma20.map((p) => [p.time, p.value]));
@@ -167,6 +277,18 @@ export function computeIndicators(candles: readonly Candle[]): ComputedIndicator
     1000: computeRollingLogStats(norm1000, 1000),
   };
 
+  const maSpeed: Record<NormPeriod, LinePoint[]> = {
+    50: maSpeed50,
+    200: maSpeed200,
+    1000: maSpeed1000,
+  };
+
+  const maSpeedByTime: Record<NormPeriod, Map<number, number>> = {
+    50: new Map(maSpeed50.map((p) => [p.time, p.value])),
+    200: new Map(maSpeed200.map((p) => [p.time, p.value])),
+    1000: new Map(maSpeed1000.map((p) => [p.time, p.value])),
+  };
+
   return {
     heikinAshi,
     heikinAshiByTime,
@@ -178,6 +300,8 @@ export function computeIndicators(candles: readonly Candle[]): ComputedIndicator
     norm200,
     norm1000,
     normBandStats,
+    maSpeed,
+    maSpeedByTime,
     lookup,
   };
 }
