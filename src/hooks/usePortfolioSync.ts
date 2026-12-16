@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, fetchPortfolio, savePortfolio } from "../api/client";
 import type {
+  CustomPortfolioInstrument,
   PortfolioDocument,
   PortfolioInterval,
   PortfolioStrategyParams,
@@ -17,6 +18,15 @@ import { extractAndStripPairFromUrl } from "../utils/urlState";
 export const PORTFOLIO_KEY_STORAGE_KEY = "fractanomics.portfolio.key";
 const KEY_CHARSET_RE = /^[A-Za-z0-9_-]{32,128}$/;
 
+export type PortfolioSyncOrigin = "none" | "load" | "save";
+
+export interface UsePortfolioSyncOptions {
+  getWorkspaceDefaults?: () => {
+    pinnedSymbols?: string[];
+    customInstruments?: CustomPortfolioInstrument[];
+  };
+}
+
 export interface PortfolioConflictState {
   pendingDocument: PortfolioDocument;
   message: string;
@@ -32,6 +42,7 @@ export interface PortfolioSyncControls {
   document: PortfolioDocument;
   version: string;
   syncStatus: PortfolioSyncStatus;
+  lastSyncOrigin: PortfolioSyncOrigin;
   syncError: string | null;
   conflictState: PortfolioConflictState | null;
   pairNotice: string | null;
@@ -55,6 +66,10 @@ export interface PortfolioSyncControls {
   }) => Promise<PortfolioMutationResult>;
   deleteInterval: (intervalId: string) => Promise<PortfolioMutationResult>;
   restoreDocument: (nextDocument: PortfolioDocument) => Promise<PortfolioMutationResult>;
+  updateWorkspacePrefs: (input: {
+    pinnedSymbols?: string[];
+    customInstruments?: CustomPortfolioInstrument[];
+  }) => Promise<PortfolioMutationResult>;
   connectExistingKey: (
     rawKey: string
   ) => Promise<{ ok: boolean; isEmpty?: boolean; error?: string }>;
@@ -123,7 +138,12 @@ function safeRemoveStoredKey(): void {
   }
 }
 
-export function usePortfolioSync(): PortfolioSyncControls {
+export function usePortfolioSync(
+  options: UsePortfolioSyncOptions = {}
+): PortfolioSyncControls {
+  const getWorkspaceDefaultsRef = useRef(options.getWorkspaceDefaults);
+  getWorkspaceDefaultsRef.current = options.getWorkspaceDefaults;
+
   const [initialBoot] = useState<{
     key: string | null;
     pairMessage: string | null;
@@ -161,6 +181,8 @@ export function usePortfolioSync(): PortfolioSyncControls {
   const [syncStatus, setSyncStatus] = useState<PortfolioSyncStatus>(() =>
     initialBoot.key ? "loading" : "local_only"
   );
+  const [lastSyncOrigin, setLastSyncOrigin] =
+    useState<PortfolioSyncOrigin>("none");
   const [syncError, setSyncError] = useState<string | null>(null);
   const [conflictState, setConflictState] =
     useState<PortfolioConflictState | null>(null);
@@ -226,6 +248,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
         setDocument(envelope.portfolio);
         setVersion(envelope.version);
         setConflictState(null);
+        setLastSyncOrigin("load");
         setSyncStatus("synced");
         setSyncError(null);
         return { ok: true };
@@ -248,6 +271,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
           setDocument(empty);
           setVersion("0");
           setConflictState(null);
+          setLastSyncOrigin("load");
           setSyncStatus("synced");
           setSyncError(null);
           return { ok: true };
@@ -276,7 +300,8 @@ export function usePortfolioSync(): PortfolioSyncControls {
 
   const enqueueMutation = useCallback(
     (
-      buildNextDoc: (prev: PortfolioDocument) => PortfolioDocument
+      buildNextDoc: (prev: PortfolioDocument) => PortfolioDocument,
+      seedWorkspaceDefaults = true
     ): Promise<PortfolioMutationResult> => {
       const task = async (): Promise<PortfolioMutationResult> => {
         if (conflictRef.current !== null) {
@@ -301,6 +326,32 @@ export function usePortfolioSync(): PortfolioSyncControls {
             error:
               err instanceof Error ? err.message : "Invalid portfolio change.",
           };
+        }
+
+        if (seedWorkspaceDefaults) {
+          const defaults = getWorkspaceDefaultsRef.current?.();
+          if (defaults) {
+            const needsPinned =
+              (!nextDoc.pinnedSymbols || nextDoc.pinnedSymbols.length === 0) &&
+              Array.isArray(defaults.pinnedSymbols) &&
+              defaults.pinnedSymbols.length > 0;
+            const needsCustom =
+              (!nextDoc.customInstruments ||
+                nextDoc.customInstruments.length === 0) &&
+              Array.isArray(defaults.customInstruments) &&
+              defaults.customInstruments.length > 0;
+            if (needsPinned || needsCustom) {
+              nextDoc = {
+                ...nextDoc,
+                ...(needsPinned
+                  ? { pinnedSymbols: [...defaults.pinnedSymbols!] }
+                  : {}),
+                ...(needsCustom
+                  ? { customInstruments: [...defaults.customInstruments!] }
+                  : {}),
+              };
+            }
+          }
         }
 
         const invariantError = validatePortfolioIntervalsInvariant(
@@ -335,6 +386,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
           setDocument(saved.portfolio);
           setVersion(saved.version);
           setConflictState(null);
+          setLastSyncOrigin("save");
           setSyncStatus("synced");
           setSyncError(null);
           return { ok: true };
@@ -408,6 +460,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
           updatedAt: nowIso,
         };
         return {
+          ...prev,
           schemaVersion: 1,
           updatedAt: nowIso,
           intervals: [...prev.intervals, nextInterval],
@@ -444,6 +497,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
           throw new Error("Selected portfolio interval was not found.");
         }
         return {
+          ...prev,
           schemaVersion: 1,
           updatedAt: nowIso,
           intervals: nextIntervals,
@@ -480,6 +534,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
           throw new Error("Selected portfolio interval was not found.");
         }
         return {
+          ...prev,
           schemaVersion: 1,
           updatedAt: nowIso,
           intervals: nextIntervals,
@@ -500,6 +555,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
           throw new Error("Selected portfolio interval was not found.");
         }
         return {
+          ...prev,
           schemaVersion: 1,
           updatedAt: nowIso,
           intervals: nextIntervals,
@@ -512,11 +568,54 @@ export function usePortfolioSync(): PortfolioSyncControls {
   const restoreDocument = useCallback(
     (nextDocument: PortfolioDocument) => {
       const nowIso = new Date().toISOString();
-      return enqueueMutation(() => ({
-        ...nextDocument,
-        schemaVersion: 1,
-        updatedAt: nowIso,
-      }));
+      return enqueueMutation(
+        () => ({
+          ...nextDocument,
+          schemaVersion: 1,
+          updatedAt: nowIso,
+        }),
+        false
+      );
+    },
+    [enqueueMutation]
+  );
+
+  const updateWorkspacePrefs = useCallback(
+    async (input: {
+      pinnedSymbols?: string[];
+      customInstruments?: CustomPortfolioInstrument[];
+    }): Promise<PortfolioMutationResult> => {
+      const nowIso = new Date().toISOString();
+      if (!keyRef.current) {
+        const nextDoc: PortfolioDocument = {
+          ...docRef.current,
+          schemaVersion: 1,
+          updatedAt: nowIso,
+          ...(input.pinnedSymbols !== undefined
+            ? { pinnedSymbols: [...input.pinnedSymbols] }
+            : {}),
+          ...(input.customInstruments !== undefined
+            ? { customInstruments: [...input.customInstruments] }
+            : {}),
+        };
+        docRef.current = nextDoc;
+        setDocument(nextDoc);
+        return { ok: true };
+      }
+      return enqueueMutation(
+        (prev) => ({
+          ...prev,
+          schemaVersion: 1,
+          updatedAt: nowIso,
+          ...(input.pinnedSymbols !== undefined
+            ? { pinnedSymbols: [...input.pinnedSymbols] }
+            : {}),
+          ...(input.customInstruments !== undefined
+            ? { customInstruments: [...input.customInstruments] }
+            : {}),
+        }),
+        false
+      );
     },
     [enqueueMutation]
   );
@@ -558,6 +657,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
         setDocument(envelope.portfolio);
         setVersion(envelope.version);
         setConflictState(null);
+        setLastSyncOrigin("load");
         setSyncStatus("synced");
         setSyncError(null);
         return { ok: true, isEmpty: envelope.portfolio.intervals.length === 0 };
@@ -581,6 +681,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
           setDocument(empty);
           setVersion("0");
           setConflictState(null);
+          setLastSyncOrigin("load");
           setSyncStatus("synced");
           setSyncError(null);
           return { ok: true, isEmpty: true };
@@ -610,6 +711,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
     setDocument(empty);
     setVersion("0");
     setConflictState(null);
+    setLastSyncOrigin("none");
     setSyncStatus("local_only");
     setSyncError(null);
   }, [abortAndBumpReadSeq]);
@@ -675,6 +777,7 @@ export function usePortfolioSync(): PortfolioSyncControls {
       setDocument(saved.portfolio);
       setVersion(saved.version);
       setConflictState(null);
+      setLastSyncOrigin("save");
       setSyncStatus("synced");
       setSyncError(null);
       return { ok: true };
@@ -718,26 +821,54 @@ export function usePortfolioSync(): PortfolioSyncControls {
     setPairNotice(null);
   }, []);
 
-  return {
-    portfolioKey,
-    document,
-    version,
-    syncStatus,
-    syncError,
-    conflictState,
-    pairNotice,
-    clearError,
-    clearPairNotice,
-    reloadFromServer,
-    addInterval,
-    updateActiveInterval,
-    closeActiveInterval,
-    deleteInterval,
-    restoreDocument,
-    connectExistingKey,
-    disconnectDevice,
-    resolveConflictReloadLatest,
-    resolveConflictOverwrite,
-    buildPairLink,
-  };
+  return useMemo(
+    () => ({
+      portfolioKey,
+      document,
+      version,
+      syncStatus,
+      lastSyncOrigin,
+      syncError,
+      conflictState,
+      pairNotice,
+      clearError,
+      clearPairNotice,
+      reloadFromServer,
+      addInterval,
+      updateActiveInterval,
+      closeActiveInterval,
+      deleteInterval,
+      restoreDocument,
+      updateWorkspacePrefs,
+      connectExistingKey,
+      disconnectDevice,
+      resolveConflictReloadLatest,
+      resolveConflictOverwrite,
+      buildPairLink,
+    }),
+    [
+      portfolioKey,
+      document,
+      version,
+      syncStatus,
+      lastSyncOrigin,
+      syncError,
+      conflictState,
+      pairNotice,
+      clearError,
+      clearPairNotice,
+      reloadFromServer,
+      addInterval,
+      updateActiveInterval,
+      closeActiveInterval,
+      deleteInterval,
+      restoreDocument,
+      updateWorkspacePrefs,
+      connectExistingKey,
+      disconnectDevice,
+      resolveConflictReloadLatest,
+      resolveConflictOverwrite,
+      buildPairLink,
+    ]
+  );
 }

@@ -1,24 +1,33 @@
-import { useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, Link2, Unlink2 } from "lucide-react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ChevronDown, ChevronUp, Link2, Plus, Unlink2 } from "lucide-react";
 import {
+  CORE_5_SYMBOLS,
   DEFAULT_STD_DEV_OPTION,
   SUPPORTED_INTERVALS,
+  type CatalogGroup,
+  type CatalogInstrument,
   type InfoGuideTab,
   type InstrumentSummary,
   type Interval,
   type PriceScaleModeOption,
+  type SearchResultItem,
   type StdDevOption,
   type ThemeMode,
 } from "../types/market";
 import {
+  COMPARATOR_PRESETS,
   ZOOM_RANGE_PRESETS,
   getAssetColor,
+  type ComparatorPreset,
   type ZoomRangePreset,
 } from "../utils/comparator";
+import { MAX_COMPARATOR_ASSETS } from "../utils/urlState";
+import { AssetPickerPopover } from "./AssetPickerPopover";
 import { StdDevSelector } from "./StdDevSelector";
 
 interface ComparatorToolbarProps {
   instruments: readonly InstrumentSummary[];
+  catalog?: readonly CatalogInstrument[];
   catalogSymbols: readonly string[];
   baseSymbol: string;
   selectedAssets: readonly string[];
@@ -31,6 +40,8 @@ interface ComparatorToolbarProps {
   theme: ThemeMode;
   onBaseChange: (nextBase: string) => void;
   onToggleAsset: (symbol: string) => void;
+  onSelectSearchResult?: (item: CatalogInstrument | SearchResultItem) => void;
+  onApplyPreset?: (preset: ComparatorPreset) => void;
   onSelectAllAssets: () => void;
   onClearAssets: () => void;
   onIntervalChange: (interval: Interval) => void;
@@ -49,8 +60,17 @@ const PRESET_LABELS: Readonly<Record<ZoomRangePreset, string>> = {
   ALL: "All",
 };
 
+const BASE_GROUP_ORDER: readonly { group: CatalogGroup; label: string }[] = [
+  { group: "indices", label: "Indices" },
+  { group: "commodities", label: "Commodities" },
+  { group: "etfs", label: "ETFs" },
+  { group: "crypto", label: "Crypto" },
+  { group: "crypto_etfs", label: "Crypto ETFs" },
+];
+
 export function ComparatorToolbar({
   instruments,
+  catalog = [],
   catalogSymbols,
   baseSymbol,
   selectedAssets,
@@ -63,6 +83,8 @@ export function ComparatorToolbar({
   theme,
   onBaseChange,
   onToggleAsset,
+  onSelectSearchResult,
+  onApplyPreset,
   onSelectAllAssets,
   onClearAssets,
   onIntervalChange,
@@ -73,21 +95,95 @@ export function ComparatorToolbar({
   onOpenGuide,
 }: ComparatorToolbarProps) {
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const addAssetButtonRef = useRef<HTMLButtonElement | null>(null);
+  const handleClosePicker = useCallback(() => setPickerOpen(false), []);
 
   const instrumentBySymbol = useMemo(
     () => new Map(instruments.map((inst) => [inst.symbol, inst])),
     [instruments]
   );
 
-  const selectedSet = useMemo(() => new Set(selectedAssets), [selectedAssets]);
-  const comparedCandidates = useMemo(
-    () => catalogSymbols.filter((sym) => sym !== baseSymbol),
-    [catalogSymbols, baseSymbol]
+  const catalogBySymbol = useMemo(
+    () => new Map(catalog.map((item) => [item.symbol, item])),
+    [catalog]
   );
 
-  const allSelected =
-    comparedCandidates.length > 0 &&
-    comparedCandidates.every((sym) => selectedSet.has(sym));
+  const effectiveCatalog = useMemo<CatalogInstrument[]>(() => {
+    if (catalog.length > 0) return [...catalog];
+    return catalogSymbols.map((sym) => {
+      const inst = instrumentBySymbol.get(sym);
+      return {
+        symbol: sym,
+        name: inst?.name ?? sym,
+        category: inst?.category ?? "Market",
+        group: inst?.group ?? "indices",
+        asset_class: inst?.asset_class ?? "equity_index",
+        currency: inst?.currency ?? "USD",
+        decimals: inst?.decimals ?? 2,
+        provider: inst?.provider ?? "market",
+        upstream_symbol: inst?.upstream_symbol ?? sym,
+        curated: true,
+      };
+    });
+  }, [catalog, catalogSymbols, instrumentBySymbol]);
+
+  const baseGroups = useMemo(() => {
+    if (catalog.length === 0) return null;
+    const grouped = new Map<CatalogGroup, string[]>();
+    const knownInGroup = new Set<string>();
+    for (const sym of catalogSymbols) {
+      const cat = catalogBySymbol.get(sym) ?? instrumentBySymbol.get(sym);
+      const grp = cat?.group;
+      if (grp) {
+        const list = grouped.get(grp) ?? [];
+        list.push(sym);
+        grouped.set(grp, list);
+        knownInGroup.add(sym);
+      }
+    }
+    const ungrouped = catalogSymbols.filter((s) => !knownInGroup.has(s));
+    return { grouped, ungrouped };
+  }, [catalog.length, catalogSymbols, catalogBySymbol, instrumentBySymbol]);
+
+  const selectedSet = useMemo(() => new Set(selectedAssets), [selectedAssets]);
+  const isExpandedUniverse = catalogSymbols.length > 6;
+
+  const visibleChipSymbols = useMemo(() => {
+    if (!isExpandedUniverse) {
+      return catalogSymbols.filter((sym) => sym !== baseSymbol);
+    }
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const pushIfCandidate = (sym: string) => {
+      if (sym === baseSymbol || seen.has(sym)) return;
+      seen.add(sym);
+      out.push(sym);
+    };
+    for (const sym of selectedAssets) pushIfCandidate(sym);
+    for (const sym of CORE_5_SYMBOLS) {
+      if (catalogSymbols.includes(sym)) pushIfCandidate(sym);
+    }
+    for (const sym of Object.keys(errorsBySymbol)) {
+      pushIfCandidate(sym);
+    }
+    return out;
+  }, [isExpandedUniverse, catalogSymbols, baseSymbol, selectedAssets, errorsBySymbol]);
+
+  const defaultResetCovered = useMemo(() => {
+    if (!isExpandedUniverse) {
+      const candidates = catalogSymbols.filter((s) => s !== baseSymbol);
+      return candidates.length > 0 && candidates.every((s) => selectedSet.has(s));
+    }
+    const coreNonBase = CORE_5_SYMBOLS.filter(
+      (s) => s !== baseSymbol && catalogSymbols.includes(s)
+    );
+    return (
+      coreNonBase.length > 0 &&
+      selectedAssets.length === coreNonBase.length &&
+      coreNonBase.every((s) => selectedSet.has(s))
+    );
+  }, [isExpandedUniverse, catalogSymbols, baseSymbol, selectedAssets.length, selectedSet]);
 
   return (
     <section
@@ -109,16 +205,49 @@ export function ComparatorToolbar({
               aria-label="Base asset"
               value={baseSymbol}
               onChange={(e) => onBaseChange(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="max-w-[230px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              {catalogSymbols.map((sym) => {
-                const inst = instrumentBySymbol.get(sym);
-                return (
-                  <option key={sym} value={sym}>
-                    {inst ? `${sym} — ${inst.name}` : sym}
-                  </option>
-                );
-              })}
+              {baseGroups ? (
+                <>
+                  {BASE_GROUP_ORDER.map(({ group, label }) => {
+                    const syms = baseGroups.grouped.get(group);
+                    if (!syms || syms.length === 0) return null;
+                    return (
+                      <optgroup key={group} label={label}>
+                        {syms.map((sym) => {
+                          const meta = catalogBySymbol.get(sym) ?? instrumentBySymbol.get(sym);
+                          return (
+                            <option key={sym} value={sym}>
+                              {meta ? `${sym} — ${meta.name}` : sym}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    );
+                  })}
+                  {baseGroups.ungrouped.length > 0 && (
+                    <optgroup label="Custom">
+                      {baseGroups.ungrouped.map((sym) => {
+                        const meta = catalogBySymbol.get(sym) ?? instrumentBySymbol.get(sym);
+                        return (
+                          <option key={sym} value={sym}>
+                            {meta ? `${sym} — ${meta.name}` : sym}
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
+                </>
+              ) : (
+                catalogSymbols.map((sym) => {
+                  const inst = instrumentBySymbol.get(sym);
+                  return (
+                    <option key={sym} value={sym}>
+                      {inst ? `${sym} — ${inst.name}` : sym}
+                    </option>
+                  );
+                })
+              )}
             </select>
           </div>
 
@@ -131,12 +260,14 @@ export function ComparatorToolbar({
           >
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
               Compare
+              {isExpandedUniverse ? ` (${selectedAssets.length}/${MAX_COMPARATOR_ASSETS})` : ""}
             </span>
-            {comparedCandidates.map((sym) => {
+            {visibleChipSymbols.map((sym) => {
               const active = selectedSet.has(sym);
               const color = getAssetColor(sym, theme);
               const errorMsg = errorsBySymbol[sym];
-              const instName = instrumentBySymbol.get(sym)?.name;
+              const instName =
+                catalogBySymbol.get(sym)?.name ?? instrumentBySymbol.get(sym)?.name;
               return (
                 <button
                   key={sym}
@@ -174,14 +305,27 @@ export function ComparatorToolbar({
               );
             })}
 
+            {isExpandedUniverse && (
+              <button
+                ref={addAssetButtonRef}
+                type="button"
+                data-testid="comparator-add-asset"
+                onClick={() => setPickerOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-dashed border-cyan-500/70 bg-cyan-50/60 dark:bg-cyan-950/30 text-cyan-800 dark:text-cyan-200 hover:bg-cyan-100/70 dark:hover:bg-cyan-900/40 text-xs font-medium transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Add Asset</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onSelectAllAssets}
-              disabled={allSelected}
+              disabled={defaultResetCovered}
               aria-label="Select all compared assets"
               className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-medium transition-colors"
             >
-              All
+              {isExpandedUniverse ? "Core 5" : "All"}
             </button>
             <button
               type="button"
@@ -192,8 +336,40 @@ export function ComparatorToolbar({
             >
               Clear
             </button>
+
+            {isExpandedUniverse && onApplyPreset && (
+              <div className="flex flex-wrap items-center gap-1 ml-1">
+                {COMPARATOR_PRESETS.filter((p) => p.id !== "core5").map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onApplyPreset(preset)}
+                    className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-600 dark:text-slate-300 hover:border-cyan-500 text-[11px] font-medium transition-colors"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
+
+        <AssetPickerPopover
+          open={pickerOpen}
+          onClose={handleClosePicker}
+          anchorEl={addAssetButtonRef.current}
+          catalog={effectiveCatalog}
+          selectedSymbols={selectedAssets}
+          excludedSymbols={[baseSymbol]}
+          maxSelected={MAX_COMPARATOR_ASSETS}
+          onSelectSymbol={(item) => {
+            if (onSelectSearchResult) {
+              onSelectSearchResult(item);
+            } else {
+              onToggleAsset(item.symbol);
+            }
+          }}
+        />
 
         <button
           type="button"

@@ -16,6 +16,8 @@ import {
 } from "../strategies/types";
 import type { Interval } from "../types/market";
 import {
+  formatAllocationChip,
+  formatMoneyInCurrency,
   formatPrice,
   formatSignedChange,
   formatSignedPercent,
@@ -37,6 +39,7 @@ type SortDirection = "asc" | "desc";
 
 interface StrategyPanelProps {
   symbol: string;
+  currency?: string;
   interval: Interval;
   decimals: number;
   params: Norm200StrategyParams;
@@ -54,11 +57,6 @@ interface StrategyPanelProps {
 }
 
 const DEFAULT_LEDGER_WINDOW = 100;
-
-function formatSignedDollars(val: number): string {
-  const sign = val > 0 ? "+" : val < 0 ? "-" : "";
-  return `${sign}$${formatPrice(Math.abs(val), 2)}`;
-}
 
 function statusMeta(status: CohortStatus): {
   label: string;
@@ -133,6 +131,7 @@ function matchesFilter(cohort: TradeCohort, filter: LedgerFilter): boolean {
 
 export function StrategyPanel({
   symbol,
+  currency = "USD",
   interval,
   decimals,
   params,
@@ -148,6 +147,8 @@ export function StrategyPanel({
   onClearStartDate,
   onOpenRulebook,
 }: StrategyPanelProps) {
+  const formatSignedCcy = (val: number) =>
+    formatMoneyInCurrency(val, currency, { signed: true });
   const [filter, setFilter] = useState<LedgerFilter>("all");
   const [sortCol, setSortCol] = useState<SortColumn>("cohort");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
@@ -405,10 +406,10 @@ export function StrategyPanel({
               type="button"
               data-testid="quick-alloc-chip"
               onClick={() => setEditingAlloc(true)}
-              title="Click to edit per-signal allocation ($)"
+              title={`Click to edit per-signal allocation (${currency})`}
               className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-[11px] font-mono tabular-nums text-slate-700 dark:text-slate-200 hover:border-cyan-500"
             >
-              <span>Alloc: ${params.allocation.toLocaleString("en-US")}</span>
+              <span>Alloc: {formatAllocationChip(params.allocation, currency)}</span>
               <Pencil className="w-3 h-3 text-slate-400" />
             </button>
           )}
@@ -417,7 +418,7 @@ export function StrategyPanel({
             type="button"
             data-testid="strategy-export-csv"
             disabled={cohorts.length === 0}
-            onClick={() => downloadStrategyCsv(validSimulation)}
+            onClick={() => downloadStrategyCsv(validSimulation, currency)}
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-slate-400 disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <Download className="w-3 h-3" />
@@ -451,7 +452,7 @@ export function StrategyPanel({
             Total Net PnL
           </div>
           <div className={`text-sm font-mono font-bold tabular-nums ${pnlColor}`}>
-            {formatSignedDollars(kpis.totalNetPnlDollars)}
+            {formatSignedCcy(kpis.totalNetPnlDollars)}
           </div>
           <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
             {formatSignedPercent(kpis.returnOnPeakCapitalPct)} peak cap
@@ -500,7 +501,7 @@ export function StrategyPanel({
                 : kpis.profitFactor.toFixed(2)}
           </div>
           <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            Fees: ${formatPrice(kpis.totalFeesDollars, 2)}
+            Fees: {formatMoneyInCurrency(kpis.totalFeesDollars, currency)}
           </div>
         </div>
 
@@ -515,8 +516,10 @@ export function StrategyPanel({
             {cohorts.length === 0
               ? "—"
               : kpis.maxDrawdownDollars < 0
-                ? `-$${formatPrice(Math.abs(kpis.maxDrawdownDollars), 2)}`
-                : "$0.00"}
+                ? formatMoneyInCurrency(kpis.maxDrawdownDollars, currency, {
+                    signed: true,
+                  })
+                : formatMoneyInCurrency(0, currency)}
           </div>
           <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
             {kpis.maxDrawdownPctOfPeakCapital < 0
@@ -534,15 +537,16 @@ export function StrategyPanel({
             {kpis.totalCohorts} trades
           </div>
           <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            Peak ×{kpis.maxConcurrentCohorts} ($
-            {kpis.peakCapitalDeployed.toLocaleString("en-US")}) • {kpis.openCohorts} open
+            Peak ×{kpis.maxConcurrentCohorts} (
+            {formatAllocationChip(kpis.peakCapitalDeployed, currency)}) •{" "}
+            {kpis.openCohorts} open
           </div>
         </div>
 
         <div
           title={
             bh.available
-              ? `Buy & Hold ${symbol} from ${bh.startIsoDate} to ${bh.endIsoDate} sized to Peak Capital ($${bh.capitalBasisDollars.toLocaleString("en-US")})`
+              ? `Buy & Hold ${symbol} from ${bh.startIsoDate} to ${bh.endIsoDate} sized to Peak Capital (${formatAllocationChip(bh.capitalBasisDollars, currency)})`
               : "No triggered cohorts to anchor Buy & Hold window"
           }
           className="col-span-2 md:col-span-1 p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800"
@@ -552,7 +556,7 @@ export function StrategyPanel({
           </div>
           <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
             {bh.available && bh.netPnlDollars !== null
-              ? formatSignedDollars(bh.netPnlDollars)
+              ? formatSignedCcy(bh.netPnlDollars)
               : "N/A"}
           </div>
           <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
@@ -879,11 +883,11 @@ export function StrategyPanel({
                                 <td className="px-2 py-2 font-mono tabular-nums text-slate-800 dark:text-slate-200">
                                   <div>{cohort.entryIsoDate}</div>
                                   <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                    ${formatPrice(cohort.entryPrice, decimals)}
+                                    {formatPrice(cohort.entryPrice, decimals)}
                                   </div>
                                 </td>
                                 <td className="px-2 py-2 font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                                  <div>${formatPrice(cohort.activeStopPrice, decimals)}</div>
+                                  <div>{formatPrice(cohort.activeStopPrice, decimals)}</div>
                                   <div className="text-[10px] text-slate-500 dark:text-slate-400 capitalize">
                                     {cohort.stopPhase}
                                   </div>
@@ -945,7 +949,7 @@ export function StrategyPanel({
                                             </span>
                                             <span>
                                               {leg.price !== null
-                                                ? `$${formatPrice(leg.price, decimals)}`
+                                                ? formatPrice(leg.price, decimals)
                                                 : "—"}
                                             </span>
                                             <span>{leg.pctOfInitial}%</span>
@@ -959,7 +963,7 @@ export function StrategyPanel({
                                               }
                                             >
                                               {leg.netPnlDollars !== null
-                                                ? formatSignedDollars(leg.netPnlDollars)
+                                                ? formatSignedCcy(leg.netPnlDollars)
                                                 : "—"}
                                             </span>
                                           </div>
@@ -1008,17 +1012,17 @@ export function StrategyPanel({
                                   : "text-rose-600 dark:text-rose-400"
                               }`}
                             >
-                              {formatSignedDollars(cohort.totalPnlDollars)} (
+                              {formatSignedCcy(cohort.totalPnlDollars)} (
                               {formatSignedPercent(cohort.roiPct)})
                             </span>
                           </div>
                           <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 flex items-center justify-between">
                             <span>
-                              In {cohort.entryIsoDate} @ $
+                              In {cohort.entryIsoDate} @{" "}
                               {formatPrice(cohort.entryPrice, decimals)}
                             </span>
                             <span>
-                              SL ${formatPrice(cohort.activeStopPrice, decimals)}
+                              SL {formatPrice(cohort.activeStopPrice, decimals)}
                             </span>
                           </div>
                           <div className="flex items-center gap-2">
@@ -1050,7 +1054,7 @@ export function StrategyPanel({
                                   <span>
                                     {leg.execIsoDate ?? leg.targetIsoDate ?? "—"} •{" "}
                                     {leg.price !== null
-                                      ? `$${formatPrice(leg.price, decimals)}`
+                                      ? formatPrice(leg.price, decimals)
                                       : "—"}
                                   </span>
                                 </div>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChartHeader } from "./components/ChartHeader";
 import {
   ChartEmptyState,
@@ -21,11 +21,15 @@ import { PortfolioPairModal } from "./components/PortfolioPairModal";
 import { PortfolioWorkspaceView } from "./components/PortfolioWorkspaceView";
 import { StrategyPanel } from "./components/StrategyPanel";
 import { StrategyToolbarControl } from "./components/StrategyToolbarControl";
-import { WatchlistRail } from "./components/WatchlistRail";
+import { WatchlistRail, type WatchlistTab } from "./components/WatchlistRail";
 import { useAppRoute } from "./hooks/useAppRoute";
 import { useCandleCache } from "./hooks/useCandleCache";
 import { useComparatorData } from "./hooks/useComparatorData";
 import { useMarketData } from "./hooks/useMarketData";
+import {
+  catalogToCustomInstrument,
+  usePinnedWatchlist,
+} from "./hooks/usePinnedWatchlist";
 import { usePortfolioSimulation } from "./hooks/usePortfolioSimulation";
 import { usePortfolioSync } from "./hooks/usePortfolioSync";
 import { useTheme } from "./hooks/useTheme";
@@ -40,13 +44,16 @@ import {
 import {
   DEFAULT_STD_DEV_OPTION,
   type Candle,
+  type CatalogInstrument,
   type ChartType,
   type CrosshairReadout,
   type InfoGuideTab,
   type NormPeriod,
   type PriceScaleModeOption,
+  type SearchResultItem,
   type StdDevOption,
 } from "./types/market";
+import type { CustomPortfolioInstrument } from "./types/portfolio";
 import { getActiveIntervalForSymbol } from "./utils/portfolioEngine";
 import {
   COMPARATOR_PERIODS,
@@ -74,6 +81,25 @@ const FALLBACK_CATALOG_SYMBOLS = [
   "BTCUSD",
 ] as const;
 
+const EMPTY_ALLOWED_SYMBOLS = new Set<string>();
+
+function customToCatalogInstrument(
+  item: CustomPortfolioInstrument
+): CatalogInstrument {
+  return {
+    symbol: item.symbol,
+    name: item.name,
+    category: item.category,
+    group: item.group,
+    asset_class: item.assetClass,
+    currency: item.currency,
+    decimals: item.decimals,
+    provider: item.provider,
+    upstream_symbol: item.upstreamSymbol,
+    curated: false,
+  };
+}
+
 export function App() {
   const { theme, toggleTheme } = useTheme();
   const {
@@ -88,10 +114,67 @@ export function App() {
   } = useAppRoute();
   const candleCache = useCandleCache();
 
+  const pinnedWatchlist = usePinnedWatchlist();
+  const pinnedWatchlistRef = useRef(pinnedWatchlist);
+  pinnedWatchlistRef.current = pinnedWatchlist;
+
+  const portfolioSync = usePortfolioSync({
+    getWorkspaceDefaults: () => ({
+      pinnedSymbols: pinnedWatchlistRef.current.pinnedSymbols,
+      customInstruments: pinnedWatchlistRef.current.customInstruments,
+    }),
+  });
+  const [watchlistTab, setWatchlistTab] = useState<WatchlistTab>("pinned");
+  const [knownCatalog, setKnownCatalog] = useState<CatalogInstrument[]>([]);
+
+  const customCatalogInstruments = useMemo(
+    () => pinnedWatchlist.customInstruments.map(customToCatalogInstrument),
+    [pinnedWatchlist.customInstruments]
+  );
+
+  const portfolioActiveSymbols = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const iv of portfolioSync.document.intervals) {
+      if (iv.status === "ACTIVE" && !seen.has(iv.symbol)) {
+        seen.add(iv.symbol);
+        out.push(iv.symbol);
+      }
+    }
+    return out;
+  }, [portfolioSync.document.intervals]);
+
+  const [activeSymbolShadow, setActiveSymbolShadow] = useState("US500");
+
+  const scopedQuoteSymbols = useMemo(() => {
+    if (knownCatalog.length <= 6) {
+      return undefined;
+    }
+    const set = new Set<string>();
+    set.add(activeSymbolShadow);
+    for (const sym of portfolioActiveSymbols) set.add(sym);
+    if (watchlistTab === "pinned") {
+      for (const sym of pinnedWatchlist.pinnedSymbols) set.add(sym);
+    } else if (watchlistTab !== "portfolio") {
+      for (const item of knownCatalog) {
+        if (item.group === watchlistTab) set.add(item.symbol);
+      }
+    }
+    return Array.from(set);
+  }, [
+    knownCatalog,
+    activeSymbolShadow,
+    portfolioActiveSymbols,
+    watchlistTab,
+    pinnedWatchlist.pinnedSymbols,
+  ]);
+
   const {
     activeSymbol,
     interval,
+    catalog,
     instruments,
+    quotesBySymbol,
     marketsLoading,
     marketsStale,
     marketsWarning,
@@ -105,18 +188,148 @@ export function App() {
     setActiveSymbol,
     setIntervalValue,
     refresh,
+    ensureMarketQuotes,
   } = useMarketData("US500", "1D", {
     loadCandlesEnabled: view === "terminal" && terminalView === "chart",
     candleCache,
+    scopedSymbols: scopedQuoteSymbols,
+    customInstruments: customCatalogInstruments,
   });
 
-  const instrumentsSymbolKey = instruments.map((inst) => inst.symbol).join(",");
-  const catalogSymbols = useMemo<string[]>(() => {
-    if (instrumentsSymbolKey) {
-      return instrumentsSymbolKey.split(",");
+  useEffect(() => {
+    setActiveSymbolShadow(activeSymbol);
+  }, [activeSymbol]);
+
+  useEffect(() => {
+    if (catalog.length > 0) {
+      setKnownCatalog(catalog);
     }
-    return [...FALLBACK_CATALOG_SYMBOLS];
-  }, [instrumentsSymbolKey]);
+  }, [catalog]);
+
+  // Apply server-synced pinned symbols & custom instruments only on remote load, without wiping Core 5 on legacy []
+  const appliedWorkspaceMarkerRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      portfolioSync.syncStatus !== "synced" ||
+      portfolioSync.lastSyncOrigin !== "load"
+    ) {
+      return;
+    }
+    const { pinnedSymbols, customInstruments, updatedAt } = portfolioSync.document;
+    const hasServerPinned =
+      Array.isArray(pinnedSymbols) && pinnedSymbols.length > 0;
+    const hasServerCustom =
+      Array.isArray(customInstruments) && customInstruments.length > 0;
+    if (!hasServerPinned && !hasServerCustom) return;
+    const marker = `${portfolioSync.portfolioKey ?? ""}:${portfolioSync.version}:${updatedAt}`;
+    if (appliedWorkspaceMarkerRef.current === marker) return;
+    appliedWorkspaceMarkerRef.current = marker;
+    pinnedWatchlist.replaceFromWorkspace(pinnedSymbols, customInstruments);
+  }, [
+    portfolioSync.syncStatus,
+    portfolioSync.lastSyncOrigin,
+    portfolioSync.portfolioKey,
+    portfolioSync.version,
+    portfolioSync.document,
+    pinnedWatchlist,
+  ]);
+
+  const catalogSymbolKey = useMemo(() => {
+    if (catalog.length > 0) {
+      return catalog.map((item) => item.symbol).join(",");
+    }
+    if (instruments.length > 0) {
+      return instruments.map((inst) => inst.symbol).join(",");
+    }
+    return FALLBACK_CATALOG_SYMBOLS.join(",");
+  }, [catalog, instruments]);
+
+  const catalogSymbols = useMemo<string[]>(
+    () => (catalogSymbolKey ? catalogSymbolKey.split(",") : [...FALLBACK_CATALOG_SYMBOLS]),
+    [catalogSymbolKey]
+  );
+
+  const registerNonCuratedMeta = useCallback(
+    (item: CatalogInstrument | SearchResultItem): CustomPortfolioInstrument[] | undefined => {
+      if (item.curated !== false) return undefined;
+      const custom = catalogToCustomInstrument(item);
+      pinnedWatchlist.addCustomInstrument(item);
+      const exists = pinnedWatchlist.customInstruments.some(
+        (c) => c.symbol === custom.symbol
+      );
+      return exists
+        ? pinnedWatchlist.customInstruments.map((c) =>
+            c.symbol === custom.symbol ? custom : c
+          )
+        : [...pinnedWatchlist.customInstruments, custom];
+    },
+    [pinnedWatchlist]
+  );
+
+  const handleTogglePin = useCallback(
+    (symbol: string) => {
+      const clean = symbol.trim().toUpperCase();
+      const nextPinned = pinnedWatchlist.pinnedSymbols.includes(clean)
+        ? pinnedWatchlist.pinnedSymbols.filter((s) => s !== clean)
+        : [...pinnedWatchlist.pinnedSymbols, clean];
+      pinnedWatchlist.togglePin(clean);
+      void portfolioSync.updateWorkspacePrefs({ pinnedSymbols: nextPinned });
+    },
+    [pinnedWatchlist, portfolioSync]
+  );
+
+  const handleRestoreCore5 = useCallback(() => {
+    const nextPinned = [...pinnedWatchlist.pinnedSymbols];
+    for (const core of FALLBACK_CATALOG_SYMBOLS) {
+      if (!nextPinned.includes(core)) {
+        nextPinned.unshift(core);
+      }
+    }
+    pinnedWatchlist.restoreCore5();
+    void portfolioSync.updateWorkspacePrefs({ pinnedSymbols: nextPinned });
+  }, [pinnedWatchlist, portfolioSync]);
+
+  const handleWatchlistSearchSelect = useCallback(
+    (item: SearchResultItem) => {
+      const nextCustom = registerNonCuratedMeta(item);
+      const clean = item.symbol.trim().toUpperCase();
+      const nextPinned = pinnedWatchlist.pinnedSymbols.includes(clean)
+        ? pinnedWatchlist.pinnedSymbols
+        : [...pinnedWatchlist.pinnedSymbols, clean];
+      pinnedWatchlist.pinSymbol(clean, item);
+      void portfolioSync.updateWorkspacePrefs({
+        pinnedSymbols: nextPinned,
+        ...(nextCustom ? { customInstruments: nextCustom } : {}),
+      });
+      void ensureMarketQuotes([clean]);
+      setActiveSymbol(clean);
+      setWatchlistTab("pinned");
+      if (terminalView === "portfolio") {
+        setTerminalView("chart");
+      }
+    },
+    [
+      registerNonCuratedMeta,
+      pinnedWatchlist,
+      portfolioSync,
+      ensureMarketQuotes,
+      setActiveSymbol,
+      terminalView,
+      setTerminalView,
+    ]
+  );
+
+  const handleComparatorSearchSelect = useCallback(
+    (item: CatalogInstrument | SearchResultItem) => {
+      const nextCustom = registerNonCuratedMeta(item);
+      if (nextCustom) {
+        void portfolioSync.updateWorkspacePrefs({
+          customInstruments: nextCustom,
+        });
+      }
+    },
+    [registerNonCuratedMeta, portfolioSync]
+  );
 
   const strategyEnabled = terminalStrategy.strategyId !== null;
   const strategyParams = useMemo(
@@ -124,7 +337,6 @@ export function App() {
     [terminalStrategy]
   );
 
-  const portfolioSync = usePortfolioSync();
   const portfolioSim = usePortfolioSimulation({
     document: portfolioSync.document,
     instruments,
@@ -176,18 +388,77 @@ export function App() {
     return () => controller.abort();
   }, [candleCache, membershipDialogSymbol, portfolioSim.candlesBySymbol, refreshTick]);
 
+  const watchlistStrategySymbols = useMemo(() => {
+    if (catalog.length <= 6 && pinnedWatchlist.customInstruments.length === 0) {
+      return catalogSymbols;
+    }
+    const set = new Set<string>();
+    if (watchlistTab === "pinned") {
+      for (const sym of pinnedWatchlist.pinnedSymbols) set.add(sym);
+    } else if (watchlistTab === "portfolio") {
+      for (const sym of portfolioActiveSymbols) set.add(sym);
+    } else {
+      for (const item of catalog) {
+        if (item.group === watchlistTab) set.add(item.symbol);
+      }
+    }
+    set.add(activeSymbol);
+    return Array.from(set);
+  }, [
+    catalog,
+    catalogSymbols,
+    pinnedWatchlist.customInstruments.length,
+    pinnedWatchlist.pinnedSymbols,
+    watchlistTab,
+    portfolioActiveSymbols,
+    activeSymbol,
+  ]);
+
   const watchlistStrategy = useWatchlistStrategy({
     enabled: view === "terminal" && strategyEnabled,
     strategyId: terminalStrategy.strategyId,
     params: strategyParams,
-    symbols: catalogSymbols,
+    symbols: watchlistStrategySymbols,
     refreshTick,
     candleCache,
   });
 
+  const effectiveComparatorBase = useMemo(() => {
+    if (catalogSymbols.includes(comparator.base)) {
+      return comparator.base;
+    }
+    if (catalogSymbols.includes("US500")) {
+      return "US500";
+    }
+    return catalogSymbols[0] ?? comparator.base;
+  }, [catalogSymbols, comparator.base]);
+
+  const effectiveComparatorAssetsKey = useMemo(
+    () =>
+      resolveSelectedAssets(
+        comparator.assets,
+        effectiveComparatorBase,
+        catalogSymbols
+      ).join(","),
+    [comparator.assets, effectiveComparatorBase, catalogSymbols]
+  );
+
+  const effectiveComparatorAssets = useMemo(
+    () =>
+      effectiveComparatorAssetsKey
+        ? effectiveComparatorAssetsKey.split(",")
+        : [],
+    [effectiveComparatorAssetsKey]
+  );
+
+  const comparatorFetchSymbols = useMemo(
+    () => [effectiveComparatorBase, ...effectiveComparatorAssets],
+    [effectiveComparatorBase, effectiveComparatorAssets]
+  );
+
   const comparatorData = useComparatorData({
     enabled: view === "comparator",
-    symbols: catalogSymbols,
+    symbols: comparatorFetchSymbols,
     interval: comparator.interval,
     refreshTick,
   });
@@ -233,9 +504,22 @@ export function App() {
     () => instruments.find((item) => item.symbol === activeSymbol),
     [instruments, activeSymbol]
   );
+  const activeCatalogMeta = useMemo(
+    () => catalog.find((item) => item.symbol === activeSymbol),
+    [catalog, activeSymbol]
+  );
 
   const candles = useMemo(() => candlesData?.candles ?? [], [candlesData]);
-  const decimals = activeInstrument?.decimals ?? candlesData?.decimals ?? 2;
+  const decimals =
+    activeInstrument?.decimals ??
+    candlesData?.decimals ??
+    activeCatalogMeta?.decimals ??
+    2;
+  const activeCurrency =
+    activeInstrument?.currency ??
+    candlesData?.currency ??
+    activeCatalogMeta?.currency ??
+    "USD";
 
   const indicators = useMemo(() => computeIndicators(candles), [candles]);
   const maSpeedAverages = useMemo(
@@ -596,26 +880,6 @@ export function App() {
       !activeWatchlistStrategy ||
       (candlesLoading && interval === "1D"));
 
-  const effectiveComparatorBase = useMemo(() => {
-    if (catalogSymbols.includes(comparator.base)) {
-      return comparator.base;
-    }
-    if (catalogSymbols.includes("US500")) {
-      return "US500";
-    }
-    return catalogSymbols[0] ?? comparator.base;
-  }, [catalogSymbols, comparator.base]);
-
-  const effectiveComparatorAssets = useMemo(
-    () =>
-      resolveSelectedAssets(
-        comparator.assets,
-        effectiveComparatorBase,
-        catalogSymbols
-      ),
-    [comparator.assets, effectiveComparatorBase, catalogSymbols]
-  );
-
   const comparatorDataset = useMemo(
     () =>
       view === "comparator"
@@ -910,17 +1174,43 @@ export function App() {
     [terminalStrategy, terminalView]
   );
 
-  const allowedSymbolsSet = useMemo(
-    () => new Set(catalogSymbols.map((s) => s.trim().toUpperCase())),
-    [catalogSymbols]
+  const dialogInstrument = useMemo(() => {
+    if (!membershipDialogSymbol) return null;
+    const live = instruments.find((i) => i.symbol === membershipDialogSymbol);
+    if (live) return live;
+    const meta = catalog.find((c) => c.symbol === membershipDialogSymbol);
+    if (!meta) return null;
+    return {
+      symbol: meta.symbol,
+      name: meta.name,
+      category: meta.category,
+      provider: meta.provider,
+      upstream_symbol: meta.upstream_symbol,
+      decimals: meta.decimals,
+      currency: meta.currency,
+      group: meta.group,
+      asset_class: meta.asset_class,
+      price: 0,
+      change: 0,
+      change_percent: 0,
+      updated_at: "",
+      stale: false,
+    };
+  }, [instruments, catalog, membershipDialogSymbol]);
+
+  const workspaceDocument = useMemo(
+    () => ({
+      ...portfolioSync.document,
+      pinnedSymbols: pinnedWatchlist.pinnedSymbols,
+      customInstruments: pinnedWatchlist.customInstruments,
+    }),
+    [
+      portfolioSync.document,
+      pinnedWatchlist.pinnedSymbols,
+      pinnedWatchlist.customInstruments,
+    ]
   );
-  const dialogInstrument = useMemo(
-    () =>
-      membershipDialogSymbol
-        ? instruments.find((i) => i.symbol === membershipDialogSymbol) ?? null
-        : null,
-    [instruments, membershipDialogSymbol]
-  );
+
   const dialogActiveInterval = useMemo(
     () =>
       membershipDialogSymbol
@@ -954,6 +1244,7 @@ export function App() {
       {view === "comparator" ? (
         <ComparatorView
           instruments={instruments}
+          catalog={catalog}
           catalogSymbols={catalogSymbols}
           marketsLoading={marketsLoading}
           marketsError={marketsError}
@@ -966,6 +1257,7 @@ export function App() {
           dataset={comparatorDataset ?? undefined}
           escapeDisabled={infoDrawerOpen}
           onUpdateComparator={updateComparator}
+          onSelectSearchResult={handleComparatorSearchSelect}
           onRetryFailed={comparatorData.retryFailed}
           onRefreshAll={refresh}
           onOpenGuide={handleOpenGuide}
@@ -975,6 +1267,14 @@ export function App() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             <WatchlistRail
               instruments={instruments}
+              catalog={catalog}
+              quotesBySymbol={quotesBySymbol}
+              pinnedSymbols={pinnedWatchlist.pinnedSymbols}
+              activeTab={watchlistTab}
+              onTabChange={setWatchlistTab}
+              onTogglePin={handleTogglePin}
+              onSelectSearchResult={handleWatchlistSearchSelect}
+              onRestoreCore5={handleRestoreCore5}
               activeSymbol={activeSymbol}
               loading={marketsLoading}
               error={marketsError}
@@ -1002,7 +1302,8 @@ export function App() {
               <PortfolioWorkspaceView
                 theme={theme}
                 instruments={instruments}
-                document={portfolioSync.document}
+                catalog={catalog}
+                document={workspaceDocument}
                 analytics={portfolioSim.analytics}
                 version={portfolioSync.version}
                 syncStatus={portfolioSync.syncStatus}
@@ -1041,10 +1342,13 @@ export function App() {
                 loading={showChartLoading}
                 error={candlesError}
                 isStale={isStale}
-                provider={candlesData?.provider}
-                upstreamSymbol={candlesData?.upstream_symbol}
-                category={candlesData?.category}
+                provider={candlesData?.provider ?? activeCatalogMeta?.provider}
+                upstreamSymbol={
+                  candlesData?.upstream_symbol ?? activeCatalogMeta?.upstream_symbol
+                }
+                category={candlesData?.category ?? activeCatalogMeta?.category}
                 decimals={decimals}
+                currency={activeCurrency}
               />
 
               <ChartToolbar
@@ -1090,6 +1394,7 @@ export function App() {
                 strategyControl={
                   <StrategyToolbarControl
                     strategyId={terminalStrategy.strategyId}
+                    currency={activeCurrency}
                     params={strategyParams}
                     layers={strategyLayers}
                     isDrifted={strategyDrifted}
@@ -1263,6 +1568,7 @@ export function App() {
               {strategyEnabled && (
                 <StrategyPanel
                   symbol={activeSymbol}
+                  currency={activeCurrency}
                   interval={interval}
                   decimals={decimals}
                   params={strategyParams}
@@ -1330,12 +1636,25 @@ export function App() {
         portfolioKey={portfolioSync.portfolioKey}
         version={portfolioSync.version}
         syncStatus={portfolioSync.syncStatus}
-        document={portfolioSync.document}
-        allowedSymbols={allowedSymbolsSet}
+        document={workspaceDocument}
+        allowedSymbols={EMPTY_ALLOWED_SYMBOLS}
         onClose={() => setPairModalOpen(false)}
         onBuildPairLink={portfolioSync.buildPairLink}
         onConnectKey={portfolioSync.connectExistingKey}
-        onRestoreBackup={portfolioSync.restoreDocument}
+        onRestoreBackup={async (nextDoc) => {
+          const res = await portfolioSync.restoreDocument(nextDoc);
+          if (
+            res.ok &&
+            (nextDoc.pinnedSymbols !== undefined ||
+              nextDoc.customInstruments !== undefined)
+          ) {
+            pinnedWatchlist.replaceFromWorkspace(
+              nextDoc.pinnedSymbols,
+              nextDoc.customInstruments
+            );
+          }
+          return res;
+        }}
         onDisconnectDevice={portfolioSync.disconnectDevice}
       />
 

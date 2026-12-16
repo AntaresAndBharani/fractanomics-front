@@ -14,11 +14,13 @@ import {
   type Norm200StrategyParams,
   type StrategyId,
 } from "../strategies/types";
+import { formatAllocationChip } from "../utils/format";
 import { acquireBodyScrollLock } from "../utils/scrollLock";
 import type { StrategyLayerVisibility } from "../utils/strategyPrimitive";
 
 interface StrategyToolbarControlProps {
   strategyId: StrategyId | null;
+  currency?: string;
   params: Norm200StrategyParams;
   layers: StrategyLayerVisibility;
   isDrifted: boolean;
@@ -158,6 +160,7 @@ function validateAndParseDraft(draft: DraftFields): {
 
 export function StrategyToolbarControl({
   strategyId,
+  currency = "USD",
   params,
   layers,
   isDrifted,
@@ -565,7 +568,9 @@ export function StrategyToolbarControl({
                   htmlFor="strat-param-allocation"
                   className="text-[11px] font-medium text-slate-700 dark:text-slate-300"
                 >
-                  Allocation / Signal ($)
+                  {currency === "USD"
+                    ? "Allocation / Signal ($)"
+                    : `Allocation / Signal (${currency})`}
                 </label>
                 <div className="flex items-center gap-1">
                   {ALLOCATION_PRESETS.map((preset) => (
@@ -583,7 +588,7 @@ export function StrategyToolbarControl({
                           : "border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                       }`}
                     >
-                      ${preset.toLocaleString("en-US")}
+                      {formatAllocationChip(preset, currency)}
                     </button>
                   ))}
                 </div>

@@ -1,4 +1,5 @@
 import {
+  CORE_5_SYMBOLS,
   DEFAULT_STD_DEV_OPTION,
   STD_DEV_MULTIPLIERS,
   SUPPORTED_INTERVALS,
@@ -13,6 +14,8 @@ import {
   type Norm200StrategyParams,
   type StrategyId,
 } from "../strategies/types";
+
+export const MAX_COMPARATOR_ASSETS = 8;
 
 export type AppView = "terminal" | "comparator";
 export type TerminalPaneMode = "chart" | "portfolio";
@@ -62,15 +65,19 @@ export const DEFAULT_TERMINAL_STRATEGY_STATE: TerminalStrategyUrlState = {
   ledger: false,
 };
 
-const SYMBOL_RE = /^[A-Z0-9._-]+$/;
+const SYMBOL_RE = /^[A-Z0-9._^=-]{1,24}$/;
 
-function normalizeSymbol(raw: string | null): string | null {
+export function normalizeComparatorSymbol(raw: string | null): string | null {
   if (!raw) return null;
   const cleaned = raw.trim().toUpperCase();
-  if (!cleaned || !SYMBOL_RE.test(cleaned)) {
+  if (!cleaned || cleaned.includes("..") || !SYMBOL_RE.test(cleaned)) {
     return null;
   }
   return cleaned;
+}
+
+function normalizeSymbol(raw: string | null): string | null {
+  return normalizeComparatorSymbol(raw);
 }
 
 function parseIntervalParam(raw: string | null): Interval {
@@ -117,6 +124,9 @@ function parseAssetsParam(raw: string | null, base: string): string[] | null {
     if (sym && sym !== base && !seen.has(sym)) {
       seen.add(sym);
       parsed.push(sym);
+      if (parsed.length >= MAX_COMPARATOR_ASSETS) {
+        break;
+      }
     }
   }
   return parsed.length > 0 ? parsed : null;
@@ -276,7 +286,17 @@ export function resolveSelectedAssets(
   catalogSymbols: readonly string[]
 ): string[] {
   if (assetsParam === null) {
-    return catalogSymbols.filter((sym) => sym !== base);
+    const coreNonBase = CORE_5_SYMBOLS.filter(
+      (sym) =>
+        sym !== base &&
+        (catalogSymbols.length === 0 || catalogSymbols.includes(sym))
+    );
+    if (coreNonBase.length > 0) {
+      return coreNonBase.slice(0, MAX_COMPARATOR_ASSETS);
+    }
+    return catalogSymbols
+      .filter((sym) => sym !== base)
+      .slice(0, MAX_COMPARATOR_ASSETS);
   }
   const seen = new Set<string>();
   const catalogSet = catalogSymbols.length > 0 ? new Set(catalogSymbols) : null;
@@ -291,6 +311,9 @@ export function resolveSelectedAssets(
     }
     seen.add(sym);
     resolved.push(sym);
+    if (resolved.length >= MAX_COMPARATOR_ASSETS) {
+      break;
+    }
   }
   return resolved;
 }
@@ -321,17 +344,28 @@ export function buildLocationHref(
       if (sym && sym !== base && !seen.has(sym)) {
         seen.add(sym);
         filtered.push(sym);
+        if (filtered.length >= MAX_COMPARATOR_ASSETS) {
+          break;
+        }
       }
     }
 
     if (filtered.length === 0) {
       params.set("assets", "none");
     } else if (catalogSymbols && catalogSymbols.length > 0) {
-      const allNonBase = catalogSymbols.filter((s) => s !== base);
+      const coreDefaults = CORE_5_SYMBOLS.filter(
+        (s) => s !== base && catalogSymbols.includes(s)
+      );
+      const defaultNonBase =
+        coreDefaults.length > 0
+          ? coreDefaults
+          : catalogSymbols.filter((s) => s !== base).slice(0, MAX_COMPARATOR_ASSETS);
       const selectedSet = new Set(filtered);
-      const coversAll =
-        allNonBase.length > 0 && allNonBase.every((sym) => selectedSet.has(sym));
-      if (!coversAll) {
+      const coversDefault =
+        defaultNonBase.length > 0 &&
+        filtered.length === defaultNonBase.length &&
+        defaultNonBase.every((sym) => selectedSet.has(sym));
+      if (!coversDefault) {
         params.set("assets", filtered.join(","));
       }
     } else {

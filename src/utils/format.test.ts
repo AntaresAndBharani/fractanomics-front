@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   epochSecondsToIsoDate,
+  formatAllocationChip,
   formatHistorySpan,
+  formatMoneyInCurrency,
   formatPrice,
   formatRatio,
   formatSignedChange,
@@ -97,5 +99,18 @@ describe("format utilities", () => {
 
     expect(formatUtcTimeOnly("2026-12-10T19:05:12Z")).toBe("19:05:12 UTC");
     expect(formatUtcTimeOnly("invalid")).toBe("—");
+  });
+
+  it("formats native currency amounts and allocation chips cleanly", () => {
+    expect(formatMoneyInCurrency(1234.56, "USD")).toBe("$1,234.56");
+    expect(formatMoneyInCurrency(1234.56, "USD", { signed: true })).toBe("+$1,234.56");
+    expect(formatMoneyInCurrency(-45, "USD", { signed: true })).toBe("-$45.00");
+    expect(formatMoneyInCurrency(1234.56, "EUR")).toBe("1,234.56 EUR");
+    expect(formatMoneyInCurrency(-88.5, "EUR", { signed: true })).toBe("-88.50 EUR");
+    expect(formatMoneyInCurrency(15000, "JPY", { decimals: 0 })).toBe("15,000 JPY");
+
+    expect(formatAllocationChip(5000, "USD")).toBe("$5,000");
+    expect(formatAllocationChip(5000, "EUR")).toBe("5,000 EUR");
+    expect(formatAllocationChip(1000, "JPY")).toBe("1,000 JPY");
   });
 });

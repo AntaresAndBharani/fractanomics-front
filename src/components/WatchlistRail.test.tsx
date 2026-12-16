@@ -1,8 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import type { Candle, Interval } from "../types/market";
 import { isoDateToEpochSeconds } from "../utils/format";
+import { WatchlistRail } from "./WatchlistRail";
 
 vi.mock("lightweight-charts", () => {
   const noop = () => {};
@@ -199,5 +201,178 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
         "portfolio-toggle-US500"
       )
     ).not.toBeInTheDocument();
+  });
+
+  it("supports categorized tabs, currency badges, and sibling Star/Pin toggles across 108-asset catalog", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const onTogglePin = vi.fn();
+
+    const catalog = [
+      {
+        symbol: "US500",
+        name: "S&P 500",
+        category: "US Equities",
+        group: "indices" as const,
+        asset_class: "equity_index" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "^GSPC",
+      },
+      {
+        symbol: "IBEX35",
+        name: "IBEX 35 Spain",
+        category: "Europe Equities",
+        group: "indices" as const,
+        asset_class: "equity_index" as const,
+        currency: "EUR",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "^IBEX",
+      },
+      {
+        symbol: "NATGAS",
+        name: "Natural Gas Futures",
+        category: "Energy",
+        group: "commodities" as const,
+        asset_class: "continuous_futures" as const,
+        currency: "USD",
+        decimals: 3,
+        provider: "yahoo",
+        upstream_symbol: "NG=F",
+      },
+    ];
+
+    render(
+      <WatchlistRail
+        instruments={[
+          {
+            symbol: "US500",
+            name: "S&P 500",
+            category: "US Equities",
+            provider: "yahoo",
+            upstream_symbol: "^GSPC",
+            decimals: 2,
+            currency: "USD",
+            price: 6050,
+            change: 15,
+            change_percent: 0.25,
+            updated_at: "2026-12-16T00:00:00Z",
+            stale: false,
+          },
+        ]}
+        catalog={catalog}
+        pinnedSymbols={["US500"]}
+        activeSymbol="US500"
+        loading={false}
+        error={null}
+        onSelectSymbol={onSelect}
+        onTogglePin={onTogglePin}
+      />
+    );
+
+    expect(screen.getByTestId("watchlist-tab-pinned")).toHaveTextContent("Pinned (1)");
+    expect(screen.getByTestId("watchlist-tab-indices")).toHaveTextContent("Indices (2)");
+    expect(screen.getByTestId("watchlist-tab-commodities")).toHaveTextContent("Commodities (1)");
+
+    // Switch to Indices tab -> reveals IBEX35 with EUR badge and sibling Star button
+    await user.click(screen.getByTestId("watchlist-tab-indices"));
+    expect(screen.getByTestId("watchlist-currency-IBEX35")).toHaveTextContent("EUR");
+
+    await user.click(screen.getByTestId("pin-toggle-IBEX35"));
+    expect(onTogglePin).toHaveBeenCalledWith("IBEX35");
+  });
+
+  it("does not re-fetch /api/v1/markets/search when parent rerenders with new onSelectSearchResult identity and caps input length", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            query: "IBEX",
+            count: 1,
+            results: [
+              {
+                symbol: "LYXIB.MC",
+                name: "Lyxor IBEX 35 ETF",
+                category: "ETF",
+                group: "etfs",
+                asset_class: "etf",
+                currency: "EUR",
+                decimals: 2,
+                provider: "yahoo",
+                upstream_symbol: "LYXIB.MC",
+                curated: false,
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const catalog = [
+      {
+        symbol: "US500",
+        name: "S&P 500",
+        category: "US Equities",
+        group: "indices" as const,
+        asset_class: "equity_index" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "^GSPC",
+      },
+      {
+        symbol: "IBEX35",
+        name: "IBEX 35 Spain",
+        category: "Europe Equities",
+        group: "indices" as const,
+        asset_class: "equity_index" as const,
+        currency: "EUR",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "^IBEX",
+      },
+    ];
+
+    const { rerender } = render(
+      <WatchlistRail
+        instruments={[]}
+        catalog={catalog}
+        pinnedSymbols={["US500"]}
+        activeSymbol="US500"
+        loading={false}
+        error={null}
+        onSelectSymbol={vi.fn()}
+        onSelectSearchResult={() => {}}
+      />
+    );
+
+    const input = screen.getByTestId("watchlist-search-input");
+    expect(input).toHaveAttribute("maxLength", "64");
+
+    await user.type(input, "LYX");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    // Parent ticks (e.g. countdown) creating a fresh inline callback -> must NOT re-fetch
+    rerender(
+      <WatchlistRail
+        instruments={[]}
+        catalog={catalog}
+        pinnedSymbols={["US500"]}
+        activeSymbol="US500"
+        loading={false}
+        error={null}
+        onSelectSymbol={vi.fn()}
+        onSelectSearchResult={() => {}}
+      />
+    );
+
+    await new Promise((r) => setTimeout(r, 320));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 });

@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   fetchCandles,
+  fetchCatalog,
   fetchMarkets,
   fetchPortfolio,
   savePortfolio,
+  searchMarkets,
 } from "./client";
 import type { PortfolioDocument } from "../types/portfolio";
 
@@ -171,6 +173,48 @@ describe("API client", () => {
           "If-Match": '"12"',
         }),
       })
+    );
+  });
+
+  it("fetches curated catalog, live search results, and scoped ?symbols= quotes", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/markets/catalog")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ count: 1, instruments: [] }), { status: 200 })
+        );
+      }
+      if (url.includes("/markets/search")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ query: "IBEX", results: [] }), { status: 200 })
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ updated_at: "2026-12-16T00:00:00Z", stale: false, instruments: [] }),
+          { status: 200 }
+        )
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchCatalog();
+    await searchMarkets("IBEX", 15);
+    await fetchMarkets({ symbols: ["US500", "IBEX35", "NATGAS"] });
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/markets/catalog",
+      expect.objectContaining({ method: "GET" })
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/markets/search?q=IBEX&limit=15",
+      expect.objectContaining({ method: "GET" })
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "/api/v1/markets?symbols=US500%2CIBEX35%2CNATGAS",
+      expect.objectContaining({ method: "GET" })
     );
   });
 });

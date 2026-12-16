@@ -19,7 +19,12 @@ import type {
   PortfolioInterval,
   PortfolioStrategyParams,
 } from "../types/portfolio";
-import { epochSecondsToIsoDate, formatPrice, formatSignedChange } from "../utils/format";
+import {
+  epochSecondsToIsoDate,
+  formatAllocationChip,
+  formatMoneyInCurrency,
+  formatPrice,
+} from "../utils/format";
 import {
   defaultPortfolioStrategyParams,
   getMinAllowedStartDate,
@@ -188,6 +193,7 @@ export function PortfolioMembershipDialog({
     const timeStopBars = Number(timeStopStr);
     const reArmDepth = Number(reArmStr);
 
+    const assetCurrency = instrument?.currency ?? "USD";
     if (
       allocationStr.trim() === "" ||
       !Number.isFinite(alloc) ||
@@ -197,7 +203,7 @@ export function PortfolioMembershipDialog({
       return {
         valid: false,
         params: defaultPortfolioStrategyParams(),
-        error: `Allocation must be between $${NORM200_PARAM_LIMITS.allocation.min} and $${NORM200_PARAM_LIMITS.allocation.max.toLocaleString("en-US")}.`,
+        error: `Allocation must be between ${formatAllocationChip(NORM200_PARAM_LIMITS.allocation.min, assetCurrency)} and ${formatMoneyInCurrency(NORM200_PARAM_LIMITS.allocation.max, assetCurrency, { decimals: 0 })}.`,
       };
     }
     if (
@@ -286,6 +292,7 @@ export function PortfolioMembershipDialog({
     addedAt,
     allocationStr,
     feePctStr,
+    instrument?.currency,
     minAllowedStartDate,
     reArmStr,
     slPctStr,
@@ -491,7 +498,7 @@ export function PortfolioMembershipDialog({
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
               {instrument ? `${instrument.name} (${instrument.upstream_symbol})` : symbol}
               {instrument
-                ? ` • Live Quote: ${formatPrice(instrument.price, decimals)}`
+                ? ` • Live Quote: ${formatPrice(instrument.price, decimals)} ${instrument.currency ?? "USD"}`
                 : ""}
             </p>
           </div>
@@ -518,7 +525,9 @@ export function PortfolioMembershipDialog({
                 htmlFor="portfolio-alloc-input"
                 className="text-xs font-medium text-slate-700 dark:text-slate-200"
               >
-                Allocation per Signal Cohort ($)
+                {(instrument?.currency ?? "USD") === "USD"
+                  ? "Allocation per Signal Cohort ($)"
+                  : `Allocation per Signal Cohort (${instrument?.currency ?? "USD"})`}
               </label>
               <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
                 OPEN ×2 deploys 2× alloc
@@ -536,7 +545,7 @@ export function PortfolioMembershipDialog({
                       : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600"
                   }`}
                 >
-                  ${preset.toLocaleString("en-US")}
+                  {formatAllocationChip(preset, instrument?.currency ?? "USD")}
                 </button>
               ))}
             </div>
@@ -811,7 +820,11 @@ export function PortfolioMembershipDialog({
                             : "text-rose-600 dark:text-rose-400"
                         }
                       >
-                        ${formatSignedChange(closePreview.simulatedRealizedPnl, 2)}
+                        {formatMoneyInCurrency(
+                          closePreview.simulatedRealizedPnl,
+                          instrument?.currency ?? "USD",
+                          { signed: true }
+                        )}
                       </strong>
                     </div>
                   )}

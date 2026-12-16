@@ -3,11 +3,13 @@ import { AlertCircle, AlertTriangle } from "lucide-react";
 import {
   DEFAULT_STD_DEV_OPTION,
   type Candle,
+  type CatalogInstrument,
   type InfoGuideTab,
   type InstrumentSummary,
   type Interval,
   type NormPeriod,
   type PriceScaleModeOption,
+  type SearchResultItem,
   type StdDevOption,
   type ThemeMode,
 } from "../types/market";
@@ -17,16 +19,22 @@ import {
   getDefaultZoomPreset,
   type ChartSyncHandle,
   type ComparatorDataset,
+  type ComparatorPreset,
   type ComparatorSyncBus,
   type ZoomRangePreset,
 } from "../utils/comparator";
 import { formatUtcTimeOnly } from "../utils/format";
-import { resolveSelectedAssets, type ComparatorUrlState } from "../utils/urlState";
+import {
+  MAX_COMPARATOR_ASSETS,
+  resolveSelectedAssets,
+  type ComparatorUrlState,
+} from "../utils/urlState";
 import { ComparatorChart } from "./ComparatorChart";
 import { ComparatorToolbar } from "./ComparatorToolbar";
 
 interface ComparatorViewProps {
   instruments: readonly InstrumentSummary[];
+  catalog?: readonly CatalogInstrument[];
   catalogSymbols: readonly string[];
   marketsLoading: boolean;
   marketsError: string | null;
@@ -44,6 +52,7 @@ interface ComparatorViewProps {
       | ((prev: ComparatorUrlState) => ComparatorUrlState),
     catalogSymbols?: readonly string[]
   ) => void;
+  onSelectSearchResult?: (item: CatalogInstrument | SearchResultItem) => void;
   onRetryFailed: () => void;
   onRefreshAll: () => void;
   onOpenGuide?: (tab?: InfoGuideTab) => void;
@@ -51,6 +60,7 @@ interface ComparatorViewProps {
 
 export function ComparatorView({
   instruments,
+  catalog = [],
   catalogSymbols,
   marketsLoading,
   marketsError,
@@ -63,6 +73,7 @@ export function ComparatorView({
   dataset: datasetProp,
   escapeDisabled = false,
   onUpdateComparator,
+  onSelectSearchResult,
   onRetryFailed,
   onRefreshAll,
   onOpenGuide,
@@ -203,11 +214,10 @@ export function ComparatorView({
   const handleBaseChange = useCallback(
     (nextBase: string) => {
       if (nextBase === baseSymbol) return;
-      const nextSet = new Set(selectedAssets.filter((sym) => sym !== nextBase));
-      nextSet.add(baseSymbol);
-      const nextAssets = catalogSymbols.filter(
-        (sym) => sym !== nextBase && nextSet.has(sym)
-      );
+      const nextAssets = [
+        baseSymbol,
+        ...selectedAssets.filter((sym) => sym !== nextBase && sym !== baseSymbol),
+      ].slice(0, MAX_COMPARATOR_ASSETS);
       onUpdateComparator(
         (prev) => ({
           ...prev,
@@ -222,25 +232,62 @@ export function ComparatorView({
 
   const handleToggleAsset = useCallback(
     (symbol: string) => {
+      if (symbol === baseSymbol) return;
       const currentSet = new Set(selectedAssets);
       if (currentSet.has(symbol)) {
-        currentSet.delete(symbol);
-      } else {
-        currentSet.add(symbol);
+        const nextAssets = selectedAssets.filter((sym) => sym !== symbol);
+        onUpdateComparator(
+          (prev) => ({
+            ...prev,
+            base: baseSymbol,
+            assets: nextAssets,
+          }),
+          catalogSymbols
+        );
+        return;
       }
-      const nextAssets = catalogSymbols.filter(
-        (sym) => sym !== baseSymbol && currentSet.has(sym)
-      );
+      if (selectedAssets.length >= MAX_COMPARATOR_ASSETS) {
+        return;
+      }
+      const nextAssets = [...selectedAssets, symbol];
       onUpdateComparator(
         (prev) => ({
           ...prev,
           base: baseSymbol,
           assets: nextAssets,
         }),
-        catalogSymbols
+        catalogSymbols.includes(symbol) ? catalogSymbols : [...catalogSymbols, symbol]
       );
     },
     [selectedAssets, catalogSymbols, baseSymbol, onUpdateComparator]
+  );
+
+  const handlePickerSelect = useCallback(
+    (item: CatalogInstrument | SearchResultItem) => {
+      onSelectSearchResult?.(item);
+      handleToggleAsset(item.symbol);
+    },
+    [onSelectSearchResult, handleToggleAsset]
+  );
+
+  const handleApplyPreset = useCallback(
+    (preset: ComparatorPreset) => {
+      const nextBase = catalogSymbols.includes(preset.base)
+        ? preset.base
+        : baseSymbol;
+      const nextAssets = preset.assets
+        .filter((sym) => sym !== nextBase && catalogSymbols.includes(sym))
+        .slice(0, MAX_COMPARATOR_ASSETS);
+      onUpdateComparator(
+        (prev) => ({
+          ...prev,
+          base: nextBase,
+          assets: nextAssets,
+        }),
+        catalogSymbols
+      );
+    },
+    [baseSymbol, catalogSymbols, onUpdateComparator]
   );
 
   const handleSelectAllAssets = useCallback(() => {
@@ -380,6 +427,7 @@ export function ComparatorView({
     <main className="max-w-[1680px] mx-auto p-4 space-y-4">
       <ComparatorToolbar
         instruments={instruments}
+        catalog={catalog}
         catalogSymbols={catalogSymbols}
         baseSymbol={baseSymbol}
         selectedAssets={selectedAssets}
@@ -392,6 +440,8 @@ export function ComparatorView({
         theme={theme}
         onBaseChange={handleBaseChange}
         onToggleAsset={handleToggleAsset}
+        onSelectSearchResult={handlePickerSelect}
+        onApplyPreset={handleApplyPreset}
         onSelectAllAssets={handleSelectAllAssets}
         onClearAssets={handleClearAssets}
         onIntervalChange={handleIntervalChange}

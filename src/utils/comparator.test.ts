@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Candle } from "../types/market";
+import { CORE_5_SYMBOLS, type Candle } from "../types/market";
 import {
+  COMPARATOR_PRESETS,
   computeComparatorData,
   formatRatioWithDelta,
   getAssetColor,
@@ -224,5 +225,46 @@ describe("comparator utilities", () => {
       to: "2026-12-10",
     });
     expect(resolvePresetIsoRange([], "5Y")).toBeNull();
+  });
+
+  it("defines COMPARATOR_PRESETS strictly from valid canonical curated symbols", () => {
+    const CURATED_PRESET_SYMBOLS = new Set([
+      ...CORE_5_SYMBOLS,
+      "IBEX35",
+      "DAX40",
+      "FTSE100",
+      "NIKKEI225",
+      "HSI",
+      "SSEC",
+      "WTI",
+      "NATGAS",
+      "COPPER",
+      "WHEAT",
+      "IBIT",
+      "FBTC",
+      "ETHA",
+      "BSOL",
+      "BTCUSD",
+      "ETHUSD",
+      "SOLUSD",
+    ]);
+
+    const core5Preset = COMPARATOR_PRESETS.find((p) => p.id === "core5");
+    expect([core5Preset?.base, ...(core5Preset?.assets ?? [])]).toEqual([
+      ...CORE_5_SYMBOLS,
+    ]);
+
+    const allPresetSymbols = COMPARATOR_PRESETS.flatMap((p) => [
+      p.base,
+      ...p.assets,
+    ]);
+    for (const sym of allPresetSymbols) {
+      expect(sym).toMatch(/^[A-Z0-9][A-Z0-9._-]{0,31}$/);
+      expect(CURATED_PRESET_SYMBOLS.has(sym)).toBe(true);
+    }
+
+    for (const legacyBroken of ["GDAXI", "FTSE", "N225", "USOIL", "ZW"]) {
+      expect(allPresetSymbols).not.toContain(legacyBroken);
+    }
   });
 });

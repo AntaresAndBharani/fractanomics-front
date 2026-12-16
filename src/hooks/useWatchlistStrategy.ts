@@ -95,8 +95,12 @@ export function useWatchlistStrategy({
       return () => controller.abort();
     }
 
-    void Promise.allSettled(
-      missing.map(async (sym) => {
+    const queue = [...missing];
+    const workerCount = Math.min(6, queue.length);
+    const runWorker = async () => {
+      while (queue.length > 0 && !controller.signal.aborted) {
+        const sym = queue.shift();
+        if (!sym) break;
         try {
           const res = await candleCache.fetch(sym, "1D", refreshTick, controller.signal);
           if (controller.signal.aborted) return;
@@ -126,8 +130,10 @@ export function useWatchlistStrategy({
             });
           }
         }
-      })
-    );
+      }
+    };
+
+    void Promise.allSettled(Array.from({ length: workerCount }, () => runWorker()));
 
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps

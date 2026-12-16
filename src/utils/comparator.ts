@@ -63,12 +63,51 @@ export interface ComparatorSyncBus {
   onCrosshairIsoChange: (sourcePeriod: NormPeriod, isoDate: string | null) => void;
 }
 
+export interface ComparatorPreset {
+  id: string;
+  label: string;
+  base: string;
+  assets: readonly string[];
+}
+
+export const COMPARATOR_PRESETS: readonly ComparatorPreset[] = [
+  {
+    id: "core5",
+    label: "Core 5",
+    base: "US500",
+    assets: ["US100", "XAUUSD", "XAGUSD", "BTCUSD"],
+  },
+  {
+    id: "global-indices",
+    label: "Global Indices",
+    base: "US500",
+    assets: ["IBEX35", "DAX40", "FTSE100", "NIKKEI225", "HSI", "SSEC"],
+  },
+  {
+    id: "commodities",
+    label: "Commodities",
+    base: "XAUUSD",
+    assets: ["XAGUSD", "WTI", "NATGAS", "COPPER", "WHEAT"],
+  },
+  {
+    id: "crypto-etfs",
+    label: "Crypto & ETFs",
+    base: "BTCUSD",
+    assets: ["ETHUSD", "SOLUSD", "IBIT", "ETHA", "BSOL"],
+  },
+];
+
 const KNOWN_ASSET_COLORS: Readonly<Record<string, { dark: string; light: string }>> = {
   US500: { dark: "#60a5fa", light: "#2563eb" },
   US100: { dark: "#a855f7", light: "#7c3aed" },
   XAUUSD: { dark: "#f59e0b", light: "#d97706" },
   XAGUSD: { dark: "#2dd4bf", light: "#0d9488" },
   BTCUSD: { dark: "#fb923c", light: "#ea580c" },
+  IBEX35: { dark: "#f43f5e", light: "#e11d48" },
+  DAX40: { dark: "#ec4899", light: "#db2777" },
+  NATGAS: { dark: "#38bdf8", light: "#0284c7" },
+  ETHUSD: { dark: "#818cf8", light: "#4f46e5" },
+  IBIT: { dark: "#34d399", light: "#059669" },
 };
 
 const FALLBACK_ASSET_COLORS: ReadonlyArray<{ dark: string; light: string }> = [
@@ -80,6 +119,10 @@ const FALLBACK_ASSET_COLORS: ReadonlyArray<{ dark: string; light: string }> = [
   { dark: "#fb7185", light: "#e11d48" },
   { dark: "#c084fc", light: "#9333ea" },
   { dark: "#facc15", light: "#ca8a04" },
+  { dark: "#22d3ee", light: "#0891b2" },
+  { dark: "#fbbf24", light: "#b45309" },
+  { dark: "#4ade80", light: "#16a34a" },
+  { dark: "#e879f9", light: "#c026d3" },
 ];
 
 const DENSE_COMPARATOR_INTERVALS = new Set<Interval>(["1D", "1W", "2W"]);

@@ -27,6 +27,28 @@ export function formatPrice(value: number | null | undefined, decimals = 2): str
   });
 }
 
+export function formatMoneyInCurrency(
+  value: number,
+  currency = "USD",
+  options?: { signed?: boolean; decimals?: number }
+): string {
+  const cleanCcy = (currency || "USD").trim().toUpperCase() || "USD";
+  const decimals = options?.decimals ?? 2;
+  const signed = options?.signed ?? false;
+  const absFormatted = formatPrice(Math.abs(value), decimals);
+  const sign = signed ? (value > 0 ? "+" : value < 0 ? "-" : "") : value < 0 ? "-" : "";
+  if (cleanCcy === "USD") {
+    return `${sign}$${absFormatted}`;
+  }
+  return `${sign}${absFormatted} ${cleanCcy}`;
+}
+
+export function formatAllocationChip(amount: number, currency = "USD"): string {
+  const cleanCcy = (currency || "USD").trim().toUpperCase() || "USD";
+  const numText = amount.toLocaleString("en-US");
+  return cleanCcy === "USD" ? `$${numText}` : `${numText} ${cleanCcy}`;
+}
+
 export function formatRatio(value: number | null | undefined, decimals = 3): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return "—";
