@@ -98,6 +98,15 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     window.history.replaceState(null, "", "/?strategy=norm200_1s");
 
     const primedCandles = makeOscillatingCandles(240, 82);
+    const waitingSpeedCandles = makeOscillatingCandles(240);
+    waitingSpeedCandles[238].open = 95;
+    waitingSpeedCandles[238].high = 95.4;
+    waitingSpeedCandles[238].low = 94.6;
+    waitingSpeedCandles[238].close = 95;
+    waitingSpeedCandles[239].open = 99;
+    waitingSpeedCandles[239].high = 99.4;
+    waitingSpeedCandles[239].low = 98.6;
+    waitingSpeedCandles[239].close = 99;
     const flatCandles = makeOscillatingCandles(240, 100);
     const shortCandles = makeOscillatingCandles(120);
 
@@ -133,6 +142,18 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
           )
         );
       }
+      if (url.includes("/markets/XAGUSD/candles")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              symbol: "XAGUSD", name: "Silver", category: "Metals", interval: "1D" as Interval,
+              provider: "yahoo", upstream_symbol: "SI=F", decimals: 3, stale: false, warning: null,
+              updated_at: "2026-12-12T00:15:00Z", candles: waitingSpeedCandles,
+            }),
+            { status: 200 }
+          )
+        );
+      }
       const sym = url.match(/markets\/([^/]+)\/candles/)?.[1] ?? "BTCUSD";
       return Promise.resolve(
         new Response(
@@ -156,6 +177,9 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
       expect(screen.getByTestId("watchlist-strategy-US100")).toHaveTextContent("1D UNAVAILABLE");
     });
     expect(screen.getByTestId("watchlist-strategy-XAUUSD")).toHaveTextContent("NEEDS 200+ BARS");
+    const waitingContainer = screen.getByTestId("watchlist-strategy-XAGUSD");
+    const waitingPill = within(waitingContainer).getByText("WAIT SPEED200");
+    expect(waitingPill.className).toContain("text-violet-700");
     expect(screen.getByTestId("watchlist-strategy-BTCUSD")).toHaveTextContent("FLAT");
 
     // Global chart remains completely healthy despite US100 404 error

@@ -17,6 +17,8 @@ function statusPillClasses(code: AssetStrategyStatusCode): string {
   switch (code) {
     case "entry_signal":
       return "bg-cyan-50 dark:bg-cyan-950/60 border-cyan-500 text-cyan-700 dark:text-cyan-300";
+    case "awaiting_speed":
+      return "bg-violet-50 dark:bg-violet-950/45 border-violet-500/60 text-violet-700 dark:text-violet-300";
     case "open":
       return "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500/70 text-emerald-700 dark:text-emerald-300";
     case "primed":

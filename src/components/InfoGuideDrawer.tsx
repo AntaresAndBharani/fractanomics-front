@@ -762,32 +762,66 @@ export function InfoGuideDrawer({
                   All backtests and live statuses evaluate strictly on{" "}
                   <strong>closed daily (1D UTC) real OHLC bars</strong> — never
                   Heikin Ashi candles and never unclosed intraday bars. Entries and
-                  +1σ first targets trigger at the close of bar{" "}
-                  <span className="font-mono">i</span> and execute at{" "}
-                  <span className="font-mono">Open[i+1]</span>. If a signal fires on
-                  the latest closed bar, status becomes{" "}
-                  <span className="font-mono">ENTRY NEXT OPEN</span> or{" "}
+                  +1σ first targets trigger at bar close{" "}
+                  <span className="font-mono">i</span> (or confirmation bar{" "}
+                  <span className="font-mono">k</span>) and execute at{" "}
+                  <span className="font-mono">Open[k+1]</span>. Live statuses surface{" "}
+                  <span className="font-mono">WAIT SPEED200</span>,{" "}
+                  <span className="font-mono">OPEN ×N • WAIT SPEED</span>,{" "}
+                  <span className="font-mono">ENTRY NEXT OPEN</span>, and{" "}
                   <span className="font-mono">TP1 NEXT OPEN</span>.
                 </p>
               </div>
 
-              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-1">
+              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-1.5">
                 <div className="font-semibold text-slate-900 dark:text-slate-100">
-                  2. Entry, Re-Arm Depth &amp; Overlapping Cohorts
+                  2. Entry Gate (Norm200 −1σ + MA Speed 200), Invalidations &amp; Re-Arm
                 </div>
                 <p>
                   Using rolling 200-bar log-space bands on{" "}
-                  <span className="font-mono">Norm200 = OHLC4 / SMA(OHLC4, 200)</span>,
-                  a long cohort triggers whenever an armed state crosses up across{" "}
+                  <span className="font-mono">Norm200 = OHLC4 / SMA(OHLC4, 200)</span>{" "}
+                  and 200-bar <strong>MA Speed</strong> (
+                  <span className="font-mono">Speed200 = SMA200[t] − SMA200[t−1]</span>),
+                  when an armed state crosses up across{" "}
                   <span className="font-mono">−1.0σ</span> (
                   <span className="font-mono">z[i−1] &lt; −1</span> and{" "}
-                  <span className="font-mono">z[i] ≥ −1</span>). Immediately after
-                  triggering, re-arming requires closing deeper below{" "}
-                  <span className="font-mono">−reArmDepth</span> (default{" "}
-                  <span className="font-mono">1.5σ</span>). Independent cohorts may
-                  overlap concurrently, each deploying the configured{" "}
-                  <span className="font-mono">Allocation ($)</span>.
+                  <span className="font-mono">z[i] ≥ −1</span>), entry also requires{" "}
+                  <strong>
+                    <span className="font-mono">Speed200 &gt; SMA(Speed200, 20)</span>
+                  </strong>
+                  . If already true on bar <span className="font-mono">i</span>, entry
+                  schedules immediately; otherwise the setup enters{" "}
+                  <span className="font-mono">WAIT SPEED200</span> until confirmed on a
+                  subsequent closed bar <span className="font-mono">k</span>.
                 </p>
+                <ul className="list-disc pl-4 space-y-1">
+                  <li>
+                    <strong>&lt; −1.0σ Invalidation:</strong> Closing below{" "}
+                    <span className="font-mono">−1.0σ</span> before{" "}
+                    <span className="font-mono">Speed200 &gt; Avg20</span> cancels the
+                    setup.
+                  </li>
+                  <li>
+                    <strong>+1.0σ → &lt; +1.0σ Invalidation:</strong> Crossing{" "}
+                    <span className="font-mono">≥ +1.0σ</span> before{" "}
+                    <span className="font-mono">Speed200 &gt; Avg20</span> and then
+                    closing <span className="font-mono">&lt; +1.0σ</span> cancels the
+                    setup. Confirming while still{" "}
+                    <span className="font-mono">≥ +1.0σ</span> remains valid (cohort
+                    opens pre-TP1 and waits for a future{" "}
+                    <span className="font-mono">&lt; +1.0σ</span> dip then{" "}
+                    <span className="font-mono">+1.0σ</span> cross-up).
+                  </li>
+                  <li>
+                    <strong>Re-Arm &amp; Overlap:</strong>{" "}
+                    <span className="font-mono">armed</span> resets to{" "}
+                    <span className="font-mono">false</span> only when an entry triggers
+                    (requiring <span className="font-mono">&lt; −reArmDepth</span>,
+                    default <span className="font-mono">1.5σ</span>, before next
+                    entry); invalidated setups stay armed. Independent cohorts may overlap
+                    concurrently.
+                  </li>
+                </ul>
               </div>
 
               <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-1">
