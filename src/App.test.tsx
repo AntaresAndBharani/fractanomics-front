@@ -1257,4 +1257,70 @@ describe("App Trading Terminal", () => {
     const pane1Series = mockSeriesCalls.filter((c) => c.paneIndex === 1).slice(-3);
     expect(pane1Series[1]?.primitives.length).toBe(2);
   });
+
+  it("navigates to Portfolio workspace (?view=portfolio), provisions workspace key lazily on add, and supports Alt+P shortcut", async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    const strategyBars = makeStrategyBars();
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/v1/markets") {
+        return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+      }
+      if (url === "/api/v1/portfolio" && init?.method === "PUT") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              version: "1",
+              portfolio: JSON.parse(String(init.body)),
+            }),
+            { status: 200, headers: { ETag: '"1"' } }
+          )
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify(makeCandlesPayload("US500", "1D", { candles: strategyBars })),
+          { status: 200 }
+        )
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("watchlist-item-US500")).toBeInTheDocument();
+    });
+
+    // Zero GET /api/v1/portfolio call before user adds any holding
+    expect(
+      fetchMock.mock.calls.some(([u]) => String(u).includes("/api/v1/portfolio"))
+    ).toBe(false);
+
+    // Click Portfolio summary card -> ?view=portfolio
+    await user.click(screen.getByTestId("portfolio-summary-card"));
+    expect(window.location.search).toBe("?view=portfolio");
+    expect(screen.getByTestId("portfolio-empty-state")).toBeInTheDocument();
+
+    // Open Add US500 dialog via Watchlist '+' button and save
+    await user.click(screen.getByTestId("portfolio-toggle-US500"));
+    const dialog = screen.getByTestId("portfolio-membership-dialog");
+    expect(dialog).toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole("button", { name: /Add US500 to Portfolio/i })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("watchlist-portfolio-US500")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("portfolio-performance-chart")).toBeInTheDocument();
+    expect(window.localStorage.getItem("fractanomics.portfolio.key")).toBeTruthy();
+
+    // Alt+P switches cleanly back to Asset Chart view
+    await user.keyboard("{Alt>}p{/Alt}");
+    expect(window.location.search).toBe("");
+    expect(screen.queryByTestId("portfolio-workspace-view")).not.toBeInTheDocument();
+  });
 });

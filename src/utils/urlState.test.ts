@@ -4,8 +4,10 @@ import {
   DEFAULT_TERMINAL_STRATEGY_STATE,
   buildLocationHref,
   buildTerminalHref,
+  extractAndStripPairFromUrl,
   parseLocationState,
   parseStdDevParam,
+  parseTerminalPaneMode,
   parseTerminalStrategyParams,
   resolveSelectedAssets,
 } from "./urlState";
@@ -158,17 +160,23 @@ describe("urlState utilities", () => {
     expect(resolveSelectedAssets([], "US500", CATALOG)).toEqual([]);
   });
 
-  it("parses, clamps, and concisely serializes Terminal strategy parameters", () => {
+  it("parses, clamps, and concisely serializes Terminal strategy parameters and portfolio view", () => {
     expect(parseTerminalStrategyParams("")).toEqual(DEFAULT_TERMINAL_STRATEGY_STATE);
+    expect(parseTerminalPaneMode("")).toBe("chart");
+    expect(parseTerminalPaneMode("?view=portfolio")).toBe("portfolio");
     expect(buildTerminalHref(DEFAULT_TERMINAL_STRATEGY_STATE)).toBe("/");
+    expect(buildTerminalHref(DEFAULT_TERMINAL_STRATEGY_STATE, "portfolio")).toBe(
+      "/?view=portfolio"
+    );
     expect(
       buildLocationHref(
         "terminal",
         DEFAULT_COMPARATOR_URL_STATE,
         CATALOG,
-        DEFAULT_TERMINAL_STRATEGY_STATE
+        DEFAULT_TERMINAL_STRATEGY_STATE,
+        "portfolio"
       )
-    ).toBe("/");
+    ).toBe("/?view=portfolio");
 
     // Default active strategy omits default parameter values
     expect(
@@ -195,6 +203,9 @@ describe("urlState utilities", () => {
     expect(buildTerminalHref(parsed)).toBe(
       "/?strategy=norm200_1s&alloc=5000&fee=0.1&sl=25&tstop=180&rearm=2&start=2015-01-02&ledger=open"
     );
+    expect(buildTerminalHref(parsed, "portfolio")).toBe(
+      "/?view=portfolio&strategy=norm200_1s&alloc=5000&fee=0.1&sl=25&tstop=180&rearm=2&start=2015-01-02&ledger=open"
+    );
 
     const clamped = parseTerminalStrategyParams(
       "?strategy=unknown_strat&alloc=-50&fee=99&sl=0&tstop=99999&rearm=9&start=2020-99-99"
@@ -208,6 +219,21 @@ describe("urlState utilities", () => {
       rearm: 4,
       start: null,
       ledger: false,
+    });
+
+    expect(extractAndStripPairFromUrl("/", "?view=portfolio", "")).toEqual({
+      pairKey: null,
+      strippedHref: null,
+    });
+    expect(
+      extractAndStripPairFromUrl(
+        "/",
+        "?view=portfolio&pair=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+        ""
+      )
+    ).toEqual({
+      pairKey: "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+      strippedHref: "/?view=portfolio",
     });
   });
 });

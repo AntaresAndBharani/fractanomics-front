@@ -3,18 +3,22 @@ import {
   buildLocationHref,
   buildTerminalHref,
   parseLocationState,
+  parseTerminalPaneMode,
   parseTerminalStrategyParams,
   type AppView,
   type ComparatorUrlState,
   type ParsedLocationState,
+  type TerminalPaneMode,
   type TerminalStrategyUrlState,
 } from "../utils/urlState";
 
 export interface AppRouteControls {
   view: AppView;
+  terminalView: TerminalPaneMode;
   comparator: ComparatorUrlState;
   terminalStrategy: TerminalStrategyUrlState;
   setView: (nextView: AppView, catalogSymbols?: readonly string[]) => void;
+  setTerminalView: (nextMode: TerminalPaneMode) => void;
   updateComparator: (
     updater:
       | ComparatorUrlState
@@ -29,14 +33,17 @@ export interface AppRouteControls {
 }
 
 interface CombinedRouteState extends ParsedLocationState {
+  terminalView: TerminalPaneMode;
   terminalStrategy: TerminalStrategyUrlState;
 }
 
 function readInitialRouteState(): CombinedRouteState {
   const loc = parseLocationState(window.location.pathname, window.location.search);
   const terminalStrategy = parseTerminalStrategyParams(window.location.search);
+  const terminalView = parseTerminalPaneMode(window.location.search);
   return {
     ...loc,
+    terminalView,
     terminalStrategy,
   };
 }
@@ -54,6 +61,10 @@ export function useAppRoute(): AppRouteControls {
       );
       const next: CombinedRouteState = {
         ...parsed,
+        terminalView:
+          parsed.view === "terminal"
+            ? parseTerminalPaneMode(window.location.search)
+            : routeRef.current.terminalView,
         terminalStrategy:
           parsed.view === "terminal"
             ? parseTerminalStrategyParams(window.location.search)
@@ -76,7 +87,8 @@ export function useAppRoute(): AppRouteControls {
         nextView,
         prev.comparator,
         catalogSymbols,
-        prev.terminalStrategy
+        prev.terminalStrategy,
+        prev.terminalView
       );
       window.history.pushState(null, "", nextHref);
       const next: CombinedRouteState = {
@@ -88,6 +100,25 @@ export function useAppRoute(): AppRouteControls {
     },
     []
   );
+
+  const setTerminalView = useCallback((nextMode: TerminalPaneMode) => {
+    const prev = routeRef.current;
+    if (prev.view === "terminal" && prev.terminalView === nextMode) {
+      return;
+    }
+    const nextHref = buildTerminalHref(prev.terminalStrategy, nextMode);
+    const currentHref = `${window.location.pathname}${window.location.search}`;
+    if (nextHref !== currentHref) {
+      window.history.pushState(null, "", nextHref);
+    }
+    const next: CombinedRouteState = {
+      ...prev,
+      view: "terminal",
+      terminalView: nextMode,
+    };
+    routeRef.current = next;
+    setRouteState(next);
+  }, []);
 
   const updateComparator = useCallback(
     (
@@ -130,7 +161,7 @@ export function useAppRoute(): AppRouteControls {
       const nextStrategy =
         typeof updater === "function" ? updater(prev.terminalStrategy) : updater;
       if (prev.view === "terminal") {
-        const nextHref = buildTerminalHref(nextStrategy);
+        const nextHref = buildTerminalHref(nextStrategy, prev.terminalView);
         const currentHref = `${window.location.pathname}${window.location.search}`;
         if (nextHref !== currentHref) {
           window.history.replaceState(null, "", nextHref);
@@ -148,9 +179,11 @@ export function useAppRoute(): AppRouteControls {
 
   return {
     view: routeState.view,
+    terminalView: routeState.terminalView,
     comparator: routeState.comparator,
     terminalStrategy: routeState.terminalStrategy,
     setView,
+    setTerminalView,
     updateComparator,
     updateTerminalStrategy,
   };

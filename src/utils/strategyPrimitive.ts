@@ -124,6 +124,8 @@ function kindShortLabel(kind: ExecutionLegType): string {
       return "BE";
     case "time_stop":
       return "TS";
+    case "portfolio_exit":
+      return "PX";
   }
 }
 
@@ -141,6 +143,7 @@ function kindColor(kind: ExecutionLegType, palette: StrategyPalette): string {
     case "sl_breakeven":
       return palette.slBe;
     case "time_stop":
+    case "portfolio_exit":
       return palette.timeStop;
   }
 }

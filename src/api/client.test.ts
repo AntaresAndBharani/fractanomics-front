@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, fetchCandles, fetchMarkets } from "./client";
+import {
+  ApiError,
+  fetchCandles,
+  fetchMarkets,
+  fetchPortfolio,
+  savePortfolio,
+} from "./client";
+import type { PortfolioDocument } from "../types/portfolio";
 
 describe("API client", () => {
   afterEach(() => {
@@ -52,7 +59,7 @@ describe("API client", () => {
     );
   });
 
-  it("extracts structured FastAPI detail errors into ApiError", async () => {
+  it("extracts structured FastAPI detail errors and validation arrays into ApiError", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -78,5 +85,92 @@ describe("API client", () => {
     } catch (err) {
       expect(err).toBeInstanceOf(ApiError);
     }
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            detail: [{ msg: "Value error, overlapping intervals" }],
+          }),
+          { status: 422 }
+        )
+      )
+    );
+
+    await expect(fetchCandles("US500", "1D")).rejects.toMatchObject({
+      status: 422,
+      code: "VALIDATION_ERROR",
+      message: "Value error, overlapping intervals",
+    });
+  });
+
+  it("loads and saves portfolio envelopes with X-Portfolio-Key and If-Match CAS headers", async () => {
+    const wireDoc = {
+      schema_version: 1,
+      updated_at: "2026-12-16T00:00:00Z",
+      intervals: [
+        {
+          interval_id: "iv-us500-1",
+          symbol: "US500",
+          strategy_id: "norm200_1s",
+          strategy_params: {
+            allocation: 1000,
+            fee_pct: 0.05,
+            sl_pct: 50,
+            time_stop_bars: 252,
+            re_arm_depth: 1.5,
+          },
+          added_at: "2026-01-02",
+          removed_at: null,
+          status: "ACTIVE",
+          exit_price_override: null,
+          created_at: "2026-01-02T00:00:00Z",
+          updated_at: "2026-01-02T00:00:00Z",
+        },
+      ],
+    };
+
+    const getMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ version: "12", portfolio: wireDoc }), {
+        status: 200,
+        headers: { ETag: '"12"' },
+      })
+    );
+    vi.stubGlobal("fetch", getMock);
+
+    const key = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+    const loaded = await fetchPortfolio(key);
+    expect(loaded.version).toBe("12");
+    expect(loaded.portfolio.intervals[0].intervalId).toBe("iv-us500-1");
+    expect(getMock).toHaveBeenCalledWith(
+      "/api/v1/portfolio",
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ "X-Portfolio-Key": key }),
+      })
+    );
+
+    const putMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ version: "13", portfolio: wireDoc }), {
+        status: 200,
+        headers: { ETag: '"13"' },
+      })
+    );
+    vi.stubGlobal("fetch", putMock);
+
+    const domainDoc: PortfolioDocument = loaded.portfolio;
+    const saved = await savePortfolio(key, domainDoc, "12");
+    expect(saved.version).toBe("13");
+    expect(putMock).toHaveBeenCalledWith(
+      "/api/v1/portfolio",
+      expect.objectContaining({
+        method: "PUT",
+        headers: expect.objectContaining({
+          "X-Portfolio-Key": key,
+          "If-Match": '"12"',
+        }),
+      })
+    );
   });
 });

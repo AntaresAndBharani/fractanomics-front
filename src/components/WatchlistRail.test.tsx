@@ -190,5 +190,14 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     // Shared 1D cache deduplicated US500:1D into exactly 1 network call
     const us500Calls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/markets/US500/candles"));
     expect(us500Calls).toHaveLength(1);
+
+    // Non-nested portfolio toggle button sits beside watchlist-item and Portfolio summary card swaps view
+    expect(screen.getByTestId("portfolio-summary-card")).toBeInTheDocument();
+    expect(screen.getByTestId("portfolio-toggle-US500")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("watchlist-item-US500")).queryByTestId(
+        "portfolio-toggle-US500"
+      )
+    ).not.toBeInTheDocument();
   });
 });

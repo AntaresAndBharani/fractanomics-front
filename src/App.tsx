@@ -16,6 +16,9 @@ import {
 } from "./components/InfoGuideDrawer";
 import { MarketChart } from "./components/MarketChart";
 import { OhlcLegend } from "./components/OhlcLegend";
+import { PortfolioMembershipDialog } from "./components/PortfolioMembershipDialog";
+import { PortfolioPairModal } from "./components/PortfolioPairModal";
+import { PortfolioWorkspaceView } from "./components/PortfolioWorkspaceView";
 import { StrategyPanel } from "./components/StrategyPanel";
 import { StrategyToolbarControl } from "./components/StrategyToolbarControl";
 import { WatchlistRail } from "./components/WatchlistRail";
@@ -23,6 +26,8 @@ import { useAppRoute } from "./hooks/useAppRoute";
 import { useCandleCache } from "./hooks/useCandleCache";
 import { useComparatorData } from "./hooks/useComparatorData";
 import { useMarketData } from "./hooks/useMarketData";
+import { usePortfolioSimulation } from "./hooks/usePortfolioSimulation";
+import { usePortfolioSync } from "./hooks/usePortfolioSync";
 import { useTheme } from "./hooks/useTheme";
 import { useWatchlistStrategy } from "./hooks/useWatchlistStrategy";
 import { getStrategyById } from "./strategies/registry";
@@ -34,6 +39,7 @@ import {
 } from "./strategies/types";
 import {
   DEFAULT_STD_DEV_OPTION,
+  type Candle,
   type ChartType,
   type CrosshairReadout,
   type InfoGuideTab,
@@ -41,6 +47,7 @@ import {
   type PriceScaleModeOption,
   type StdDevOption,
 } from "./types/market";
+import { getActiveIntervalForSymbol } from "./utils/portfolioEngine";
 import {
   COMPARATOR_PERIODS,
   computeComparatorData,
@@ -71,9 +78,11 @@ export function App() {
   const { theme, toggleTheme } = useTheme();
   const {
     view,
+    terminalView,
     comparator,
     terminalStrategy,
     setView,
+    setTerminalView,
     updateComparator,
     updateTerminalStrategy,
   } = useAppRoute();
@@ -97,7 +106,7 @@ export function App() {
     setIntervalValue,
     refresh,
   } = useMarketData("US500", "1D", {
-    loadCandlesEnabled: view === "terminal",
+    loadCandlesEnabled: view === "terminal" && terminalView === "chart",
     candleCache,
   });
 
@@ -114,6 +123,58 @@ export function App() {
     () => terminalUrlStateToParams(terminalStrategy),
     [terminalStrategy]
   );
+
+  const portfolioSync = usePortfolioSync();
+  const portfolioSim = usePortfolioSimulation({
+    document: portfolioSync.document,
+    instruments,
+    candleCache,
+    refreshTick,
+  });
+
+  const [membershipDialogSymbol, setMembershipDialogSymbol] = useState<string | null>(
+    null
+  );
+  const [pairModalOpen, setPairModalOpen] = useState<boolean>(false);
+  const [dialogCandles1D, setDialogCandles1D] = useState<readonly Candle[]>([]);
+  const [dialogCandlesLoading, setDialogCandlesLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!membershipDialogSymbol) {
+      setDialogCandles1D([]);
+      setDialogCandlesLoading(false);
+      return;
+    }
+    const fromSim = portfolioSim.candlesBySymbol.get(membershipDialogSymbol);
+    if (fromSim && fromSim.length > 0) {
+      setDialogCandles1D(fromSim);
+      setDialogCandlesLoading(false);
+      return;
+    }
+    const cached = candleCache.get(membershipDialogSymbol, "1D", refreshTick);
+    if (cached) {
+      setDialogCandles1D(cached.candles);
+      setDialogCandlesLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setDialogCandlesLoading(true);
+    void candleCache
+      .fetch(membershipDialogSymbol, "1D", refreshTick, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setDialogCandles1D(res.candles);
+          setDialogCandlesLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setDialogCandles1D([]);
+          setDialogCandlesLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [candleCache, membershipDialogSymbol, portfolioSim.candlesBySymbol, refreshTick]);
 
   const watchlistStrategy = useWatchlistStrategy({
     enabled: view === "terminal" && strategyEnabled,
@@ -437,13 +498,16 @@ export function App() {
   useEffect(() => {
     if (
       view !== "terminal" ||
+      terminalView !== "chart" ||
       infoDrawerOpen ||
+      membershipDialogSymbol !== null ||
+      pairModalOpen ||
       (activeCohortId === null && !inspectedBar.pinned)
     ) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         setActiveCohortId(null);
         setFocusCohortRequest(null);
         setInspectedBar({ isoDate: null, events: [], pinned: false });
@@ -451,7 +515,46 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [view, infoDrawerOpen, activeCohortId, inspectedBar.pinned]);
+  }, [
+    view,
+    terminalView,
+    infoDrawerOpen,
+    membershipDialogSymbol,
+    pairModalOpen,
+    activeCohortId,
+    inspectedBar.pinned,
+  ]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        !event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.key.toLowerCase() !== "p"
+      ) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (view === "comparator") {
+        setTerminalView("portfolio");
+      } else {
+        setTerminalView(terminalView === "portfolio" ? "chart" : "portfolio");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setTerminalView, terminalView, view]);
 
   const driftReasons = useMemo(() => {
     if (!strategyEnabled) return [];
@@ -744,11 +847,15 @@ export function App() {
   const isStale =
     view === "comparator"
       ? Boolean(comparatorData.isStale || marketsStale)
-      : Boolean(candlesData?.stale || marketsStale);
+      : terminalView === "portfolio"
+        ? Boolean(marketsStale)
+        : Boolean(candlesData?.stale || marketsStale);
   const staleWarning =
     view === "comparator"
       ? comparatorData.staleWarning ?? marketsWarning ?? null
-      : candlesData?.warning ?? marketsWarning ?? null;
+      : terminalView === "portfolio"
+        ? marketsWarning ?? null
+        : candlesData?.warning ?? marketsWarning ?? null;
   const statusTone =
     view === "comparator"
       ? comparatorHasGlobalError
@@ -758,15 +865,23 @@ export function App() {
             Boolean(marketsError)
           ? "stale"
           : "healthy"
-      : showChartError
-        ? "error"
-        : isStale || Boolean(candlesError) || Boolean(marketsError)
+      : terminalView === "portfolio"
+        ? portfolioSync.syncStatus === "error" || Boolean(marketsError)
           ? "stale"
-          : "healthy";
+          : "healthy"
+        : showChartError
+          ? "error"
+          : isStale || Boolean(candlesError) || Boolean(marketsError)
+            ? "stale"
+            : "healthy";
 
   const isRefreshing =
     marketsLoading ||
-    (view === "comparator" ? comparatorData.isFetchingAny : candlesLoading);
+    (view === "comparator"
+      ? comparatorData.isFetchingAny
+      : terminalView === "portfolio"
+        ? portfolioSim.isLoadingCandles
+        : candlesLoading);
 
   const feedSummary = candlesData
     ? `Feed: ${candlesData.provider} (${candlesData.upstream_symbol})`
@@ -791,8 +906,30 @@ export function App() {
     [comparator, catalogSymbols]
   );
   const terminalHref = useMemo(
-    () => buildTerminalHref(terminalStrategy),
-    [terminalStrategy]
+    () => buildTerminalHref(terminalStrategy, terminalView),
+    [terminalStrategy, terminalView]
+  );
+
+  const allowedSymbolsSet = useMemo(
+    () => new Set(catalogSymbols.map((s) => s.trim().toUpperCase())),
+    [catalogSymbols]
+  );
+  const dialogInstrument = useMemo(
+    () =>
+      membershipDialogSymbol
+        ? instruments.find((i) => i.symbol === membershipDialogSymbol) ?? null
+        : null,
+    [instruments, membershipDialogSymbol]
+  );
+  const dialogActiveInterval = useMemo(
+    () =>
+      membershipDialogSymbol
+        ? getActiveIntervalForSymbol(
+            portfolioSync.document.intervals,
+            membershipDialogSymbol
+          )
+        : null,
+    [membershipDialogSymbol, portfolioSync.document.intervals]
   );
 
   return (
@@ -843,14 +980,60 @@ export function App() {
               error={marketsError}
               strategyEnabled={strategyEnabled}
               strategyEntries={watchlistStrategy.bySymbol}
+              portfolioAnalytics={portfolioSim.analytics}
+              portfolioViewActive={terminalView === "portfolio"}
+              onTogglePortfolioView={() =>
+                setTerminalView(
+                  terminalView === "portfolio" ? "chart" : "portfolio"
+                )
+              }
+              onOpenMembershipDialog={(sym) => setMembershipDialogSymbol(sym)}
               onSelectSymbol={(sym) => {
                 setHoveredReadout(null);
                 clearCohortInspection();
                 setActiveSymbol(sym);
+                if (terminalView === "portfolio") {
+                  setTerminalView("chart");
+                }
               }}
             />
 
-            <section className="lg:col-span-9 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden min-w-0">
+            {terminalView === "portfolio" ? (
+              <PortfolioWorkspaceView
+                theme={theme}
+                instruments={instruments}
+                document={portfolioSync.document}
+                analytics={portfolioSim.analytics}
+                version={portfolioSync.version}
+                syncStatus={portfolioSync.syncStatus}
+                syncError={portfolioSync.syncError}
+                conflictState={portfolioSync.conflictState}
+                pairNotice={portfolioSync.pairNotice}
+                candlesLoading={portfolioSim.isLoadingCandles}
+                escapeDisabled={Boolean(
+                  membershipDialogSymbol || pairModalOpen || infoDrawerOpen
+                )}
+                onBackToChart={() => setTerminalView("chart")}
+                onInspectSymbol={(sym) => {
+                  setHoveredReadout(null);
+                  clearCohortInspection();
+                  setActiveSymbol(sym);
+                  setTerminalView("chart");
+                }}
+                onOpenMembershipDialog={(sym) => setMembershipDialogSymbol(sym)}
+                onOpenPairModal={() => setPairModalOpen(true)}
+                onDeleteInterval={portfolioSync.deleteInterval}
+                onRetrySync={portfolioSync.reloadFromServer}
+                onResolveConflictReload={
+                  portfolioSync.resolveConflictReloadLatest
+                }
+                onResolveConflictOverwrite={
+                  portfolioSync.resolveConflictOverwrite
+                }
+                onDismissPairNotice={portfolioSync.clearPairNotice}
+              />
+            ) : (
+              <section className="lg:col-span-9 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden min-w-0">
               <ChartHeader
                 symbol={activeSymbol}
                 instrument={activeInstrument}
@@ -1119,10 +1302,42 @@ export function App() {
                 </div>
                 <div className="font-mono">TradingView Lightweight Charts • FastAPI</div>
               </div>
-            </section>
+              </section>
+            )}
           </div>
         </main>
       )}
+
+      <PortfolioMembershipDialog
+        open={membershipDialogSymbol !== null}
+        symbol={membershipDialogSymbol}
+        instrument={dialogInstrument}
+        activeInterval={dialogActiveInterval}
+        allIntervals={portfolioSync.document.intervals}
+        candles1D={dialogCandles1D}
+        candlesLoading={dialogCandlesLoading}
+        chartStrategyParams={strategyParams}
+        isSaving={portfolioSync.syncStatus === "syncing"}
+        onClose={() => setMembershipDialogSymbol(null)}
+        onAddInterval={portfolioSync.addInterval}
+        onUpdateActiveInterval={portfolioSync.updateActiveInterval}
+        onCloseActiveInterval={portfolioSync.closeActiveInterval}
+        onDeleteInterval={portfolioSync.deleteInterval}
+      />
+
+      <PortfolioPairModal
+        open={pairModalOpen}
+        portfolioKey={portfolioSync.portfolioKey}
+        version={portfolioSync.version}
+        syncStatus={portfolioSync.syncStatus}
+        document={portfolioSync.document}
+        allowedSymbols={allowedSymbolsSet}
+        onClose={() => setPairModalOpen(false)}
+        onBuildPairLink={portfolioSync.buildPairLink}
+        onConnectKey={portfolioSync.connectExistingKey}
+        onRestoreBackup={portfolioSync.restoreDocument}
+        onDisconnectDevice={portfolioSync.disconnectDevice}
+      />
 
       <InfoGuideDrawer
         open={infoDrawerOpen}

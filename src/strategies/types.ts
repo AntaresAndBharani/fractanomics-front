@@ -48,7 +48,8 @@ export type CohortStatus =
   | "closed_full_tp"
   | "closed_breakeven"
   | "closed_sl"
-  | "closed_time_stop";
+  | "closed_time_stop"
+  | "closed_portfolio_exit";
 
 export type ExecutionLegType =
   | "entry"
@@ -57,7 +58,8 @@ export type ExecutionLegType =
   | "tp3"
   | "sl_initial"
   | "sl_breakeven"
-  | "time_stop";
+  | "time_stop"
+  | "portfolio_exit";
 
 export type ExecutionLegStatus = "executed" | "scheduled" | "canceled";
 
@@ -230,6 +232,17 @@ export interface AssetStrategyStatus {
   openUnrealizedPnlDollars: number;
 }
 
+export interface StrategyDailyPoint {
+  isoDate: string;
+  time: number;
+  realizedNetPnl: number;
+  unrealizedPnl: number;
+  netPnl: number;
+  openCostBasis: number;
+  openCohortCount: number;
+  totalFeesPaid: number;
+}
+
 export interface StrategySimulationResult {
   strategyId: StrategyId;
   symbol: string;
@@ -244,12 +257,23 @@ export interface StrategySimulationResult {
   scheduledProjections: ScheduledExitProjection[];
   kpis: StrategyKpis;
   status: AssetStrategyStatus;
+  dailySeries?: StrategyDailyPoint[];
 }
 
 export interface SimulateOptions {
   symbol?: string;
   nowEpochSeconds?: number;
   indicators?: ComputedIndicators;
+  /** Inclusive lower bound ISO date (YYYY-MM-DD) for portfolio interval evaluation. */
+  windowStartDate?: string | null;
+  /** Inclusive upper bound ISO date (YYYY-MM-DD) for portfolio interval evaluation. */
+  windowEndDate?: string | null;
+  /** When true and windowEndDate is set, skip new entries on the end boundary and liquidate open cohorts. */
+  liquidateOnWindowEnd?: boolean;
+  /** Optional intraday quote price for same-day liquidation (freezes realized P&L before 1D bar closes). */
+  liquidationPriceOverride?: number | null;
+  /** Opt-in emission of daily mark-to-market series for portfolio aggregation (default false). */
+  includeDailySeries?: boolean;
 }
 
 export interface StrategyDefinition<TParams> {
