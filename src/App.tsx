@@ -1700,6 +1700,9 @@ export function App() {
                   onUpdateAllocation={(alloc) =>
                     updateTerminalStrategy((prev) => ({ ...prev, alloc }))
                   }
+                  onUpdateStartDate={(start) =>
+                    updateTerminalStrategy((prev) => ({ ...prev, start }))
+                  }
                   onFocusCohort={handleFocusCohort}
                   onSwitchToDaily={() => {
                     setHoveredReadout(null);

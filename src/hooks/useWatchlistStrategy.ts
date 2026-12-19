@@ -84,7 +84,7 @@ export function useWatchlistStrategy({
   activeSymbolRef.current = activeSymbol;
 
   const symbolsKey = symbols.join(",");
-  const paramsKey = `${params.allocation}:${params.feePct}:${params.slPct}:${params.timeStopBars}:${params.reArmDepth}`;
+  const paramsKey = `${params.allocation}:${params.feePct}:${params.slPct}:${params.timeStopBars}:${params.reArmDepth}:${params.startDate ?? ""}`;
 
   // Background scan effect: intentionally excludes activeSymbol from deps so selecting
   // a different row in a large index never aborts, wipes, or refetches the full scan.

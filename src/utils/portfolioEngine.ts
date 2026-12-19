@@ -1,4 +1,5 @@
 import {
+  DEFAULT_NORM200_PARAMS,
   NORM200_PARAM_LIMITS,
   type Norm200StrategyParams,
   type StrategyDailyPoint,
@@ -93,7 +94,7 @@ export function normalizePortfolioStrategyParams(
 ): PortfolioStrategyParams {
   return {
     allocation: clampFinite(
-      raw?.allocation ?? 1000,
+      raw?.allocation ?? DEFAULT_NORM200_PARAMS.allocation,
       NORM200_PARAM_LIMITS.allocation.min,
       NORM200_PARAM_LIMITS.allocation.max,
       2

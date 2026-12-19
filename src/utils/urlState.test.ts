@@ -178,13 +178,21 @@ describe("urlState utilities", () => {
       )
     ).toBe("/?view=portfolio");
 
-    // Default active strategy omits default parameter values
+    // Default active strategy omits default parameter values (alloc=100)
+    expect(DEFAULT_TERMINAL_STRATEGY_STATE.alloc).toBe(100);
     expect(
       buildTerminalHref({
         ...DEFAULT_TERMINAL_STRATEGY_STATE,
         strategyId: "norm200_1s",
       })
     ).toBe("/?strategy=norm200_1s");
+    expect(
+      buildTerminalHref({
+        ...DEFAULT_TERMINAL_STRATEGY_STATE,
+        strategyId: "norm200_1s",
+        alloc: 1000,
+      })
+    ).toBe("/?strategy=norm200_1s&alloc=1000");
 
     // Custom params round-trip cleanly; out-of-range values clamp safely
     const parsed = parseTerminalStrategyParams(

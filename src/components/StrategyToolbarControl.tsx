@@ -51,7 +51,7 @@ interface DraftErrors {
   startDate?: string;
 }
 
-const ALLOCATION_PRESETS = [500, 1000, 5000, 10000] as const;
+const ALLOCATION_PRESETS = [100, 500, 1000, 5000] as const;
 
 function paramsToDraft(params: Norm200StrategyParams): DraftFields {
   return {

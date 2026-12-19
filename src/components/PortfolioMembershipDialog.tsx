@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  DEFAULT_NORM200_PARAMS,
   NORM200_PARAM_LIMITS,
   type Norm200StrategyParams,
 } from "../strategies/types";
@@ -62,7 +63,7 @@ interface PortfolioMembershipDialogProps {
   onDeleteInterval: (intervalId: string) => Promise<PortfolioMutationResult>;
 }
 
-const ALLOCATION_PRESETS = [500, 1000, 5000, 10000] as const;
+const ALLOCATION_PRESETS = [100, 500, 1000, 5000] as const;
 
 export function PortfolioMembershipDialog({
   open,
@@ -89,7 +90,9 @@ export function PortfolioMembershipDialog({
       : false
   );
 
-  const [allocationStr, setAllocationStr] = useState("1000");
+  const [allocationStr, setAllocationStr] = useState(
+    String(DEFAULT_NORM200_PARAMS.allocation)
+  );
   const [addedAt, setAddedAt] = useState(todayIso);
   const [feePctStr, setFeePctStr] = useState("0");
   const [slPctStr, setSlPctStr] = useState("50");

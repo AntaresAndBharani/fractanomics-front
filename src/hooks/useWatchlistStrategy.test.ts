@@ -113,4 +113,54 @@ describe("useWatchlistStrategy", () => {
     expect(fetchMock.mock.calls.length - callsAfterInitialScan).toBe(1);
     expect(result.current.bySymbol.STK10?.status).not.toBeNull();
   });
+
+  it("re-simulates active and watchlist symbols immediately when startDate changes or clears", async () => {
+    const fetchMock = vi.mocked(fetchCandles);
+    fetchMock.mockClear();
+    fetchMock.mockImplementation(async (sym) => makeSeries(sym));
+
+    const { result, rerender } = renderHook(
+      ({ startDate }: { startDate: string | null }) => {
+        const cache = useCandleCache(10);
+        return useWatchlistStrategy({
+          enabled: true,
+          strategyId: "norm200_1s",
+          params: { ...DEFAULT_NORM200_PARAMS, startDate },
+          symbols: ["AAPL", "MSFT"],
+          activeSymbol: "AAPL",
+          refreshTick: 0,
+          candleCache: cache,
+        });
+      },
+      { initialProps: { startDate: null as string | null } }
+    );
+
+    await waitFor(() => {
+      expect(result.current.progress.scanning).toBe(false);
+      expect(result.current.bySymbol.AAPL?.simulation?.kpis.evaluatedTradingDays).toBe(260);
+    });
+
+    const fullHistoryDays =
+      result.current.bySymbol.AAPL!.simulation!.kpis.evaluatedTradingDays;
+    expect(fullHistoryDays).toBe(260);
+
+    // Setting a startDate inside the series must trigger re-simulation with fewer evaluated days
+    rerender({ startDate: "2024-06-01" });
+    await waitFor(() => {
+      expect(result.current.bySymbol.AAPL?.simulation?.kpis.evaluatedTradingDays).toBeLessThan(
+        fullHistoryDays
+      );
+    });
+    const filteredDays =
+      result.current.bySymbol.AAPL!.simulation!.kpis.evaluatedTradingDays;
+    expect(filteredDays).toBeGreaterThan(0);
+
+    // Clearing startDate back to null must re-simulate back to full history
+    rerender({ startDate: null });
+    await waitFor(() => {
+      expect(result.current.bySymbol.AAPL?.simulation?.kpis.evaluatedTradingDays).toBe(
+        fullHistoryDays
+      );
+    });
+  });
 });

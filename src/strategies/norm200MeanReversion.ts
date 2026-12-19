@@ -1843,7 +1843,7 @@ export const NORM200_MEAN_REVERSION_STRATEGY: StrategyDefinition<Norm200Strategy
       type: "number",
       unit: "USD",
       ...NORM200_PARAM_LIMITS.allocation,
-      presets: [500, 1000, 5000, 10000],
+      presets: [100, 500, 1000, 5000],
       defaultValue: DEFAULT_NORM200_PARAMS.allocation,
       description: "Fixed dollar capital allocated to each independent entry cohort.",
     },

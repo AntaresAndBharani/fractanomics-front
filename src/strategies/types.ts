@@ -26,7 +26,7 @@ export interface Norm200StrategyParams {
 }
 
 export const DEFAULT_NORM200_PARAMS: Norm200StrategyParams = {
-  allocation: 1000,
+  allocation: 100,
   feePct: 0,
   slPct: 50,
   timeStopBars: 252,
@@ -35,7 +35,7 @@ export const DEFAULT_NORM200_PARAMS: Norm200StrategyParams = {
 };
 
 export const NORM200_PARAM_LIMITS = {
-  allocation: { min: 10, max: 10_000_000, step: 100 },
+  allocation: { min: 10, max: 10_000_000, step: 10 },
   feePct: { min: 0, max: 5, step: 0.05 },
   slPct: { min: 1, max: 99, step: 1 },
   timeStopBars: { min: 5, max: 2500, step: 1 },
