@@ -8,6 +8,10 @@ import type {
   SearchResultItem,
 } from "../types/market";
 import { acquireBodyScrollLock } from "../utils/scrollLock";
+import {
+  buildConstituentsByIndex,
+  buildIndexSelectGroups,
+} from "../utils/stockIndices";
 
 export interface AssetPickerPopoverProps {
   open: boolean;
@@ -23,6 +27,7 @@ export interface AssetPickerPopoverProps {
 
 const GROUP_LABELS: Readonly<Record<CatalogGroup, string>> = {
   indices: "Indices",
+  stocks: "Stocks",
   commodities: "Commodities",
   etfs: "ETFs",
   crypto: "Crypto",
@@ -31,6 +36,7 @@ const GROUP_LABELS: Readonly<Record<CatalogGroup, string>> = {
 
 const GROUP_ORDER: readonly CatalogGroup[] = [
   "indices",
+  "stocks",
   "commodities",
   "etfs",
   "crypto",
@@ -54,6 +60,7 @@ export function AssetPickerPopover({
 }: AssetPickerPopoverProps) {
   const [query, setQuery] = useState("");
   const [groupFilter, setGroupFilter] = useState<"all" | CatalogGroup>("all");
+  const [stockIndexFilter, setStockIndexFilter] = useState<string>("ALL");
   const [remoteResults, setRemoteResults] = useState<SearchResultItem[]>([]);
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
@@ -185,6 +192,16 @@ export function AssetPickerPopover({
     };
   }, [open, query]);
 
+  const constituentsByIndex = useMemo(
+    () => buildConstituentsByIndex(catalog),
+    [catalog]
+  );
+
+  const indexSelectGroups = useMemo(
+    () => buildIndexSelectGroups(constituentsByIndex),
+    [constituentsByIndex]
+  );
+
   const localGrouped = useMemo(() => {
     const q = query.trim().toLowerCase();
     const groups = new Map<CatalogGroup, CatalogInstrument[]>();
@@ -196,11 +213,20 @@ export function AssetPickerPopover({
       if (excludedSet.has(item.symbol)) continue;
       if (groupFilter !== "all" && item.group !== groupFilter) continue;
       if (
+        item.group === "stocks" &&
+        groupFilter === "stocks" &&
+        stockIndexFilter !== "ALL" &&
+        !(item.indices ?? []).includes(stockIndexFilter)
+      ) {
+        continue;
+      }
+      if (
         q &&
         !item.symbol.toLowerCase().includes(q) &&
         !item.name.toLowerCase().includes(q) &&
         !item.category.toLowerCase().includes(q) &&
-        !item.upstream_symbol.toLowerCase().includes(q)
+        !item.upstream_symbol.toLowerCase().includes(q) &&
+        !(item.indices ?? []).some((idx) => idx.toLowerCase().includes(q))
       ) {
         continue;
       }
@@ -209,12 +235,26 @@ export function AssetPickerPopover({
       groups.set(item.group, list);
     }
 
-    return GROUP_ORDER.map((g) => ({
-      group: g,
-      label: GROUP_LABELS[g],
-      items: groups.get(g) ?? [],
-    })).filter((entry) => entry.items.length > 0);
-  }, [catalog, excludedSet, groupFilter, query]);
+    return GROUP_ORDER.map((g) => {
+      const fullItems = groups.get(g) ?? [];
+      const maxPreview =
+        g === "stocks" && !q
+          ? groupFilter === "all"
+            ? 20
+            : stockIndexFilter === "ALL"
+              ? 60
+              : 100
+          : 80;
+      const items = fullItems.slice(0, maxPreview);
+      return {
+        group: g,
+        label: GROUP_LABELS[g],
+        totalCount: fullItems.length,
+        truncated: fullItems.length > items.length,
+        items,
+      };
+    }).filter((entry) => entry.totalCount > 0);
+  }, [catalog, excludedSet, groupFilter, stockIndexFilter, query]);
 
   const liveExtras = useMemo(() => {
     const localSyms = new Set(catalog.map((c) => c.symbol));
@@ -321,13 +361,45 @@ export function AssetPickerPopover({
             </button>
           ))}
         </div>
+
+        {groupFilter === "stocks" && indexSelectGroups.length > 0 && (
+          <select
+            aria-label="Filter stocks by index"
+            data-testid="picker-stocks-index-select"
+            value={stockIndexFilter}
+            onChange={(e) => setStockIndexFilter(e.target.value)}
+            className="w-full rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+          >
+            <option value="ALL">All Curated Indices</option>
+            {indexSelectGroups.map((grp) => (
+              <optgroup key={grp.country} label={grp.country}>
+                {grp.options.map((opt) => (
+                  <option key={opt.symbol} value={opt.symbol}>
+                    {opt.label} ({opt.count})
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 py-2.5 space-y-3">
         {localGrouped.map((section) => (
           <div key={section.group} className="space-y-1">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
-              {section.label} ({section.items.length})
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {section.label} ({section.totalCount})
+              </span>
+              {section.group === "stocks" && groupFilter === "all" && section.truncated && (
+                <button
+                  type="button"
+                  onClick={() => setGroupFilter("stocks")}
+                  className="text-[10px] font-medium text-cyan-700 dark:text-cyan-400 hover:underline"
+                >
+                  Browse all {section.totalCount} &rarr;
+                </button>
+              )}
             </div>
             <div className="space-y-1">
               {section.items.map((item) => {
@@ -381,6 +453,11 @@ export function AssetPickerPopover({
                   </button>
                 );
               })}
+              {section.truncated && (
+                <div className="px-2 py-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  Showing first {section.items.length} of {section.totalCount} — narrow by index or search above.
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -405,7 +482,7 @@ export function AssetPickerPopover({
 
             {!remoteLoading && !remoteError && liveExtras.length === 0 && (
               <div className="px-2 py-1 text-[11px] text-slate-500 dark:text-slate-400">
-                No additional indices, ETFs, futures, or crypto matches for &ldquo;
+                No additional indices, stocks, ETFs, futures, or crypto matches for &ldquo;
                 {query.trim()}&rdquo;.
               </div>
             )}

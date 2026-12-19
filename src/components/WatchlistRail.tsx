@@ -1,7 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
-import { Briefcase, Check, Loader2, Plus, Search, Sparkles, Star, X } from "lucide-react";
+import {
+  Briefcase,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Loader2,
+  Plus,
+  Search,
+  Sparkles,
+  Star,
+  X,
+} from "lucide-react";
 import { searchMarkets } from "../api/client";
-import type { WatchlistStrategyEntry } from "../hooks/useWatchlistStrategy";
+import type {
+  WatchlistStrategyEntry,
+  WatchlistStrategyProgress,
+} from "../hooks/useWatchlistStrategy";
 import type { AssetStrategyStatusCode } from "../strategies/types";
 import type {
   CatalogInstrument,
@@ -18,15 +33,23 @@ import {
   formatSignedChange,
   formatSignedPercent,
 } from "../utils/format";
+import {
+  STOCK_PAGE_SIZE,
+  buildConstituentsByIndex,
+  buildIndexSelectGroups,
+} from "../utils/stockIndices";
 
 export type WatchlistTab =
   | "pinned"
   | "portfolio"
   | "indices"
+  | "stocks"
   | "commodities"
   | "etfs"
   | "crypto"
   | "crypto_etfs";
+
+export type StockSignalFilter = "all" | AssetStrategyStatusCode;
 
 interface WatchlistRailProps {
   instruments: InstrumentSummary[];
@@ -44,10 +67,18 @@ interface WatchlistRailProps {
   onSelectSymbol: (symbol: string) => void;
   strategyEnabled?: boolean;
   strategyEntries?: Record<string, WatchlistStrategyEntry>;
+  strategyProgress?: WatchlistStrategyProgress;
   portfolioAnalytics?: PortfolioAnalyticsResult;
   portfolioViewActive?: boolean;
   onTogglePortfolioView?: () => void;
   onOpenMembershipDialog?: (symbol: string) => void;
+  selectedStockIndex?: string;
+  onSelectStockIndex?: (indexSymbol: string) => void;
+  stockPage?: number;
+  onStockPageChange?: (page: number) => void;
+  stockSignalFilter?: StockSignalFilter;
+  onStockSignalFilterChange?: (filter: StockSignalFilter) => void;
+  onViewIndexStocks?: (indexSymbol: string) => void;
 }
 
 interface WatchlistDisplayRow {
@@ -58,6 +89,7 @@ interface WatchlistDisplayRow {
   currency: string;
   decimals: number;
   group: CatalogInstrument["group"];
+  indices?: string[];
   quote: InstrumentSummary | null;
 }
 
@@ -65,11 +97,23 @@ const TAB_DEFS: ReadonlyArray<{ id: WatchlistTab; label: string }> = [
   { id: "pinned", label: "Pinned" },
   { id: "portfolio", label: "Portfolio" },
   { id: "indices", label: "Indices" },
+  { id: "stocks", label: "Stocks" },
   { id: "commodities", label: "Commodities" },
   { id: "etfs", label: "ETFs" },
   { id: "crypto", label: "Crypto" },
   { id: "crypto_etfs", label: "Crypto ETFs" },
 ];
+
+const SIGNAL_FILTER_DEFS: ReadonlyArray<{ id: StockSignalFilter; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "entry_signal", label: "Entry" },
+  { id: "awaiting_speed", label: "Wait Spd" },
+  { id: "primed", label: "Primed" },
+  { id: "open", label: "Open" },
+  { id: "rearm_pending", label: "Re-Arm" },
+];
+
+const MAX_SEARCH_CURATED_ROWS = 50;
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
@@ -110,12 +154,24 @@ export function WatchlistRail({
   onSelectSymbol,
   strategyEnabled = false,
   strategyEntries,
+  strategyProgress,
   portfolioAnalytics,
   portfolioViewActive = false,
   onTogglePortfolioView,
   onOpenMembershipDialog,
+  selectedStockIndex: controlledStockIndex,
+  onSelectStockIndex,
+  stockPage: controlledStockPage,
+  onStockPageChange,
+  stockSignalFilter: controlledSignalFilter,
+  onStockSignalFilterChange,
+  onViewIndexStocks,
 }: WatchlistRailProps) {
   const [internalTab, setInternalTab] = useState<WatchlistTab>("pinned");
+  const [internalStockIndex, setInternalStockIndex] = useState("US500");
+  const [internalStockPage, setInternalStockPage] = useState(0);
+  const [internalSignalFilter, setInternalSignalFilter] =
+    useState<StockSignalFilter>("all");
   const [filterText, setFilterText] = useState("");
   const [liveResults, setLiveResults] = useState<SearchResultItem[]>([]);
   const [liveLoading, setLiveLoading] = useState(false);
@@ -126,6 +182,36 @@ export function WatchlistRail({
       onTabChange(tab);
     } else {
       setInternalTab(tab);
+    }
+  };
+
+  const selectedStockIndex = controlledStockIndex ?? internalStockIndex;
+  const setSelectedStockIndex = (idxSym: string) => {
+    if (onSelectStockIndex) {
+      onSelectStockIndex(idxSym);
+    } else {
+      setInternalStockIndex(idxSym);
+      setInternalStockPage(0);
+      setInternalSignalFilter("all");
+    }
+  };
+
+  const stockPage = controlledStockPage ?? internalStockPage;
+  const setStockPage = (nextPage: number) => {
+    if (onStockPageChange) {
+      onStockPageChange(nextPage);
+    } else {
+      setInternalStockPage(nextPage);
+    }
+  };
+
+  const stockSignalFilter = controlledSignalFilter ?? internalSignalFilter;
+  const setStockSignalFilter = (nextFilter: StockSignalFilter) => {
+    if (onStockSignalFilterChange) {
+      onStockSignalFilterChange(nextFilter);
+    } else {
+      setInternalSignalFilter(nextFilter);
+      setInternalStockPage(0);
     }
   };
 
@@ -156,6 +242,7 @@ export function WatchlistRail({
         currency: quote?.currency ?? item.currency,
         decimals: quote?.decimals ?? item.decimals,
         group: item.group,
+        indices: item.indices,
         quote,
       });
     }
@@ -175,6 +262,16 @@ export function WatchlistRail({
     }
     return rows;
   }, [catalog, instruments, quoteLookup]);
+
+  const constituentsByIndex = useMemo(
+    () => buildConstituentsByIndex(catalog),
+    [catalog]
+  );
+
+  const indexSelectGroups = useMemo(
+    () => buildIndexSelectGroups(constituentsByIndex),
+    [constituentsByIndex]
+  );
 
   const rowBySymbol = useMemo(
     () => new Map(allCatalogRows.map((row) => [row.symbol, row])),
@@ -200,6 +297,7 @@ export function WatchlistRail({
       pinned: pinnedSet ? pinnedSet.size : allCatalogRows.length,
       portfolio: activePortfolioBySymbol.size,
       indices: 0,
+      stocks: 0,
       commodities: 0,
       etfs: 0,
       crypto: 0,
@@ -249,13 +347,51 @@ export function WatchlistRail({
     };
   }, [filterText, hasLiveSearch]);
 
-  const visibleRows = useMemo(() => {
+  const stockIndexRows = useMemo(() => {
+    if (activeTab !== "stocks") return [];
+    const members = constituentsByIndex.get(selectedStockIndex.toUpperCase()) ?? [];
+    if (members.length > 0) {
+      return members
+        .map((m) => rowBySymbol.get(m.symbol))
+        .filter((r): r is WatchlistDisplayRow => Boolean(r));
+    }
+    return allCatalogRows.filter((r) => r.group === "stocks");
+  }, [activeTab, constituentsByIndex, selectedStockIndex, rowBySymbol, allCatalogRows]);
+
+  const signalCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: stockIndexRows.length };
+    if (!strategyEnabled || !strategyEntries) return counts;
+    for (const row of stockIndexRows) {
+      const code = strategyEntries[row.symbol]?.status?.code;
+      if (code) {
+        counts[code] = (counts[code] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [stockIndexRows, strategyEnabled, strategyEntries]);
+
+  const { visibleRows, totalUnpagedCount, curatedSearchTruncated } = useMemo(() => {
     const q = filterText.trim().toLowerCase();
     let base: WatchlistDisplayRow[];
     if (q) {
-      // Searching filters across the full loaded catalog so users immediately locate any of the 108 assets
-      base = allCatalogRows;
-    } else if (activeTab === "portfolio") {
+      // Searching filters across the full loaded catalog so users immediately locate any asset
+      base = allCatalogRows.filter(
+        (r) =>
+          r.symbol.toLowerCase().includes(q) ||
+          r.name.toLowerCase().includes(q) ||
+          r.upstreamSymbol.toLowerCase().includes(q) ||
+          r.category.toLowerCase().includes(q) ||
+          (r.indices ?? []).some((idx) => idx.toLowerCase().includes(q))
+      );
+      const truncated = base.length > MAX_SEARCH_CURATED_ROWS;
+      return {
+        visibleRows: truncated ? base.slice(0, MAX_SEARCH_CURATED_ROWS) : base,
+        totalUnpagedCount: base.length,
+        curatedSearchTruncated: truncated,
+      };
+    }
+
+    if (activeTab === "portfolio") {
       base = allCatalogRows.filter((r) => activePortfolioBySymbol.has(r.symbol));
     } else if (activeTab === "pinned") {
       if (pinnedSet) {
@@ -268,18 +404,31 @@ export function WatchlistRail({
       } else {
         base = allCatalogRows;
       }
+    } else if (activeTab === "stocks") {
+      base =
+        strategyEnabled && stockSignalFilter !== "all"
+          ? stockIndexRows.filter(
+              (r) => strategyEntries?.[r.symbol]?.status?.code === stockSignalFilter
+            )
+          : stockIndexRows;
+      const total = base.length;
+      const totalPages = Math.max(1, Math.ceil(total / STOCK_PAGE_SIZE));
+      const clampedPage = Math.max(0, Math.min(stockPage, totalPages - 1));
+      const start = clampedPage * STOCK_PAGE_SIZE;
+      return {
+        visibleRows: base.slice(start, start + STOCK_PAGE_SIZE),
+        totalUnpagedCount: total,
+        curatedSearchTruncated: false,
+      };
     } else {
       base = allCatalogRows.filter((r) => r.group === activeTab);
     }
 
-    if (!q) return base;
-    return base.filter(
-      (r) =>
-        r.symbol.toLowerCase().includes(q) ||
-        r.name.toLowerCase().includes(q) ||
-        r.upstreamSymbol.toLowerCase().includes(q) ||
-        r.category.toLowerCase().includes(q)
-    );
+    return {
+      visibleRows: base,
+      totalUnpagedCount: base.length,
+      curatedSearchTruncated: false,
+    };
   }, [
     activePortfolioBySymbol,
     activeTab,
@@ -288,7 +437,20 @@ export function WatchlistRail({
     pinnedSet,
     pinnedSymbols,
     rowBySymbol,
+    stockIndexRows,
+    stockPage,
+    stockSignalFilter,
+    strategyEnabled,
+    strategyEntries,
   ]);
+
+  const stockTotalPages = Math.max(1, Math.ceil(totalUnpagedCount / STOCK_PAGE_SIZE));
+  const clampedStockPage = Math.max(0, Math.min(stockPage, stockTotalPages - 1));
+  const stockRangeStart = totalUnpagedCount === 0 ? 0 : clampedStockPage * STOCK_PAGE_SIZE + 1;
+  const stockRangeEnd = Math.min(
+    totalUnpagedCount,
+    (clampedStockPage + 1) * STOCK_PAGE_SIZE
+  );
 
   const liveExtraResults = useMemo(
     () => liveResults.filter((item) => !rowBySymbol.has(item.symbol)),
@@ -486,6 +648,90 @@ export function WatchlistRail({
                 </button>
               )}
             </div>
+
+            {activeTab === "stocks" && !filterText.trim() && (
+              <div className="space-y-2 pt-0.5">
+                {indexSelectGroups.length > 0 && (
+                  <select
+                    aria-label="Select stock index"
+                    data-testid="stocks-index-select"
+                    value={selectedStockIndex}
+                    onChange={(e) => setSelectedStockIndex(e.target.value)}
+                    className="w-full rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                  >
+                    {indexSelectGroups.map((grp) => (
+                      <optgroup key={grp.country} label={grp.country}>
+                        {grp.options.map((opt) => (
+                          <option key={opt.symbol} value={opt.symbol}>
+                            {opt.label} ({opt.count})
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                )}
+
+                {strategyEnabled && strategyProgress && strategyProgress.total > 0 && (
+                  <div
+                    data-testid="strategy-scan-progress"
+                    className="space-y-1"
+                  >
+                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                      <span>
+                        {strategyProgress.scanning
+                          ? `Scanning ${strategyProgress.scanned}/${strategyProgress.total}...`
+                          : `Scanned ${strategyProgress.total} stocks`}
+                      </span>
+                      {strategyProgress.errors > 0 && (
+                        <span className="text-amber-600 dark:text-amber-400">
+                          {strategyProgress.errors} unavailable
+                        </span>
+                      )}
+                    </div>
+                    {strategyProgress.scanning && (
+                      <div className="h-1 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-cyan-500 transition-all duration-150"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (strategyProgress.scanned / strategyProgress.total) * 100
+                              )
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {strategyEnabled && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {SIGNAL_FILTER_DEFS.map((def) => {
+                      const active = stockSignalFilter === def.id;
+                      const cnt = signalCounts[def.id] ?? 0;
+                      return (
+                        <button
+                          key={def.id}
+                          type="button"
+                          data-testid={`signal-filter-${def.id}`}
+                          aria-pressed={active}
+                          onClick={() => setStockSignalFilter(def.id)}
+                          className={`px-1.5 py-0.5 rounded-full border text-[10px] font-mono transition-colors ${
+                            active
+                              ? "border-cyan-500 bg-cyan-50 dark:bg-cyan-950/50 text-cyan-700 dark:text-cyan-300 font-semibold"
+                              : "border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                          }`}
+                        >
+                          {def.label} ({cnt})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>
@@ -537,6 +783,23 @@ export function WatchlistRail({
               className="px-2.5 py-1 rounded border border-cyan-500/50 text-cyan-700 dark:text-cyan-300 font-medium hover:bg-cyan-500/10"
             >
               Restore Core 5
+            </button>
+          )}
+        </div>
+      ) : visibleRows.length === 0 && !filterText.trim() && activeTab === "stocks" ? (
+        <div className="p-4 text-xs text-center text-slate-500 dark:text-slate-400 space-y-2">
+          <p>
+            {stockSignalFilter !== "all"
+              ? "No stocks match the selected 1D strategy signal filter."
+              : "No curated constituent stocks available for this index."}
+          </p>
+          {stockSignalFilter !== "all" && (
+            <button
+              type="button"
+              onClick={() => setStockSignalFilter("all")}
+              className="px-2.5 py-1 rounded border border-cyan-500/50 text-cyan-700 dark:text-cyan-300 font-medium hover:bg-cyan-500/10"
+            >
+              Show all stocks
             </button>
           )}
         </div>
@@ -649,8 +912,22 @@ export function WatchlistRail({
                   )}
                 </button>
 
-                {(onTogglePin || onOpenMembershipDialog) && (
+                {(onTogglePin || onOpenMembershipDialog || (onViewIndexStocks && (constituentsByIndex.get(row.symbol)?.length ?? 0) > 0)) && (
                   <div className="pr-2 flex items-center gap-1 shrink-0">
+                    {onViewIndexStocks &&
+                      (constituentsByIndex.get(row.symbol)?.length ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          data-testid={`view-stocks-${row.symbol}`}
+                          aria-label={`View ${constituentsByIndex.get(row.symbol)!.length} stocks in ${row.symbol}`}
+                          title={`View ${constituentsByIndex.get(row.symbol)!.length} constituent stocks`}
+                          onClick={() => onViewIndexStocks(row.symbol)}
+                          className="h-7 px-1.5 rounded-md border border-cyan-500/40 bg-cyan-50/70 dark:bg-cyan-950/30 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-900/50 inline-flex items-center gap-1 text-[10px] font-mono transition-colors"
+                        >
+                          <Layers className="w-3 h-3" />
+                          <span>{constituentsByIndex.get(row.symbol)!.length}</span>
+                        </button>
+                      )}
                     {onTogglePin && (
                       <button
                         type="button"
@@ -706,6 +983,12 @@ export function WatchlistRail({
             );
           })}
 
+          {curatedSearchTruncated && (
+            <div className="px-3 py-2 text-[10px] text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0b0f17]/50">
+              Showing first {visibleRows.length} of {totalUnpagedCount} matches — type more to narrow.
+            </div>
+          )}
+
           {filterText.trim().length >= 2 && onSelectSearchResult && (
             <div className="p-2.5 space-y-1.5 bg-slate-50/70 dark:bg-[#0b0f17]/60 min-w-[220px] lg:min-w-0">
               <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -718,7 +1001,7 @@ export function WatchlistRail({
 
               {!liveLoading && liveExtraResults.length === 0 && (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  No additional indices, ETFs, futures, or crypto matches.
+                  No additional indices, stocks, ETFs, futures, or crypto matches.
                 </p>
               )}
 
@@ -753,6 +1036,41 @@ export function WatchlistRail({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === "stocks" && !filterText.trim() && totalUnpagedCount > STOCK_PAGE_SIZE && (
+        <div
+          data-testid="stocks-pagination"
+          className="px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0b0f17]/50 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums"
+        >
+          <span className="text-slate-500 dark:text-slate-400">
+            {stockRangeStart}&ndash;{stockRangeEnd} of {totalUnpagedCount}
+          </span>
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              disabled={clampedStockPage <= 0}
+              onClick={() => setStockPage(Math.max(0, clampedStockPage - 1))}
+              aria-label="Previous stocks page"
+              className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-0.5"
+            >
+              <ChevronLeft className="w-3 h-3" />
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={clampedStockPage >= stockTotalPages - 1}
+              onClick={() =>
+                setStockPage(Math.min(stockTotalPages - 1, clampedStockPage + 1))
+              }
+              aria-label="Next stocks page"
+              className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-0.5"
+            >
+              Next
+              <ChevronRight className="w-3 h-3" />
+            </button>
+          </div>
         </div>
       )}
     </aside>

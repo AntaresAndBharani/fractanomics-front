@@ -185,23 +185,58 @@ export function useMarketData(
       }
 
       try {
-        const res =
-          targetSymbols.length > 0
-            ? await fetchMarkets({
-                symbols: targetSymbols,
-                signal: controller.signal,
-              })
-            : await fetchMarkets(controller.signal);
-        if (controller.signal.aborted) return;
-        const incomingList = Array.isArray(res?.instruments) ? res.instruments : [];
-        mergeIncomingQuotes(incomingList);
-        setCatalogRaw((prev) =>
-          prev.length > 0 ? prev : incomingList.map(instrumentToCatalogFallback)
-        );
-        setMarketsStale(Boolean(res?.stale));
-        setMarketsWarning(res?.warning ?? null);
-        setMarketsError(null);
-        setLastUpdated(res?.updated_at ?? null);
+        const MAX_QUOTE_BATCH_SIZE = 50;
+        if (targetSymbols.length === 0) {
+          const res = await fetchMarkets(controller.signal);
+          if (controller.signal.aborted) return;
+          const incomingList = Array.isArray(res?.instruments) ? res.instruments : [];
+          mergeIncomingQuotes(incomingList);
+          setCatalogRaw((prev) =>
+            prev.length > 0 ? prev : incomingList.map(instrumentToCatalogFallback)
+          );
+          setMarketsStale(Boolean(res?.stale));
+          setMarketsWarning(res?.warning ?? null);
+          setMarketsError(null);
+          setLastUpdated(res?.updated_at ?? null);
+        } else {
+          const chunks: string[][] = [];
+          for (let i = 0; i < targetSymbols.length; i += MAX_QUOTE_BATCH_SIZE) {
+            chunks.push(targetSymbols.slice(i, i + MAX_QUOTE_BATCH_SIZE));
+          }
+          let anyStale = false;
+          const warnings: string[] = [];
+          let latestUpdated: string | null = null;
+          let fallbackList: InstrumentSummary[] = [];
+
+          for (const chunk of chunks) {
+            if (controller.signal.aborted) return;
+            const res = await fetchMarkets({
+              symbols: chunk,
+              signal: controller.signal,
+            });
+            if (controller.signal.aborted) return;
+            const incomingList = Array.isArray(res?.instruments) ? res.instruments : [];
+            mergeIncomingQuotes(incomingList);
+            if (fallbackList.length === 0 && incomingList.length > 0) {
+              fallbackList = incomingList;
+            }
+            if (res?.stale) anyStale = true;
+            if (res?.warning) warnings.push(res.warning);
+            if (res?.updated_at && (!latestUpdated || res.updated_at > latestUpdated)) {
+              latestUpdated = res.updated_at;
+            }
+          }
+
+          if (fallbackList.length > 0) {
+            setCatalogRaw((prev) =>
+              prev.length > 0 ? prev : fallbackList.map(instrumentToCatalogFallback)
+            );
+          }
+          setMarketsStale(anyStale);
+          setMarketsWarning(warnings.length > 0 ? warnings.join("; ") : null);
+          setMarketsError(null);
+          setLastUpdated(latestUpdated);
+        }
       } catch (err) {
         if (isAbortError(err) || controller.signal.aborted) return;
         setMarketsError(toErrorMessage(err));
@@ -219,11 +254,16 @@ export function useMarketData(
       const unique = normalizeUniqueSymbols(symbols);
       const missing = unique.filter((sym) => !quotesRef.current[sym]);
       if (missing.length === 0) return;
-      try {
-        const res = await fetchMarkets({ symbols: missing });
-        mergeIncomingQuotes(res.instruments);
-      } catch {
-        // Best-effort quote warm-up; errors surface in primary loadMarkets when active
+      const MAX_QUOTE_BATCH_SIZE = 50;
+      for (let i = 0; i < missing.length; i += MAX_QUOTE_BATCH_SIZE) {
+        try {
+          const res = await fetchMarkets({
+            symbols: missing.slice(i, i + MAX_QUOTE_BATCH_SIZE),
+          });
+          mergeIncomingQuotes(res.instruments);
+        } catch {
+          // Best-effort quote warm-up; errors surface in primary loadMarkets when active
+        }
       }
     },
     [mergeIncomingQuotes]

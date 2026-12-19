@@ -424,7 +424,7 @@ export function PortfolioWorkspaceView({
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            {instruments.map((inst) => (
+            {instruments.slice(0, 5).map((inst) => (
               <button
                 key={inst.symbol}
                 type="button"

@@ -375,4 +375,126 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     vi.unstubAllGlobals();
   });
+
+  it("renders Stocks tab with country-grouped index selector, pagination, signal filters, and sibling View Stocks button", async () => {
+    const user = userEvent.setup();
+    const onViewIndexStocks = vi.fn();
+
+    const indexCatalog = [
+      {
+        symbol: "US500",
+        name: "S&P 500",
+        category: "Equity Index",
+        group: "indices" as const,
+        asset_class: "equity_index" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "^GSPC",
+      },
+      {
+        symbol: "IBEX35",
+        name: "IBEX 35",
+        category: "Equity Index",
+        group: "indices" as const,
+        asset_class: "equity_index" as const,
+        currency: "EUR",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "^IBEX",
+      },
+    ];
+    const stockCatalog = [
+      ...Array.from({ length: 45 }, (_, i) => ({
+        symbol: `USSTK${i}`,
+        name: `US Stock ${i}`,
+        category: "United States Equity",
+        group: "stocks" as const,
+        asset_class: "equity" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: `USSTK${i}`,
+        indices: ["US500"],
+      })),
+      {
+        symbol: "SAN.MC",
+        name: "Banco Santander",
+        category: "Spain Equity",
+        group: "stocks" as const,
+        asset_class: "equity" as const,
+        currency: "EUR",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "SAN.MC",
+        indices: ["IBEX35"],
+      },
+    ];
+
+    render(
+      <WatchlistRail
+        instruments={[]}
+        catalog={[...indexCatalog, ...stockCatalog]}
+        pinnedSymbols={["US500"]}
+        activeSymbol="US500"
+        loading={false}
+        error={null}
+        onSelectSymbol={vi.fn()}
+        onViewIndexStocks={onViewIndexStocks}
+        strategyEnabled={true}
+        strategyProgress={{ scanned: 20, total: 45, scanning: true, errors: 0 }}
+        strategyEntries={{
+          USSTK0: {
+            loading: false,
+            error: null,
+            status: {
+              strategyId: "norm200_1s",
+              code: "entry_signal",
+              label: "ENTRY SIGNAL",
+              lastClosedIsoDate: "2026-12-18",
+              latestNorm200: 0.94,
+              latestZScore: -1.4,
+              armed: true,
+              entryPendingNextOpen: true,
+              tp1PendingNextOpen: false,
+              openCohortCount: 0,
+              nextScheduledExitIsoDate: null,
+              nextScheduledExitKind: null,
+              openUnrealizedPnlDollars: 0,
+            },
+            simulation: null,
+            candlesData: null,
+          },
+        }}
+      />
+    );
+
+    // Sibling View Stocks button sits outside watchlist-item-US500
+    const viewBtn = screen.getByTestId("view-stocks-US500");
+    expect(
+      within(screen.getByTestId("watchlist-item-US500")).queryByTestId("view-stocks-US500")
+    ).not.toBeInTheDocument();
+    await user.click(viewBtn);
+    expect(onViewIndexStocks).toHaveBeenCalledWith("US500");
+
+    // Switch to Stocks tab
+    await user.click(screen.getByTestId("watchlist-tab-stocks"));
+    expect(screen.getByTestId("stocks-index-select")).toBeInTheDocument();
+    expect(screen.getByTestId("strategy-scan-progress")).toHaveTextContent("Scanning 20/45...");
+    expect(screen.getByTestId("stocks-pagination")).toHaveTextContent("1–40 of 45");
+
+    // Next page shows items 41-45
+    await user.click(screen.getByRole("button", { name: "Next stocks page" }));
+    expect(screen.getByTestId("stocks-pagination")).toHaveTextContent("41–45 of 45");
+    expect(screen.getByTestId("watchlist-item-USSTK44")).toBeInTheDocument();
+
+    // Signal filter narrows to matching stock across full index
+    await user.click(screen.getByTestId("signal-filter-entry_signal"));
+    expect(screen.getByTestId("watchlist-item-USSTK0")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-item-USSTK44")).not.toBeInTheDocument();
+
+    // Changing index resets signal filter and shows IBEX35 constituent
+    await user.selectOptions(screen.getByTestId("stocks-index-select"), "IBEX35");
+    expect(screen.getByTestId("watchlist-item-SAN.MC")).toBeInTheDocument();
+  });
 });

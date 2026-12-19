@@ -1,0 +1,116 @@
+import { renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_NORM200_PARAMS } from "../strategies/types";
+import type { CandlesResponse } from "../types/market";
+
+vi.mock("../api/client", () => ({
+  fetchCandles: vi.fn(),
+}));
+
+import { fetchCandles } from "../api/client";
+import { useCandleCache } from "./useCandleCache";
+import { useWatchlistStrategy } from "./useWatchlistStrategy";
+
+function makeSeries(symbol: string, count = 260): CandlesResponse {
+  const start = 1700000000;
+  return {
+    symbol,
+    name: symbol,
+    category: "Stock",
+    interval: "1D",
+    provider: "yahoo",
+    upstream_symbol: symbol,
+    decimals: 2,
+    currency: "USD",
+    stale: false,
+    updated_at: "2026-12-19T00:00:00Z",
+    candles: Array.from({ length: count }, (_, idx) => {
+      const price = 100 + idx * 0.25;
+      return {
+        time: start + idx * 86400,
+        open: price,
+        high: price + 1,
+        low: price - 1,
+        close: price,
+        volume: 1000,
+      };
+    }),
+  };
+}
+
+describe("useWatchlistStrategy", () => {
+  it("reports scan progress and evicts raw candles for non-active rows", async () => {
+    vi.mocked(fetchCandles).mockImplementation(async (sym) => makeSeries(sym));
+
+    const { result } = renderHook(() => {
+      const cache = useCandleCache(10);
+      return useWatchlistStrategy({
+        enabled: true,
+        strategyId: "norm200_1s",
+        params: DEFAULT_NORM200_PARAMS,
+        symbols: ["AAPL", "MSFT", "NVDA"],
+        activeSymbol: "AAPL",
+        refreshTick: 0,
+        candleCache: cache,
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.progress.scanning).toBe(false);
+      expect(result.current.progress.scanned).toBe(3);
+      expect(result.current.progress.total).toBe(3);
+    });
+
+    // Active symbol keeps full simulation & candlesData for chart/panel overlays
+    expect(result.current.bySymbol.AAPL?.status).not.toBeNull();
+    expect(result.current.bySymbol.AAPL?.simulation).not.toBeNull();
+    expect(result.current.bySymbol.AAPL?.candlesData?.candles.length).toBe(260);
+
+    // Non-active rows keep only lightweight status to bound browser RAM on large scans
+    expect(result.current.bySymbol.MSFT?.status).not.toBeNull();
+    expect(result.current.bySymbol.MSFT?.simulation).toBeNull();
+    expect(result.current.bySymbol.MSFT?.candlesData).toBeNull();
+    expect(result.current.bySymbol.NVDA?.status).not.toBeNull();
+    expect(result.current.bySymbol.NVDA?.candlesData).toBeNull();
+  });
+
+  it("does not wipe statuses or refetch non-active symbols when activeSymbol changes on a large scan", async () => {
+    const fetchMock = vi.mocked(fetchCandles);
+    fetchMock.mockClear();
+    fetchMock.mockImplementation(async (sym) => makeSeries(sym));
+
+    const symbols = Array.from({ length: 45 }, (_, i) => `STK${i}`);
+    const { result, rerender } = renderHook(
+      ({ active }: { active: string }) => {
+        const cache = useCandleCache(10);
+        return useWatchlistStrategy({
+          enabled: true,
+          strategyId: "norm200_1s",
+          params: DEFAULT_NORM200_PARAMS,
+          symbols,
+          activeSymbol: active,
+          refreshTick: 0,
+          candleCache: cache,
+        });
+      },
+      { initialProps: { active: "STK0" } }
+    );
+
+    await waitFor(() => {
+      expect(result.current.progress.scanning).toBe(false);
+      expect(result.current.progress.scanned).toBe(45);
+    });
+
+    const callsAfterInitialScan = fetchMock.mock.calls.length;
+    expect(result.current.bySymbol.STK10?.status).not.toBeNull();
+
+    // Switching activeSymbol fetches ONLY STK1 (1 extra call), NOT all 45 stocks
+    rerender({ active: "STK1" });
+    await waitFor(() => {
+      expect(result.current.bySymbol.STK1?.simulation?.symbol).toBe("STK1");
+    });
+
+    expect(fetchMock.mock.calls.length - callsAfterInitialScan).toBe(1);
+    expect(result.current.bySymbol.STK10?.status).not.toBeNull();
+  });
+});

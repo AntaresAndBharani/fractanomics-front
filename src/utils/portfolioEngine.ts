@@ -40,6 +40,7 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DYNAMIC_SYMBOL_RE = /^[A-Z0-9._^=-]{1,24}$/;
 const VALID_CATALOG_GROUPS = new Set<CatalogGroup>([
   "indices",
+  "stocks",
   "commodities",
   "etfs",
   "crypto",
@@ -47,6 +48,7 @@ const VALID_CATALOG_GROUPS = new Set<CatalogGroup>([
 ]);
 const VALID_ASSET_CLASSES = new Set<AssetClass>([
   "equity_index",
+  "equity",
   "continuous_futures",
   "crypto_spot",
   "etf",
