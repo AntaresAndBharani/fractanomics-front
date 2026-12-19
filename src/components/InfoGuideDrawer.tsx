@@ -883,6 +883,12 @@ export function InfoGuideDrawer({
                   return % divides net profit by total invested capital (
                   <span className="font-mono">N × allocation</span>), and{" "}
                   <span className="font-mono">Val</span> displays gross holdings value.
+                  Clicking the <strong>Buy &amp; Hold Profit</strong> card opens a
+                  drill-down modal with per-entry lot attribution, cash-flow-adjusted
+                  TWR, XIRR (<span className="font-mono">365.25d</span> calendar basis),
+                  and risk-adjusted ratios (<span className="font-mono">Rf = 0%</span>,
+                  annualized by <span className="font-mono">365</span> for crypto or{" "}
+                  <span className="font-mono">252</span> for TradFi).
                   Bars marked <span className="font-mono">roll_suspect</span> (continuous
                   futures contract rolls on Gold/Silver) or{" "}
                   <span className="font-mono">synthetic_ohlc</span> (pre-1962 flat

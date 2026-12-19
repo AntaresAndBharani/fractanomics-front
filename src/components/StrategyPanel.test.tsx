@@ -431,10 +431,12 @@ describe("StrategyPanel", () => {
     expect(bhCard?.className).not.toContain("col-span-2");
 
     const bhpCard = screen.getByTestId("strategy-kpi-buy-hold-profit");
+    expect(bhpCard.tagName).toBe("BUTTON");
+    expect(bhpCard).toHaveAttribute("aria-haspopup", "dialog");
     expect(bhpCard).toHaveTextContent("Buy & Hold Profit");
     expect(bhpCard).toHaveTextContent("+$1,250.00");
-    expect(bhpCard).toHaveTextContent("+25.00% • Val $6,263");
-    expect(bhpCard.innerHTML).not.toContain("text-emerald-");
+    expect(bhpCard).toHaveTextContent("+25.00% • 5 entries • $5,000");
+    expect(bhpCard.innerHTML).toContain("text-emerald-");
     expect(bhpCard.innerHTML).not.toContain("text-rose-");
     expect(bhpCard.getAttribute("title")).toContain("2024-02-01 to 2025-12-10");
     expect(bhpCard.getAttribute("title")).toContain("5 confirmed entries");
@@ -444,7 +446,13 @@ describe("StrategyPanel", () => {
     expect(bhpCard.getAttribute("title")).toContain("avg 99.75");
     expect(bhpCard.getAttribute("title")).toContain("close 124.94");
 
-    // Negative PnL & singular entry keep neutral slate styling
+    // Clicking opens the Buy & Hold Profit detail modal
+    fireEvent.click(bhpCard);
+    expect(screen.getByTestId("bhp-detail-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("bhp-detail-modal-close"));
+    expect(screen.queryByTestId("bhp-detail-modal")).not.toBeInTheDocument();
+
+    // Negative PnL & singular entry use signed rose styling
     rerender(
       <StrategyPanel
         {...baseProps}
@@ -473,13 +481,13 @@ describe("StrategyPanel", () => {
     );
     const bhpEurCard = screen.getByTestId("strategy-kpi-buy-hold-profit");
     expect(bhpEurCard).toHaveTextContent("-320.50 EUR");
-    expect(bhpEurCard).toHaveTextContent("-16.02% • Val 1,680 EUR");
+    expect(bhpEurCard).toHaveTextContent("-16.02% • 1 entry • 2,000 EUR");
     expect(bhpEurCard.getAttribute("title")).toContain("1 confirmed entry");
     expect(bhpEurCard.getAttribute("title")).toContain("2,000.00 EUR invested");
+    expect(bhpEurCard.innerHTML).toContain("text-rose-");
     expect(bhpEurCard.innerHTML).not.toContain("text-emerald-");
-    expect(bhpEurCard.innerHTML).not.toContain("text-rose-");
 
-    // Unavailable state
+    // Unavailable state stays clickable and opens empty-state explainer modal
     rerender(
       <StrategyPanel
         {...baseProps}
@@ -508,9 +516,11 @@ describe("StrategyPanel", () => {
     );
     const bhpEmptyCard = screen.getByTestId("strategy-kpi-buy-hold-profit");
     expect(bhpEmptyCard).toHaveTextContent("N/A");
-    expect(bhpEmptyCard).toHaveTextContent("No confirmed entries");
+    expect(bhpEmptyCard).toHaveTextContent("0 entries • Click to explain");
     expect(bhpEmptyCard.getAttribute("title")).toBe(
       "No confirmed entries executed to compute Buy & Hold Profit"
     );
+    fireEvent.click(bhpEmptyCard);
+    expect(screen.getByTestId("bhp-modal-empty")).toBeInTheDocument();
   });
 });

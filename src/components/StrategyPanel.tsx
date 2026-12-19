@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownUp,
+  ArrowUpRight,
   ChevronDown,
   ChevronRight,
   Download,
@@ -14,7 +15,7 @@ import {
   type StrategySimulationResult,
   type TradeCohort,
 } from "../strategies/types";
-import type { Interval } from "../types/market";
+import type { AssetClass, Candle, Interval, ThemeMode } from "../types/market";
 import {
   formatAllocationChip,
   formatMoneyInCurrency,
@@ -23,6 +24,7 @@ import {
   formatSignedPercent,
 } from "../utils/format";
 import { downloadStrategyCsv } from "../utils/strategyCsv";
+import { BuyHoldProfitDetailModal } from "./BuyHoldProfitDetailModal";
 
 type LedgerFilter =
   | "all"
@@ -40,6 +42,10 @@ type SortDirection = "asc" | "desc";
 interface StrategyPanelProps {
   symbol: string;
   currency?: string;
+  assetClass?: AssetClass;
+  theme?: ThemeMode;
+  candles1D?: readonly Candle[];
+  escapeDisabled?: boolean;
   interval: Interval;
   decimals: number;
   params: Norm200StrategyParams;
@@ -132,6 +138,10 @@ function matchesFilter(cohort: TradeCohort, filter: LedgerFilter): boolean {
 export function StrategyPanel({
   symbol,
   currency = "USD",
+  assetClass = "equity_index",
+  theme = "dark",
+  candles1D = [],
+  escapeDisabled = false,
   interval,
   decimals,
   params,
@@ -154,6 +164,7 @@ export function StrategyPanel({
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [showAllRows, setShowAllRows] = useState(false);
+  const [activeKpiModal, setActiveKpiModal] = useState<"buy_hold_profit" | null>(null);
 
   const [editingAlloc, setEditingAlloc] = useState(false);
   const [allocDraft, setAllocDraft] = useState(() => String(params.allocation));
@@ -167,6 +178,7 @@ export function StrategyPanel({
     setFilter("all");
     setExpandedIds(new Set());
     setShowAllRows(false);
+    setActiveKpiModal(null);
   }, [symbol]);
 
   const toggleExpandCohort = (cohortId: string) => {
@@ -569,8 +581,11 @@ export function StrategyPanel({
           </div>
         </div>
 
-        <div
+        <button
+          type="button"
           data-testid="strategy-kpi-buy-hold-profit"
+          aria-haspopup="dialog"
+          onClick={() => setActiveKpiModal("buy_hold_profit")}
           title={
             bhp.available &&
             bhp.avgEntryPrice !== null &&
@@ -578,27 +593,43 @@ export function StrategyPanel({
             bhp.currentValueDollars !== null &&
             bhp.netPnlDollars !== null &&
             bhp.returnPct !== null
-              ? `Buy & Hold Profit on ${symbol} (${bhp.startIsoDate} to ${bhp.endIsoDate}): ${bhp.entryCount} confirmed ${bhp.entryCount === 1 ? "entry" : "entries"}, ${formatMoneyInCurrency(bhp.totalInvestedDollars, currency)} invested, ${formatMoneyInCurrency(bhp.totalEntryFeesDollars, currency)} entry fees, ${formatUnits(bhp.totalQty)} units @ avg ${formatPrice(bhp.avgEntryPrice, decimals)} -> close ${formatPrice(bhp.exitPrice, decimals)}, value ${formatMoneyInCurrency(bhp.currentValueDollars, currency)}, net ${formatSignedCcy(bhp.netPnlDollars)} (${formatSignedPercent(bhp.returnPct)})`
+              ? `Buy & Hold Profit on ${symbol} (${bhp.startIsoDate} to ${bhp.endIsoDate}): ${bhp.entryCount} confirmed ${bhp.entryCount === 1 ? "entry" : "entries"}, ${formatMoneyInCurrency(bhp.totalInvestedDollars, currency)} invested, ${formatMoneyInCurrency(bhp.totalEntryFeesDollars, currency)} entry fees, ${formatUnits(bhp.totalQty)} units @ avg ${formatPrice(bhp.avgEntryPrice, decimals)} -> close ${formatPrice(bhp.exitPrice, decimals)}, value ${formatMoneyInCurrency(bhp.currentValueDollars, currency)}, net ${formatSignedCcy(bhp.netPnlDollars)} (${formatSignedPercent(bhp.returnPct)}) — Click to inspect analytics`
               : "No confirmed entries executed to compute Buy & Hold Profit"
           }
-          className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800"
+          className="group text-left p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 hover:border-cyan-500 dark:hover:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/60 transition-colors cursor-pointer"
         >
-          <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Buy &amp; Hold Profit
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400 truncate">
+              Buy &amp; Hold Profit
+            </span>
+            <ArrowUpRight
+              className="w-3.5 h-3.5 text-slate-400 group-hover:text-cyan-600 dark:group-hover:text-cyan-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0"
+              aria-hidden="true"
+            />
           </div>
-          <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+          <div
+            className={`text-sm font-mono font-bold tabular-nums ${
+              !bhp.available || bhp.netPnlDollars === null
+                ? "text-slate-900 dark:text-slate-100"
+                : bhp.netPnlDollars > 0
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : bhp.netPnlDollars < 0
+                    ? "text-rose-600 dark:text-rose-400"
+                    : "text-slate-900 dark:text-slate-100"
+            }`}
+          >
             {bhp.available && bhp.netPnlDollars !== null
               ? formatSignedCcy(bhp.netPnlDollars)
               : "N/A"}
           </div>
-          <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+          <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
             {bhp.available &&
             bhp.returnPct !== null &&
             bhp.currentValueDollars !== null
-              ? `${formatSignedPercent(bhp.returnPct)} • Val ${formatMoneyInCurrency(bhp.currentValueDollars, currency, { decimals: 0 })}`
-              : "No confirmed entries"}
+              ? `${formatSignedPercent(bhp.returnPct)} • ${bhp.entryCount} ${bhp.entryCount === 1 ? "entry" : "entries"} • ${formatAllocationChip(bhp.totalInvestedDollars, currency)}`
+              : "0 entries • Click to explain"}
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Collapsible Hierarchical Trade Ledger */}
@@ -1121,6 +1152,28 @@ export function StrategyPanel({
           )}
         </div>
       )}
+
+      <BuyHoldProfitDetailModal
+        open={activeKpiModal === "buy_hold_profit"}
+        symbol={symbol}
+        currency={currency}
+        decimals={decimals}
+        assetClass={assetClass}
+        theme={theme}
+        params={params}
+        simulation={validSimulation}
+        candles1D={candles1D}
+        escapeDisabled={escapeDisabled}
+        onClose={() => setActiveKpiModal(null)}
+        onFocusLot={(cohortId) => {
+          if (interval !== "1D") {
+            onSwitchToDaily();
+          }
+          onFocusCohort(cohortId, true);
+        }}
+        onClearStartDate={onClearStartDate}
+        onOpenRulebook={onOpenRulebook}
+      />
     </section>
   );
 }

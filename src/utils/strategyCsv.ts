@@ -1,4 +1,5 @@
 import type { ExecutionLeg, StrategySimulationResult, TradeCohort } from "../strategies/types";
+import type { BuyHoldProfitLotRow } from "./buyHoldProfitAnalytics";
 
 function escapeCsvCell(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined) {
@@ -162,3 +163,116 @@ export function downloadStrategyCsv(
   document.body.removeChild(link);
   URL.revokeObjectURL(objectUrl);
 }
+
+const BUY_HOLD_PROFIT_CSV_HEADERS = [
+  "symbol",
+  "strategy_id",
+  "cohort_number",
+  "cohort_id",
+  "entry_signal_date",
+  "entry_date",
+  "valuation_date",
+  "holding_days",
+  "invested_amount",
+  "entry_fee",
+  "total_cost",
+  "entry_price",
+  "breakeven_price",
+  "mark_close_price",
+  "qty",
+  "current_value",
+  "gross_unrealized_pnl",
+  "net_unrealized_pnl",
+  "unrealized_roi_pct",
+  "value_share_pct",
+  "strategy_cohort_status",
+  "strategy_cohort_net_pnl",
+  "strategy_cohort_roi_pct",
+  "hold_vs_strategy_pnl_delta",
+  "bar_flags",
+  "currency",
+] as const;
+
+export function buildBuyHoldProfitCsvFilename(
+  symbol: string,
+  strategyId: string
+): string {
+  const safeSymbol = symbol.replace(/[^A-Za-z0-9_-]/g, "_");
+  return `${safeSymbol}_${strategyId}_buy_hold_profit_lots.csv`;
+}
+
+export function buildBuyHoldProfitCsv(
+  symbol: string,
+  strategyId: string,
+  lots: readonly BuyHoldProfitLotRow[],
+  valuationIsoDate: string,
+  markClosePrice: number,
+  currency = "USD"
+): string {
+  const lines: string[] = [rowToCsv([...BUY_HOLD_PROFIT_CSV_HEADERS])];
+  for (const lot of lots) {
+    lines.push(
+      rowToCsv([
+        symbol,
+        strategyId,
+        lot.cohortNumber,
+        lot.cohortId,
+        lot.entrySignalIsoDate,
+        lot.entryIsoDate,
+        valuationIsoDate,
+        lot.holdingDays,
+        lot.investedDollars,
+        lot.entryFeeDollars,
+        lot.totalCostDollars,
+        lot.entryPrice,
+        lot.breakEvenPrice,
+        markClosePrice,
+        lot.qty,
+        lot.currentValueDollars,
+        lot.grossUnrealizedPnlDollars,
+        lot.netUnrealizedPnlDollars,
+        lot.unrealizedRoiPct,
+        lot.valueSharePct,
+        lot.strategyStatus,
+        lot.strategyNetPnlDollars,
+        lot.strategyRoiPct,
+        lot.holdVsStrategyPnlDelta,
+        lot.flaggedReasons.join("|"),
+        currency,
+      ])
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+export function downloadBuyHoldProfitCsv(
+  symbol: string,
+  strategyId: string,
+  lots: readonly BuyHoldProfitLotRow[],
+  valuationIsoDate: string,
+  markClosePrice: number,
+  currency = "USD"
+): void {
+  if (typeof document === "undefined" || typeof URL === "undefined") {
+    return;
+  }
+  const csv = buildBuyHoldProfitCsv(
+    symbol,
+    strategyId,
+    lots,
+    valuationIsoDate,
+    markClosePrice,
+    currency
+  );
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = buildBuyHoldProfitCsvFilename(symbol, strategyId);
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(objectUrl);
+}
+

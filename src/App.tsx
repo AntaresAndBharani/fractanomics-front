@@ -867,6 +867,19 @@ export function App() {
     strategyEnabled && activeWatchlistStrategy?.simulation?.symbol === activeSymbol
       ? activeWatchlistStrategy.simulation
       : null;
+  const activeStrategyCandles1D =
+    strategyEnabled &&
+    activeWatchlistStrategy?.candlesData?.symbol === activeSymbol
+      ? activeWatchlistStrategy.candlesData.candles
+      : interval === "1D" && candlesData?.symbol === activeSymbol
+        ? candles
+        : [];
+  const activeAssetClass =
+    activeInstrument?.asset_class ??
+    activeCatalogMeta?.asset_class ??
+    (activeInstrument?.provider === "binance" || activeCatalogMeta?.group === "crypto"
+      ? "crypto_spot"
+      : "equity_index");
   const activeStrategyError = strategyEnabled
     ? interval === "1D" && candlesError && candles.length === 0
       ? candlesError
@@ -1569,6 +1582,10 @@ export function App() {
                 <StrategyPanel
                   symbol={activeSymbol}
                   currency={activeCurrency}
+                  assetClass={activeAssetClass}
+                  theme={theme}
+                  candles1D={activeStrategyCandles1D}
+                  escapeDisabled={infoDrawerOpen}
                   interval={interval}
                   decimals={decimals}
                   params={strategyParams}
