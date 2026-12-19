@@ -3,10 +3,12 @@ import {
   AlertTriangle,
   ArrowDownUp,
   ArrowUpRight,
+  Calendar,
   ChevronDown,
   ChevronRight,
   Download,
   Pencil,
+  X,
 } from "lucide-react";
 import {
   NORM200_PARAM_LIMITS,
@@ -17,12 +19,14 @@ import {
 } from "../strategies/types";
 import type { AssetClass, Candle, Interval, ThemeMode } from "../types/market";
 import {
+  epochSecondsToIsoDate,
   formatAllocationChip,
   formatMoneyInCurrency,
   formatPrice,
   formatSignedChange,
   formatSignedPercent,
 } from "../utils/format";
+import { isValidIsoCalendarDate } from "../utils/portfolioEngine";
 import { downloadStrategyCsv } from "../utils/strategyCsv";
 import { BuyHoldProfitDetailModal } from "./BuyHoldProfitDetailModal";
 
@@ -56,6 +60,7 @@ interface StrategyPanelProps {
   activeCohortId: string | null;
   onToggleLedger: () => void;
   onUpdateAllocation: (nextAllocation: number) => void;
+  onUpdateStartDate?: (nextStartDate: string | null) => void;
   onFocusCohort: (cohortId: string | null, panToChart?: boolean) => void;
   onSwitchToDaily: () => void;
   onClearStartDate: () => void;
@@ -152,6 +157,7 @@ export function StrategyPanel({
   activeCohortId,
   onToggleLedger,
   onUpdateAllocation,
+  onUpdateStartDate,
   onFocusCohort,
   onSwitchToDaily,
   onClearStartDate,
@@ -168,11 +174,18 @@ export function StrategyPanel({
 
   const [editingAlloc, setEditingAlloc] = useState(false);
   const [allocDraft, setAllocDraft] = useState(() => String(params.allocation));
+  const [editingStartDate, setEditingStartDate] = useState(false);
+  const [startDateDraft, setStartDateDraft] = useState(() => params.startDate ?? "");
 
   useEffect(() => {
     setAllocDraft(String(params.allocation));
     setEditingAlloc(false);
   }, [params.allocation]);
+
+  useEffect(() => {
+    setStartDateDraft(params.startDate ?? "");
+    setEditingStartDate(false);
+  }, [params.startDate]);
 
   useEffect(() => {
     setFilter("all");
@@ -264,6 +277,28 @@ export function StrategyPanel({
     setEditingAlloc(false);
   };
 
+  const commitInlineStartDate = (rawValue?: string) => {
+    const trimmed = (rawValue ?? startDateDraft).trim();
+    if (trimmed === "") {
+      if (params.startDate !== null) {
+        if (onUpdateStartDate) {
+          onUpdateStartDate(null);
+        } else {
+          onClearStartDate();
+        }
+      }
+      setStartDateDraft("");
+    } else if (isValidIsoCalendarDate(trimmed)) {
+      if (trimmed !== params.startDate) {
+        onUpdateStartDate?.(trimmed);
+      }
+      setStartDateDraft(trimmed);
+    } else {
+      setStartDateDraft(params.startDate ?? "");
+    }
+    setEditingStartDate(false);
+  };
+
   if (error) {
     return (
       <div
@@ -335,6 +370,19 @@ export function StrategyPanel({
   const { kpis, status, cohorts } = validSimulation;
   const bh = kpis.benchmarkBuyHold;
   const bhp = kpis.benchmarkBuyHoldProfit;
+  const firstCandleIso =
+    candles1D.length > 0 ? epochSecondsToIsoDate(candles1D[0].time) : null;
+  const endIso = status.lastClosedIsoDate;
+  const hasCustomStart = params.startDate !== null;
+  const dateWindowLabel = hasCustomStart
+    ? endIso
+      ? `Start: ${params.startDate} → ${endIso}`
+      : `Start: ${params.startDate}`
+    : firstCandleIso && endIso
+      ? `Window: Full (${firstCandleIso} → ${endIso})`
+      : endIso
+        ? `Window: Full → ${endIso}`
+        : "Window: Full History";
   const formatUnits = (qty: number) =>
     qty.toLocaleString("en-US", { maximumFractionDigits: 6 });
   const pnlColor =
@@ -368,6 +416,82 @@ export function StrategyPanel({
             <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
               Scheduled: {status.nextScheduledExitIsoDate}
             </span>
+          )}
+          {editingStartDate ? (
+            <div className="inline-flex items-center gap-1">
+              <label htmlFor="quick-start-date-input" className="sr-only">
+                Quick edit start date
+              </label>
+              <input
+                id="quick-start-date-input"
+                type="date"
+                aria-label="Quick edit start date"
+                autoFocus
+                value={startDateDraft}
+                onChange={(e) => setStartDateDraft(e.target.value)}
+                onBlur={() => commitInlineStartDate()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    commitInlineStartDate();
+                  } else if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setStartDateDraft(params.startDate ?? "");
+                    setEditingStartDate(false);
+                  }
+                }}
+                className="px-2 py-0.5 rounded border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-[11px] tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none"
+              />
+              {(hasCustomStart || startDateDraft !== "") && (
+                <button
+                  type="button"
+                  data-testid="quick-start-date-full"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => commitInlineStartDate("")}
+                  className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-[11px] font-medium text-cyan-700 dark:text-cyan-400 hover:border-cyan-500"
+                >
+                  Full
+                </button>
+              )}
+            </div>
+          ) : (
+            <div
+              data-testid="strategy-date-window"
+              className={`inline-flex items-center rounded border text-[11px] font-mono tabular-nums overflow-hidden ${
+                hasCustomStart
+                  ? "border-cyan-500/50 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-200"
+                  : "border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-700 dark:text-slate-200 hover:border-cyan-500"
+              }`}
+            >
+              <button
+                type="button"
+                data-testid="quick-start-date-chip"
+                onClick={() => setEditingStartDate(true)}
+                title="Click to edit backtest start date (UTC)"
+                className="inline-flex items-center gap-1 px-2 py-0.5 hover:opacity-85"
+              >
+                <Calendar className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{dateWindowLabel}</span>
+                <Pencil className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+              </button>
+              {hasCustomStart && (
+                <button
+                  type="button"
+                  data-testid="quick-start-date-clear"
+                  aria-label="Clear start date (Full History)"
+                  title="Clear Start Date (Full History)"
+                  onClick={() => {
+                    if (onUpdateStartDate) {
+                      onUpdateStartDate(null);
+                    } else {
+                      onClearStartDate();
+                    }
+                  }}
+                  className="px-1.5 py-0.5 border-l border-cyan-500/30 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-900/50"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
           )}
           {interval !== "1D" && (
             <span
@@ -421,10 +545,10 @@ export function StrategyPanel({
               type="button"
               data-testid="quick-alloc-chip"
               onClick={() => setEditingAlloc(true)}
-              title={`Click to edit per-signal allocation (${currency})`}
+              title={`Click to edit per-trade buy amount (${currency})`}
               className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-[11px] font-mono tabular-nums text-slate-700 dark:text-slate-200 hover:border-cyan-500"
             >
-              <span>Alloc: {formatAllocationChip(params.allocation, currency)}</span>
+              <span>Buy/Trade: {formatAllocationChip(params.allocation, currency)}</span>
               <Pencil className="w-3 h-3 text-slate-400" />
             </button>
           )}

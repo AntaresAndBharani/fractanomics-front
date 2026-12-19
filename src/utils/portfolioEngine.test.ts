@@ -5,6 +5,7 @@ import { isoDateToEpochSeconds } from "./format";
 import {
   computePortfolioAnalytics,
   getMinAllowedStartDate,
+  normalizePortfolioStrategyParams,
   parsePortfolioDocumentWire,
   toPortfolioDocumentWire,
   validatePortfolioIntervalsInvariant,
@@ -265,5 +266,10 @@ describe("portfolioEngine", () => {
       upstream_symbol: "SOL-EUR",
     });
     expect(parsePortfolioDocumentWire(wire)).toEqual(doc);
+  });
+
+  it("defaults normalizePortfolioStrategyParams allocation to 100 while preserving explicit saved values", () => {
+    expect(normalizePortfolioStrategyParams().allocation).toBe(100);
+    expect(normalizePortfolioStrategyParams({ allocation: 1000 }).allocation).toBe(1000);
   });
 });

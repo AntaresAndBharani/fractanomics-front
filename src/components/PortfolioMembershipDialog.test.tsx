@@ -88,6 +88,11 @@ describe("PortfolioMembershipDialog", () => {
       screen.getByRole("heading", { name: "Add BTCUSD to Portfolio" })
     ).toBeInTheDocument();
     expect(screen.getByText(/Min: 2025-07-01/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Allocation per Signal Cohort/i)).toHaveValue(100);
+    expect(screen.getByRole("button", { name: "$100" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "$500" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "$1,000" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "$5,000" })).toBeInTheDocument();
 
     // Overlapping date displays error and blocks submit
     const dateInput = screen.getByLabelText(/Membership Start Date/i);

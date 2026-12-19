@@ -50,8 +50,16 @@ describe("StrategyToolbarControl", () => {
     fireEvent.click(screen.getByTestId("strategy-snap-btn"));
     expect(onSnapToDefaults).toHaveBeenCalledTimes(1);
 
-    // Invalid allocation shows inline error and does not commit invalid value
+    // Default allocation is 100 with step 10 and updated presets
     const allocInput = screen.getByLabelText("Allocation / Signal ($)");
+    expect(allocInput).toHaveValue(100);
+    expect(allocInput).toHaveAttribute("step", "10");
+    expect(screen.getByRole("button", { name: "$100" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "$500" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "$1,000" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "$5,000" })).toBeInTheDocument();
+
+    // Invalid allocation shows inline error and does not commit invalid value
     fireEvent.change(allocInput, { target: { value: "5" } });
     expect(allocInput).toHaveAttribute("aria-invalid", "true");
     act(() => {

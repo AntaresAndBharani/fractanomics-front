@@ -249,8 +249,10 @@ describe("StrategyPanel", () => {
     expect(ddTile.textContent).not.toContain("--");
     expect(ddTile.textContent).not.toContain("-$-");
 
-    // Inline Quick Alloc edit commits on Enter
-    fireEvent.click(screen.getByTestId("quick-alloc-chip"));
+    // Inline Quick Alloc edit commits on Enter with new Buy/Trade label
+    const quickAllocChip = screen.getByTestId("quick-alloc-chip");
+    expect(quickAllocChip).toHaveTextContent("Buy/Trade: $100");
+    fireEvent.click(quickAllocChip);
     const allocInput = screen.getByLabelText("Quick edit allocation");
     fireEvent.change(allocInput, { target: { value: "5000" } });
     fireEvent.keyDown(allocInput, { key: "Enter" });
@@ -522,5 +524,89 @@ describe("StrategyPanel", () => {
     );
     fireEvent.click(bhpEmptyCard);
     expect(screen.getByTestId("bhp-modal-empty")).toBeInTheDocument();
+  });
+
+  it("displays active date window and supports inline Start Date edit, Escape cancel, and clear back to Full History", () => {
+    const onUpdateStartDate = vi.fn();
+    const onClearStartDate = vi.fn();
+    const candles1D = [
+      {
+        time: Math.floor(Date.UTC(1980, 11, 12) / 1000),
+        open: 0.1,
+        high: 0.11,
+        low: 0.09,
+        close: 0.1,
+        volume: 1000,
+      },
+      {
+        time: Math.floor(Date.UTC(2026, 11, 12) / 1000),
+        open: 240,
+        high: 242,
+        low: 238,
+        close: 240,
+        volume: 1000,
+      },
+    ];
+    const baseProps = {
+      symbol: "AAPL",
+      interval: "1D" as const,
+      decimals: 2,
+      candles1D,
+      simulation: makeSimulation({
+        symbol: "AAPL",
+        status: {
+          ...makeSimulation().status,
+          lastClosedIsoDate: "2026-12-12",
+        },
+      }),
+      loading: false,
+      error: null,
+      ledgerOpen: false,
+      activeCohortId: null,
+      onToggleLedger: vi.fn(),
+      onUpdateAllocation: vi.fn(),
+      onUpdateStartDate,
+      onFocusCohort: vi.fn(),
+      onSwitchToDaily: vi.fn(),
+      onClearStartDate,
+      onOpenRulebook: vi.fn(),
+    };
+
+    const { rerender } = render(
+      <StrategyPanel {...baseProps} params={DEFAULT_NORM200_PARAMS} />
+    );
+
+    // Full history displays first candle date through last closed bar
+    expect(screen.getByTestId("strategy-date-window")).toHaveTextContent(
+      "Window: Full (1980-12-12 → 2026-12-12)"
+    );
+    expect(screen.queryByTestId("quick-start-date-clear")).not.toBeInTheDocument();
+
+    // Clicking opens inline date input; Escape cancels without updating
+    fireEvent.click(screen.getByTestId("quick-start-date-chip"));
+    const dateInput = screen.getByLabelText("Quick edit start date");
+    fireEvent.change(dateInput, { target: { value: "2020-12-01" } });
+    fireEvent.keyDown(dateInput, { key: "Escape" });
+    expect(onUpdateStartDate).not.toHaveBeenCalled();
+
+    // Re-open and commit with Enter
+    fireEvent.click(screen.getByTestId("quick-start-date-chip"));
+    const dateInput2 = screen.getByLabelText("Quick edit start date");
+    fireEvent.change(dateInput2, { target: { value: "2020-12-01" } });
+    fireEvent.keyDown(dateInput2, { key: "Enter" });
+    expect(onUpdateStartDate).toHaveBeenCalledWith("2020-12-01");
+
+    // When custom startDate is active, chip highlights range and offers header clear button
+    rerender(
+      <StrategyPanel
+        {...baseProps}
+        params={{ ...DEFAULT_NORM200_PARAMS, startDate: "2020-12-01" }}
+      />
+    );
+    expect(screen.getByTestId("strategy-date-window")).toHaveTextContent(
+      "Start: 2020-12-01 → 2026-12-12"
+    );
+    fireEvent.click(screen.getByTestId("quick-start-date-clear"));
+    expect(onUpdateStartDate).toHaveBeenLastCalledWith(null);
   });
 });

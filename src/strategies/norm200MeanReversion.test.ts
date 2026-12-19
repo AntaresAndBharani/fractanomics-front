@@ -6,8 +6,11 @@ import {
   calculateIndexNormalization,
   computeIndicators,
 } from "../utils/indicators";
-import { simulateNorm200MeanReversion } from "./norm200MeanReversion";
-import { DEFAULT_NORM200_PARAMS } from "./types";
+import {
+  NORM200_MEAN_REVERSION_STRATEGY,
+  simulateNorm200MeanReversion,
+} from "./norm200MeanReversion";
+import { DEFAULT_NORM200_PARAMS, NORM200_PARAM_LIMITS } from "./types";
 
 const DAY_SEC = 86_400;
 const BASE_NOW = isoDateToEpochSeconds("2026-12-13");
@@ -832,5 +835,15 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     expect(sim.kpis.benchmarkBuyHoldProfit.endIsoDate).toBe(windowEndIso);
     expect(sim.kpis.benchmarkBuyHoldProfit.exitPrice).toBeCloseTo(candles[233].close, 8);
     expect(sim.kpis.benchmarkBuyHoldProfit.totalEntryFeesDollars).toBeCloseTo(2.5, 8);
+  });
+
+  it("exposes $100 default per-trade allocation, step=10, and [$100, $500, $1000, $5000] presets", () => {
+    expect(DEFAULT_NORM200_PARAMS.allocation).toBe(100);
+    expect(NORM200_PARAM_LIMITS.allocation.step).toBe(10);
+    const allocField = NORM200_MEAN_REVERSION_STRATEGY.paramFields.find(
+      (f) => f.key === "allocation"
+    );
+    expect(allocField?.presets).toEqual([100, 500, 1000, 5000]);
+    expect(allocField?.defaultValue).toBe(100);
   });
 });
