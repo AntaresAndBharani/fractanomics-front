@@ -870,11 +870,20 @@ export function InfoGuideDrawer({
                 </div>
                 <p>
                   Configured <span className="font-mono">Fee %</span> deducts on every
-                  entry and exit fill. The Buy &amp; Hold benchmark invests the exact{" "}
-                  <span className="font-mono">Peak Capital Deployed</span> ({" "}
-                  <span className="font-mono">maxConcurrentCohorts × allocation</span>
-                  ) from the first triggered entry through the final closed bar. Bars
-                  marked <span className="font-mono">roll_suspect</span> (continuous
+                  entry and exit fill. The <strong>Buy &amp; Hold Bench</strong> invests
+                  the exact <span className="font-mono">Peak Capital Deployed</span> (
+                  <span className="font-mono">maxConcurrentCohorts × allocation</span>)
+                  as a single lump sum from the first triggered entry through the final
+                  closed bar (gross of fees). The{" "}
+                  <strong>Buy &amp; Hold Profit</strong> benchmark invests a fresh{" "}
+                  <span className="font-mono">allocation</span> on every executed
+                  confirmed entry and holds all units without selling through the final
+                  closed bar, deducting configured entry{" "}
+                  <span className="font-mono">Fee %</span> per buy (no exit fees); its
+                  return % divides net profit by total invested capital (
+                  <span className="font-mono">N × allocation</span>), and{" "}
+                  <span className="font-mono">Val</span> displays gross holdings value.
+                  Bars marked <span className="font-mono">roll_suspect</span> (continuous
                   futures contract rolls on Gold/Silver) or{" "}
                   <span className="font-mono">synthetic_ohlc</span> (pre-1962 flat
                   US500 quotes) surface informational badges without altering fills.

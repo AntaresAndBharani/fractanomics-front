@@ -239,6 +239,8 @@ describe("InfoGuideDrawer", () => {
     expect(rulebook).toHaveTextContent("WAIT SPEED200");
     expect(rulebook).toHaveTextContent("SL always beats TP");
     expect(rulebook).toHaveTextContent("roll_suspect");
+    expect(rulebook).toHaveTextContent("Buy & Hold Profit");
+    expect(rulebook).toHaveTextContent("Fee % per buy");
   });
 
   it("renders MA Speed tab and Terminal MA Speed live snapshot including warmup states", async () => {

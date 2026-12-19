@@ -175,6 +175,21 @@ export interface BuyHoldBenchmark {
   maxDrawdownPct: number | null;
 }
 
+export interface BuyHoldProfitBenchmark {
+  available: boolean;
+  startIsoDate: string | null;
+  endIsoDate: string | null;
+  entryCount: number;
+  totalQty: number;
+  avgEntryPrice: number | null;
+  exitPrice: number | null;
+  totalInvestedDollars: number;
+  totalEntryFeesDollars: number;
+  currentValueDollars: number | null;
+  netPnlDollars: number | null;
+  returnPct: number | null;
+}
+
 export interface StrategyKpis {
   totalCohorts: number;
   openCohorts: number;
@@ -204,6 +219,7 @@ export interface StrategyKpis {
   maxDrawdownDollars: number;
   maxDrawdownPctOfPeakCapital: number;
   benchmarkBuyHold: BuyHoldBenchmark;
+  benchmarkBuyHoldProfit: BuyHoldProfitBenchmark;
 }
 
 export type AssetStrategyStatusCode =

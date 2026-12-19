@@ -280,8 +280,8 @@ export function StrategyPanel({
         className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] space-y-2"
       >
         <div className="h-4 w-56 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
-        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
-          {Array.from({ length: 7 }).map((_, i) => (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          {Array.from({ length: 8 }).map((_, i) => (
             <div
               key={i}
               className="h-12 rounded-lg bg-slate-200/70 dark:bg-slate-800/70 animate-pulse"
@@ -322,6 +322,9 @@ export function StrategyPanel({
 
   const { kpis, status, cohorts } = validSimulation;
   const bh = kpis.benchmarkBuyHold;
+  const bhp = kpis.benchmarkBuyHoldProfit;
+  const formatUnits = (qty: number) =>
+    qty.toLocaleString("en-US", { maximumFractionDigits: 6 });
   const pnlColor =
     kpis.totalNetPnlDollars >= 0
       ? "text-emerald-600 dark:text-emerald-400"
@@ -445,7 +448,7 @@ export function StrategyPanel({
       {/* KPI Strip */}
       <div
         data-testid="strategy-kpi-strip"
-        className="px-4 py-2.5 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-2"
+        className="px-4 py-2.5 grid grid-cols-2 md:grid-cols-4 gap-2"
       >
         <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
           <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -549,7 +552,7 @@ export function StrategyPanel({
               ? `Buy & Hold ${symbol} from ${bh.startIsoDate} to ${bh.endIsoDate} sized to Peak Capital (${formatAllocationChip(bh.capitalBasisDollars, currency)})`
               : "No triggered cohorts to anchor Buy & Hold window"
           }
-          className="col-span-2 md:col-span-1 p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800"
+          className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800"
         >
           <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
             Buy &amp; Hold Bench
@@ -563,6 +566,37 @@ export function StrategyPanel({
             {bh.available && bh.returnPct !== null
               ? `${formatSignedPercent(bh.returnPct)} (Peak Basis)`
               : "Same dates & peak cap"}
+          </div>
+        </div>
+
+        <div
+          data-testid="strategy-kpi-buy-hold-profit"
+          title={
+            bhp.available &&
+            bhp.avgEntryPrice !== null &&
+            bhp.exitPrice !== null &&
+            bhp.currentValueDollars !== null &&
+            bhp.netPnlDollars !== null &&
+            bhp.returnPct !== null
+              ? `Buy & Hold Profit on ${symbol} (${bhp.startIsoDate} to ${bhp.endIsoDate}): ${bhp.entryCount} confirmed ${bhp.entryCount === 1 ? "entry" : "entries"}, ${formatMoneyInCurrency(bhp.totalInvestedDollars, currency)} invested, ${formatMoneyInCurrency(bhp.totalEntryFeesDollars, currency)} entry fees, ${formatUnits(bhp.totalQty)} units @ avg ${formatPrice(bhp.avgEntryPrice, decimals)} -> close ${formatPrice(bhp.exitPrice, decimals)}, value ${formatMoneyInCurrency(bhp.currentValueDollars, currency)}, net ${formatSignedCcy(bhp.netPnlDollars)} (${formatSignedPercent(bhp.returnPct)})`
+              : "No confirmed entries executed to compute Buy & Hold Profit"
+          }
+          className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800"
+        >
+          <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            Buy &amp; Hold Profit
+          </div>
+          <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+            {bhp.available && bhp.netPnlDollars !== null
+              ? formatSignedCcy(bhp.netPnlDollars)
+              : "N/A"}
+          </div>
+          <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            {bhp.available &&
+            bhp.returnPct !== null &&
+            bhp.currentValueDollars !== null
+              ? `${formatSignedPercent(bhp.returnPct)} • Val ${formatMoneyInCurrency(bhp.currentValueDollars, currency, { decimals: 0 })}`
+              : "No confirmed entries"}
           </div>
         </div>
       </div>

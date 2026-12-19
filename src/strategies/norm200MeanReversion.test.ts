@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Candle, CandleFlag } from "../types/market";
 import { computeRollingLogStats } from "../utils/bands";
-import { isoDateToEpochSeconds } from "../utils/format";
+import { epochSecondsToIsoDate, isoDateToEpochSeconds } from "../utils/format";
 import {
   calculateIndexNormalization,
   computeIndicators,
@@ -174,6 +174,28 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     expect(sim.kpis.totalFeesDollars).toBeGreaterThan(0);
     expect(sim.kpis.benchmarkBuyHold.available).toBe(true);
     expect(sim.kpis.benchmarkBuyHold.capitalBasisDollars).toBe(2000);
+    // Multi-entry Buy & Hold Profit accumulates both cohorts with 0.1% entry fee deducted
+    const expectedQty = t1.initialQty + t2.initialQty;
+    const expectedExit = candles[candles.length - 1].close;
+    const expectedValue = expectedQty * expectedExit;
+    const expectedFees = 2000 * 0.001;
+    const expectedNet = expectedValue - 2000 - expectedFees;
+    expect(sim.kpis.benchmarkBuyHoldProfit).toMatchObject({
+      available: true,
+      startIsoDate: t1.entryIsoDate,
+      endIsoDate: epochSecondsToIsoDate(candles[candles.length - 1].time),
+      entryCount: 2,
+      totalInvestedDollars: 2000,
+    });
+    expect(sim.kpis.benchmarkBuyHoldProfit.totalQty).toBeCloseTo(expectedQty, 8);
+    expect(sim.kpis.benchmarkBuyHoldProfit.avgEntryPrice!).toBeCloseTo(2000 / expectedQty, 8);
+    expect(sim.kpis.benchmarkBuyHoldProfit.totalEntryFeesDollars).toBeCloseTo(expectedFees, 8);
+    expect(sim.kpis.benchmarkBuyHoldProfit.currentValueDollars!).toBeCloseTo(expectedValue, 8);
+    expect(sim.kpis.benchmarkBuyHoldProfit.netPnlDollars!).toBeCloseTo(expectedNet, 8);
+    expect(sim.kpis.benchmarkBuyHoldProfit.returnPct!).toBeCloseTo(
+      (expectedNet / 2000) * 100,
+      8
+    );
   });
 
   it("applies weekend/holiday roll for TP2/TP3 on 5-day equity markets", () => {
@@ -380,6 +402,20 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     expect(sim.kpis.exposureDays).toBe(1);
     expect(sim.kpis.benchmarkBuyHold.available).toBe(true);
     expect(sim.kpis.benchmarkBuyHold.capitalBasisDollars).toBe(1000);
+    // Single-entry Buy & Hold Profit matches Buy & Hold Bench at 0% fee even when SL hits on entry bar
+    expect(sim.kpis.benchmarkBuyHoldProfit.available).toBe(true);
+    expect(sim.kpis.benchmarkBuyHoldProfit.entryCount).toBe(1);
+    expect(sim.kpis.benchmarkBuyHoldProfit.totalQty).toBeCloseTo(c.initialQty, 8);
+    expect(sim.kpis.benchmarkBuyHoldProfit.avgEntryPrice!).toBeCloseTo(c.entryPrice, 8);
+    expect(sim.kpis.benchmarkBuyHoldProfit.totalEntryFeesDollars).toBe(0);
+    expect(sim.kpis.benchmarkBuyHoldProfit.netPnlDollars!).toBeCloseTo(
+      sim.kpis.benchmarkBuyHold.netPnlDollars!,
+      8
+    );
+    expect(sim.kpis.benchmarkBuyHoldProfit.returnPct!).toBeCloseTo(
+      sim.kpis.benchmarkBuyHold.returnPct!,
+      8
+    );
   });
 
   it("enters awaiting_speed on -1σ cross when Speed200 <= Avg20 and confirms at Open[k+1] with indicator-reuse parity", () => {
@@ -730,5 +766,71 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     expect(sim.insufficientHistory).toBe(false);
     expect(sim.cohorts).toHaveLength(0);
     expect(sim.dailySeries).toEqual([]);
+    expect(sim.kpis.benchmarkBuyHoldProfit).toEqual({
+      available: false,
+      startIsoDate: null,
+      endIsoDate: null,
+      entryCount: 0,
+      totalQty: 0,
+      avgEntryPrice: null,
+      exitPrice: null,
+      totalInvestedDollars: 0,
+      totalEntryFeesDollars: 0,
+      currentValueDollars: null,
+      netPnlDollars: null,
+      returnPct: null,
+    });
+  });
+
+  it("excludes unexecuted trailing ENTRY NEXT OPEN signals from Buy & Hold Profit", () => {
+    // 230: dip 95, 231: cross up 100.8 (Speed200 > Avg20) on last closed bar -> pending entry, 0 cohorts
+    const closes = [...steadyWarmupPrices(230), 95.0, 100.8];
+    const candles = makeDailyCandlesFromCloses(closes, { startIso: "2025-01-01" });
+    const sim = simulateNorm200MeanReversion(candles, DEFAULT_NORM200_PARAMS, {
+      symbol: "US500",
+      nowEpochSeconds: BASE_NOW,
+    });
+    expect(sim.status.entryPendingNextOpen).toBe(true);
+    expect(sim.cohorts).toHaveLength(0);
+    expect(sim.kpis.benchmarkBuyHoldProfit.available).toBe(false);
+    expect(sim.kpis.benchmarkBuyHoldProfit.entryCount).toBe(0);
+  });
+
+  it("returns unavailable Buy & Hold Profit when closing bar price is non-positive", () => {
+    const closes = steadyWarmupPrices(230);
+    closes.push(95.0, 100.8, 101.0);
+    const candles = makeDailyCandlesFromCloses(closes, {
+      startIso: "2025-01-01",
+      overrides: {
+        232: { open: 100.0, high: 101.0, low: 0, close: 0 },
+      },
+    });
+    const sim = simulateNorm200MeanReversion(candles, DEFAULT_NORM200_PARAMS, {
+      symbol: "US500",
+      nowEpochSeconds: BASE_NOW,
+    });
+    expect(sim.cohorts).toHaveLength(1);
+    expect(sim.kpis.benchmarkBuyHoldProfit.available).toBe(false);
+    expect(sim.kpis.benchmarkBuyHoldProfit.entryCount).toBe(0);
+  });
+
+  it("anchors Buy & Hold Profit endIsoDate to windowEndDate when windowed", () => {
+    const closes = steadyWarmupPrices(230);
+    closes.push(95.0, 100.8, 102.0, 105.0, 108.0, 110.0);
+    const candles = makeDailyCandlesFromCloses(closes, { startIso: "2025-01-01" });
+    const windowEndIso = epochSecondsToIsoDate(candles[233].time);
+    const sim = simulateNorm200MeanReversion(
+      candles,
+      { ...DEFAULT_NORM200_PARAMS, allocation: 1000, feePct: 0.25 },
+      {
+        symbol: "US500",
+        nowEpochSeconds: BASE_NOW,
+        windowEndDate: windowEndIso,
+      }
+    );
+    expect(sim.kpis.benchmarkBuyHoldProfit.available).toBe(true);
+    expect(sim.kpis.benchmarkBuyHoldProfit.endIsoDate).toBe(windowEndIso);
+    expect(sim.kpis.benchmarkBuyHoldProfit.exitPrice).toBeCloseTo(candles[233].close, 8);
+    expect(sim.kpis.benchmarkBuyHoldProfit.totalEntryFeesDollars).toBeCloseTo(2.5, 8);
   });
 });
