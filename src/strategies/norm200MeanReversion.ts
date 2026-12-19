@@ -14,6 +14,7 @@ import {
   NORM200_PARAM_LIMITS,
   type AssetStrategyStatus,
   type BuyHoldBenchmark,
+  type BuyHoldProfitBenchmark,
   type ExecutionLeg,
   type Norm200StrategyParams,
   type ScheduledExitProjection,
@@ -197,6 +198,23 @@ export function sanitizeNorm200Params(
   };
 }
 
+function emptyBuyHoldProfitBenchmark(): BuyHoldProfitBenchmark {
+  return {
+    available: false,
+    startIsoDate: null,
+    endIsoDate: null,
+    entryCount: 0,
+    totalQty: 0,
+    avgEntryPrice: null,
+    exitPrice: null,
+    totalInvestedDollars: 0,
+    totalEntryFeesDollars: 0,
+    currentValueDollars: null,
+    netPnlDollars: null,
+    returnPct: null,
+  };
+}
+
 function emptyKpis(): StrategyKpis {
   return {
     totalCohorts: 0,
@@ -238,6 +256,7 @@ function emptyKpis(): StrategyKpis {
       maxDrawdownDollars: null,
       maxDrawdownPct: null,
     },
+    benchmarkBuyHoldProfit: emptyBuyHoldProfitBenchmark(),
   };
 }
 
@@ -309,6 +328,76 @@ function computeBuyHoldBenchmark(
     returnPct,
     maxDrawdownDollars: maxDdDollars,
     maxDrawdownPct: maxDdPct,
+  };
+}
+
+function computeBuyHoldProfitBenchmark(
+  closedCandles: readonly Candle[],
+  cohorts: readonly TradeCohort[],
+  feeRate: number
+): BuyHoldProfitBenchmark {
+  if (cohorts.length === 0 || closedCandles.length === 0) {
+    return emptyBuyHoldProfitBenchmark();
+  }
+
+  const exitBar = closedCandles[closedCandles.length - 1];
+  const exitPrice = exitBar.close;
+  if (!Number.isFinite(exitPrice) || exitPrice <= 0) {
+    return emptyBuyHoldProfitBenchmark();
+  }
+
+  const safeFeeRate = Number.isFinite(feeRate) && feeRate > 0 ? feeRate : 0;
+  let entryCount = 0;
+  let startIsoDate: string | null = null;
+  let totalInvestedDollars = 0;
+  let totalEntryFeesDollars = 0;
+  let totalQty = 0;
+
+  for (const cohort of cohorts) {
+    if (
+      !Number.isFinite(cohort.entryAllocation) ||
+      cohort.entryAllocation <= 0 ||
+      !Number.isFinite(cohort.initialQty) ||
+      cohort.initialQty <= 0
+    ) {
+      continue;
+    }
+    if (startIsoDate === null) {
+      startIsoDate = cohort.entryIsoDate;
+    }
+    entryCount++;
+    totalInvestedDollars += cohort.entryAllocation;
+    totalEntryFeesDollars += cohort.entryAllocation * safeFeeRate;
+    totalQty += cohort.initialQty;
+  }
+
+  if (
+    entryCount === 0 ||
+    startIsoDate === null ||
+    totalInvestedDollars <= 0 ||
+    totalQty <= 0
+  ) {
+    return emptyBuyHoldProfitBenchmark();
+  }
+
+  const avgEntryPrice = totalInvestedDollars / totalQty;
+  const currentValueDollars = totalQty * exitPrice;
+  const netPnlDollars = currentValueDollars - totalInvestedDollars - totalEntryFeesDollars;
+  const returnPct = (netPnlDollars / totalInvestedDollars) * 100;
+
+  return {
+    available: true,
+    startIsoDate,
+    endIsoDate: epochSecondsToIsoDate(exitBar.time),
+    entryCount,
+    totalQty,
+    avgEntryPrice,
+    exitPrice,
+    totalInvestedDollars,
+    totalEntryFeesDollars,
+    currentValueDollars,
+    netPnlDollars,
+    returnPct,
   };
 }
 
@@ -1628,6 +1717,11 @@ export function simulateNorm200MeanReversion(
     firstCohort ? firstCohort.entryPrice : null,
     peakCapitalDeployed
   );
+  const benchmarkBuyHoldProfit = computeBuyHoldProfitBenchmark(
+    effectiveCandlesForBenchmark,
+    cohorts,
+    feeRate
+  );
 
   // Live Status on last closed daily bar
   const entryPendingNextOpen = pendingEntry !== null;
@@ -1705,6 +1799,7 @@ export function simulateNorm200MeanReversion(
       maxDrawdownDollars,
       maxDrawdownPctOfPeakCapital,
       benchmarkBuyHold,
+      benchmarkBuyHoldProfit,
     },
     status: {
       strategyId: "norm200_1s",

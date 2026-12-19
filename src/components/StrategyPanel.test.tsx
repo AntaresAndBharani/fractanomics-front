@@ -174,6 +174,20 @@ function makeSimulation(
         maxDrawdownDollars: -80,
         maxDrawdownPct: -4,
       },
+      benchmarkBuyHoldProfit: {
+        available: true,
+        startIsoDate: "2025-01-11",
+        endIsoDate: "2025-12-10",
+        entryCount: 2,
+        totalQty: 20,
+        avgEntryPrice: 100,
+        exitPrice: 120,
+        totalInvestedDollars: 2000,
+        totalEntryFeesDollars: 0,
+        currentValueDollars: 2400,
+        netPnlDollars: 400,
+        returnPct: 20,
+      },
     },
     status: {
       strategyId: "norm200_1s",
@@ -348,5 +362,155 @@ describe("StrategyPanel", () => {
     expect(emptyNotice).toHaveTextContent("MA Speed (200) > 20-bar MA");
     fireEvent.click(screen.getByText("Clear Start Date (2026-01-01)"));
     expect(onClearStartDate).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Buy & Hold Profit KPI card in 2x4 grid with tooltip, negative neutral style, non-USD currency, unavailable state, and 8-tile loading skeleton", () => {
+    const baseProps = {
+      symbol: "BTCUSD",
+      interval: "1D" as const,
+      decimals: 2,
+      params: { ...DEFAULT_NORM200_PARAMS, startDate: "2026-01-01" },
+      loading: false,
+      error: null,
+      ledgerOpen: false,
+      activeCohortId: null,
+      onToggleLedger: vi.fn(),
+      onUpdateAllocation: vi.fn(),
+      onFocusCohort: vi.fn(),
+      onSwitchToDaily: vi.fn(),
+      onClearStartDate: vi.fn(),
+      onOpenRulebook: vi.fn(),
+    };
+    const baseSim = makeSimulation({ symbol: "BTCUSD" });
+    const { rerender } = render(
+      <StrategyPanel
+        {...baseProps}
+        loading={true}
+        simulation={null}
+      />
+    );
+    const loadingEl = screen.getByTestId("strategy-panel-loading");
+    const skeletonGrid = loadingEl.querySelector("div.grid");
+    expect(skeletonGrid?.className).toContain("grid-cols-2");
+    expect(skeletonGrid?.className).toContain("md:grid-cols-4");
+    expect(skeletonGrid?.className).not.toContain("xl:grid-cols-7");
+    expect(skeletonGrid?.children).toHaveLength(8);
+
+    // Populated distinct multi-entry case with entry fees
+    rerender(
+      <StrategyPanel
+        {...baseProps}
+        simulation={makeSimulation({
+          symbol: "BTCUSD",
+          kpis: {
+            ...baseSim.kpis,
+            benchmarkBuyHoldProfit: {
+              available: true,
+              startIsoDate: "2024-02-01",
+              endIsoDate: "2025-12-10",
+              entryCount: 5,
+              totalQty: 50.123456,
+              avgEntryPrice: 99.75,
+              exitPrice: 124.94,
+              totalInvestedDollars: 5000,
+              totalEntryFeesDollars: 12.5,
+              currentValueDollars: 6262.5,
+              netPnlDollars: 1250,
+              returnPct: 25,
+            },
+          },
+        })}
+      />
+    );
+    const strip = screen.getByTestId("strategy-kpi-strip");
+    expect(strip.className).toContain("grid-cols-2");
+    expect(strip.className).toContain("md:grid-cols-4");
+    expect(strip.className).not.toContain("xl:grid-cols-7");
+
+    const bhCard = screen.getByText("Buy & Hold Bench").parentElement;
+    expect(bhCard?.className).not.toContain("col-span-2");
+
+    const bhpCard = screen.getByTestId("strategy-kpi-buy-hold-profit");
+    expect(bhpCard).toHaveTextContent("Buy & Hold Profit");
+    expect(bhpCard).toHaveTextContent("+$1,250.00");
+    expect(bhpCard).toHaveTextContent("+25.00% • Val $6,263");
+    expect(bhpCard.innerHTML).not.toContain("text-emerald-");
+    expect(bhpCard.innerHTML).not.toContain("text-rose-");
+    expect(bhpCard.getAttribute("title")).toContain("2024-02-01 to 2025-12-10");
+    expect(bhpCard.getAttribute("title")).toContain("5 confirmed entries");
+    expect(bhpCard.getAttribute("title")).toContain("$5,000.00 invested");
+    expect(bhpCard.getAttribute("title")).toContain("$12.50 entry fees");
+    expect(bhpCard.getAttribute("title")).toContain("50.123456 units");
+    expect(bhpCard.getAttribute("title")).toContain("avg 99.75");
+    expect(bhpCard.getAttribute("title")).toContain("close 124.94");
+
+    // Negative PnL & singular entry keep neutral slate styling
+    rerender(
+      <StrategyPanel
+        {...baseProps}
+        currency="EUR"
+        simulation={makeSimulation({
+          symbol: "BTCUSD",
+          kpis: {
+            ...baseSim.kpis,
+            benchmarkBuyHoldProfit: {
+              available: true,
+              startIsoDate: "2025-05-01",
+              endIsoDate: "2025-12-10",
+              entryCount: 1,
+              totalQty: 10,
+              avgEntryPrice: 200,
+              exitPrice: 167.95,
+              totalInvestedDollars: 2000,
+              totalEntryFeesDollars: 0,
+              currentValueDollars: 1679.5,
+              netPnlDollars: -320.5,
+              returnPct: -16.025,
+            },
+          },
+        })}
+      />
+    );
+    const bhpEurCard = screen.getByTestId("strategy-kpi-buy-hold-profit");
+    expect(bhpEurCard).toHaveTextContent("-320.50 EUR");
+    expect(bhpEurCard).toHaveTextContent("-16.02% • Val 1,680 EUR");
+    expect(bhpEurCard.getAttribute("title")).toContain("1 confirmed entry");
+    expect(bhpEurCard.getAttribute("title")).toContain("2,000.00 EUR invested");
+    expect(bhpEurCard.innerHTML).not.toContain("text-emerald-");
+    expect(bhpEurCard.innerHTML).not.toContain("text-rose-");
+
+    // Unavailable state
+    rerender(
+      <StrategyPanel
+        {...baseProps}
+        simulation={makeSimulation({
+          symbol: "BTCUSD",
+          cohorts: [],
+          kpis: {
+            ...baseSim.kpis,
+            benchmarkBuyHoldProfit: {
+              available: false,
+              startIsoDate: null,
+              endIsoDate: null,
+              entryCount: 0,
+              totalQty: 0,
+              avgEntryPrice: null,
+              exitPrice: null,
+              totalInvestedDollars: 0,
+              totalEntryFeesDollars: 0,
+              currentValueDollars: null,
+              netPnlDollars: null,
+              returnPct: null,
+            },
+          },
+        })}
+      />
+    );
+    const bhpEmptyCard = screen.getByTestId("strategy-kpi-buy-hold-profit");
+    expect(bhpEmptyCard).toHaveTextContent("N/A");
+    expect(bhpEmptyCard).toHaveTextContent("No confirmed entries");
+    expect(bhpEmptyCard.getAttribute("title")).toBe(
+      "No confirmed entries executed to compute Buy & Hold Profit"
+    );
   });
 });
