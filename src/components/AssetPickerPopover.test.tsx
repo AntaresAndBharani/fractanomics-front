@@ -150,4 +150,42 @@ describe("AssetPickerPopover", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("filters Stocks by country-grouped index and caps preview under All", () => {
+    const stocks: CatalogInstrument[] = Array.from({ length: 25 }, (_, i) => ({
+      symbol: `STK${i}`,
+      name: `Stock ${i}`,
+      category: "United States Equity",
+      group: "stocks",
+      asset_class: "equity",
+      currency: "USD",
+      decimals: 2,
+      provider: "yahoo",
+      upstream_symbol: `STK${i}`,
+      curated: true,
+      indices: i < 5 ? ["US500", "US30"] : ["US500"],
+    }));
+    const anchor = document.createElement("button");
+    render(
+      <AssetPickerPopover
+        open={true}
+        onClose={vi.fn()}
+        anchorEl={anchor}
+        catalog={[...MOCK_CATALOG, ...stocks]}
+        selectedSymbols={[]}
+        onSelectSymbol={vi.fn()}
+      />
+    );
+
+    // Under All with empty query, Stocks section previews 20 items with Browse all 25 CTA
+    expect(screen.getByText("Stocks (25)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Browse all 25/i })).toBeInTheDocument();
+
+    // Switch to Stocks pill -> index filter dropdown appears
+    fireEvent.click(screen.getByRole("button", { name: "Stocks" }));
+    const idxSelect = screen.getByTestId("picker-stocks-index-select");
+    fireEvent.change(idxSelect, { target: { value: "US30" } });
+    expect(screen.getByTestId("picker-item-STK0")).toBeInTheDocument();
+    expect(screen.queryByTestId("picker-item-STK10")).not.toBeInTheDocument();
+  });
 });

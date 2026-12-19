@@ -19,6 +19,10 @@ interface ChartHeaderProps {
   category?: string;
   decimals?: number;
   currency?: string;
+  constituentCount?: number;
+  onViewStocks?: () => void;
+  memberIndices?: readonly string[];
+  onSelectIndex?: (indexSymbol: string) => void;
 }
 
 export function ChartHeader({
@@ -33,6 +37,10 @@ export function ChartHeader({
   category,
   decimals: propDecimals,
   currency: propCurrency,
+  constituentCount,
+  onViewStocks,
+  memberIndices,
+  onSelectIndex,
 }: ChartHeaderProps) {
   const { highRange, lowRange, historySpan } = useMemo(() => {
     let hi: number | null = null;
@@ -114,6 +122,40 @@ export function ChartHeader({
           >
             {displayCurrency}
           </span>
+          {constituentCount && constituentCount > 0 && onViewStocks ? (
+            <button
+              type="button"
+              data-testid="chart-header-view-stocks"
+              onClick={onViewStocks}
+              className="px-2 py-0.5 rounded-full text-[11px] font-medium border border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-200 hover:bg-cyan-100 dark:hover:bg-cyan-900/50 transition-colors"
+            >
+              View {constituentCount} Stocks &rarr;
+            </button>
+          ) : null}
+          {memberIndices && memberIndices.length > 0 && (
+            <div className="inline-flex flex-wrap items-center gap-1">
+              {memberIndices.map((idxSym) =>
+                onSelectIndex ? (
+                  <button
+                    key={idxSym}
+                    type="button"
+                    data-testid={`chart-header-index-${idxSym}`}
+                    onClick={() => onSelectIndex(idxSym)}
+                    className="px-1.5 py-0.5 rounded text-[10px] font-mono border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-cyan-700 dark:text-cyan-300 hover:border-cyan-500 transition-colors"
+                  >
+                    {idxSym}
+                  </button>
+                ) : (
+                  <span
+                    key={idxSym}
+                    className="px-1.5 py-0.5 rounded text-[10px] font-mono border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400"
+                  >
+                    {idxSym}
+                  </span>
+                )
+              )}
+            </div>
+          )}
           {isStale && (
             <span className="px-2 py-0.5 rounded text-xs font-medium border border-amber-500 text-amber-600 dark:text-amber-400">
               STALE

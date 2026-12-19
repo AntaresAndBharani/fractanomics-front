@@ -22,6 +22,7 @@ export const CORE_5_SYMBOLS = [
 
 export type CatalogGroup =
   | "indices"
+  | "stocks"
   | "commodities"
   | "etfs"
   | "crypto"
@@ -29,6 +30,7 @@ export type CatalogGroup =
 
 export type AssetClass =
   | "equity_index"
+  | "equity"
   | "continuous_futures"
   | "crypto_spot"
   | "etf";
@@ -83,6 +85,8 @@ export interface CatalogInstrument {
   upstream_symbol: string;
   default_pinned?: boolean;
   curated?: boolean;
+  indices?: string[];
+  country?: string | null;
 }
 
 export interface CatalogResponse {
@@ -102,6 +106,7 @@ export interface SearchResultItem {
   upstream_symbol: string;
   exchange?: string | null;
   curated: boolean;
+  indices?: string[];
 }
 
 export interface MarketSearchResponse {

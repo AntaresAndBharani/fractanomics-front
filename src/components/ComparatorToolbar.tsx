@@ -62,6 +62,7 @@ const PRESET_LABELS: Readonly<Record<ZoomRangePreset, string>> = {
 
 const BASE_GROUP_ORDER: readonly { group: CatalogGroup; label: string }[] = [
   { group: "indices", label: "Indices" },
+  { group: "stocks", label: "Stocks" },
   { group: "commodities", label: "Commodities" },
   { group: "etfs", label: "ETFs" },
   { group: "crypto", label: "Crypto" },
@@ -128,6 +129,8 @@ export function ComparatorToolbar({
     });
   }, [catalog, catalogSymbols, instrumentBySymbol]);
 
+  const selectedSet = useMemo(() => new Set(selectedAssets), [selectedAssets]);
+
   const baseGroups = useMemo(() => {
     if (catalog.length === 0) return null;
     const grouped = new Map<CatalogGroup, string[]>();
@@ -136,6 +139,15 @@ export function ComparatorToolbar({
       const cat = catalogBySymbol.get(sym) ?? instrumentBySymbol.get(sym);
       const grp = cat?.group;
       if (grp) {
+        if (
+          grp === "stocks" &&
+          sym !== baseSymbol &&
+          !selectedSet.has(sym) &&
+          catalogBySymbol.get(sym)?.curated !== false
+        ) {
+          knownInGroup.add(sym);
+          continue;
+        }
         const list = grouped.get(grp) ?? [];
         list.push(sym);
         grouped.set(grp, list);
@@ -144,9 +156,7 @@ export function ComparatorToolbar({
     }
     const ungrouped = catalogSymbols.filter((s) => !knownInGroup.has(s));
     return { grouped, ungrouped };
-  }, [catalog.length, catalogSymbols, catalogBySymbol, instrumentBySymbol]);
-
-  const selectedSet = useMemo(() => new Set(selectedAssets), [selectedAssets]);
+  }, [catalog.length, catalogSymbols, catalogBySymbol, instrumentBySymbol, baseSymbol, selectedSet]);
   const isExpandedUniverse = catalogSymbols.length > 6;
 
   const visibleChipSymbols = useMemo(() => {

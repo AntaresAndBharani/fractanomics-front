@@ -21,7 +21,12 @@ import { PortfolioPairModal } from "./components/PortfolioPairModal";
 import { PortfolioWorkspaceView } from "./components/PortfolioWorkspaceView";
 import { StrategyPanel } from "./components/StrategyPanel";
 import { StrategyToolbarControl } from "./components/StrategyToolbarControl";
-import { WatchlistRail, type WatchlistTab } from "./components/WatchlistRail";
+import {
+  WatchlistRail,
+  type StockSignalFilter,
+  type WatchlistTab,
+} from "./components/WatchlistRail";
+import { STOCK_PAGE_SIZE, buildConstituentsByIndex } from "./utils/stockIndices";
 import { useAppRoute } from "./hooks/useAppRoute";
 import { useCandleCache } from "./hooks/useCandleCache";
 import { useComparatorData } from "./hooks/useComparatorData";
@@ -125,7 +130,23 @@ export function App() {
     }),
   });
   const [watchlistTab, setWatchlistTab] = useState<WatchlistTab>("pinned");
+  const [selectedStockIndex, setSelectedStockIndex] = useState("US500");
+  const [stockPage, setStockPage] = useState(0);
+  const [stockSignalFilter, setStockSignalFilter] =
+    useState<StockSignalFilter>("all");
   const [knownCatalog, setKnownCatalog] = useState<CatalogInstrument[]>([]);
+
+  const constituentsByIndex = useMemo(
+    () => buildConstituentsByIndex(knownCatalog),
+    [knownCatalog]
+  );
+
+  const handleViewIndexStocks = useCallback((indexSymbol: string) => {
+    setSelectedStockIndex(indexSymbol.toUpperCase());
+    setStockPage(0);
+    setStockSignalFilter("all");
+    setWatchlistTab("stocks");
+  }, []);
 
   const customCatalogInstruments = useMemo(
     () => pinnedWatchlist.customInstruments.map(customToCatalogInstrument),
@@ -155,6 +176,15 @@ export function App() {
     for (const sym of portfolioActiveSymbols) set.add(sym);
     if (watchlistTab === "pinned") {
       for (const sym of pinnedWatchlist.pinnedSymbols) set.add(sym);
+    } else if (watchlistTab === "stocks") {
+      const members =
+        constituentsByIndex.get(selectedStockIndex.toUpperCase()) ?? [];
+      const totalPages = Math.max(1, Math.ceil(members.length / STOCK_PAGE_SIZE));
+      const clampedPage = Math.max(0, Math.min(stockPage, totalPages - 1));
+      const start = clampedPage * STOCK_PAGE_SIZE;
+      for (const item of members.slice(start, start + STOCK_PAGE_SIZE)) {
+        set.add(item.symbol);
+      }
     } else if (watchlistTab !== "portfolio") {
       for (const item of knownCatalog) {
         if (item.group === watchlistTab) set.add(item.symbol);
@@ -167,6 +197,9 @@ export function App() {
     portfolioActiveSymbols,
     watchlistTab,
     pinnedWatchlist.pinnedSymbols,
+    constituentsByIndex,
+    selectedStockIndex,
+    stockPage,
   ]);
 
   const {
@@ -397,12 +430,18 @@ export function App() {
       for (const sym of pinnedWatchlist.pinnedSymbols) set.add(sym);
     } else if (watchlistTab === "portfolio") {
       for (const sym of portfolioActiveSymbols) set.add(sym);
+    } else if (watchlistTab === "stocks") {
+      const members =
+        constituentsByIndex.get(selectedStockIndex.toUpperCase()) ?? [];
+      for (const item of members) set.add(item.symbol);
     } else {
       for (const item of catalog) {
         if (item.group === watchlistTab) set.add(item.symbol);
       }
     }
-    set.add(activeSymbol);
+    if (watchlistTab !== "stocks") {
+      set.add(activeSymbol);
+    }
     return Array.from(set);
   }, [
     catalog,
@@ -411,6 +450,8 @@ export function App() {
     pinnedWatchlist.pinnedSymbols,
     watchlistTab,
     portfolioActiveSymbols,
+    constituentsByIndex,
+    selectedStockIndex,
     activeSymbol,
   ]);
 
@@ -419,9 +460,44 @@ export function App() {
     strategyId: terminalStrategy.strategyId,
     params: strategyParams,
     symbols: watchlistStrategySymbols,
+    activeSymbol,
     refreshTick,
     candleCache,
   });
+
+  useEffect(() => {
+    if (
+      view !== "terminal" ||
+      watchlistTab !== "stocks" ||
+      !strategyEnabled ||
+      stockSignalFilter === "all"
+    ) {
+      return;
+    }
+    const members = constituentsByIndex.get(selectedStockIndex.toUpperCase()) ?? [];
+    const matched = members.filter(
+      (item) =>
+        watchlistStrategy.bySymbol[item.symbol]?.status?.code === stockSignalFilter
+    );
+    const totalPages = Math.max(1, Math.ceil(matched.length / STOCK_PAGE_SIZE));
+    const clampedPage = Math.max(0, Math.min(stockPage, totalPages - 1));
+    const pageSymbols = matched
+      .slice(clampedPage * STOCK_PAGE_SIZE, (clampedPage + 1) * STOCK_PAGE_SIZE)
+      .map((m) => m.symbol);
+    if (pageSymbols.length > 0) {
+      void ensureMarketQuotes(pageSymbols);
+    }
+  }, [
+    view,
+    watchlistTab,
+    strategyEnabled,
+    stockSignalFilter,
+    constituentsByIndex,
+    selectedStockIndex,
+    stockPage,
+    watchlistStrategy.bySymbol,
+    ensureMarketQuotes,
+  ]);
 
   const effectiveComparatorBase = useMemo(() => {
     if (catalogSymbols.includes(comparator.base)) {
@@ -1293,6 +1369,21 @@ export function App() {
               error={marketsError}
               strategyEnabled={strategyEnabled}
               strategyEntries={watchlistStrategy.bySymbol}
+              strategyProgress={watchlistStrategy.progress}
+              selectedStockIndex={selectedStockIndex}
+              onSelectStockIndex={(idx) => {
+                setSelectedStockIndex(idx);
+                setStockPage(0);
+                setStockSignalFilter("all");
+              }}
+              stockPage={stockPage}
+              onStockPageChange={setStockPage}
+              stockSignalFilter={stockSignalFilter}
+              onStockSignalFilterChange={(f) => {
+                setStockSignalFilter(f);
+                setStockPage(0);
+              }}
+              onViewIndexStocks={handleViewIndexStocks}
               portfolioAnalytics={portfolioSim.analytics}
               portfolioViewActive={terminalView === "portfolio"}
               onTogglePortfolioView={() =>
@@ -1362,6 +1453,12 @@ export function App() {
                 category={candlesData?.category ?? activeCatalogMeta?.category}
                 decimals={decimals}
                 currency={activeCurrency}
+                constituentCount={
+                  constituentsByIndex.get(activeSymbol.toUpperCase())?.length
+                }
+                onViewStocks={() => handleViewIndexStocks(activeSymbol)}
+                memberIndices={activeCatalogMeta?.indices}
+                onSelectIndex={handleViewIndexStocks}
               />
 
               <ChartToolbar

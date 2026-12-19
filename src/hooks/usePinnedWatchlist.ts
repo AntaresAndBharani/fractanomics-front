@@ -65,6 +65,7 @@ function readStoredCustomInstruments(): CustomPortfolioInstrument[] {
         category: typeof rec.category === "string" ? rec.category : "Market",
         group:
           rec.group === "indices" ||
+          rec.group === "stocks" ||
           rec.group === "commodities" ||
           rec.group === "etfs" ||
           rec.group === "crypto" ||
@@ -73,6 +74,7 @@ function readStoredCustomInstruments(): CustomPortfolioInstrument[] {
             : "etfs",
         assetClass:
           rec.assetClass === "equity_index" ||
+          rec.assetClass === "equity" ||
           rec.assetClass === "continuous_futures" ||
           rec.assetClass === "crypto_spot" ||
           rec.assetClass === "etf"
