@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  BarChart3,
   Briefcase,
   Check,
   ChevronLeft,
@@ -71,6 +72,8 @@ interface WatchlistRailProps {
     symbol: string
   ) => { ok: boolean; error?: string };
   onOpenWatchlistManager?: (initialMode?: "manage" | "create") => void;
+  watchlistStatsActive?: boolean;
+  onOpenWatchlistStats?: () => void;
   escapeDisabled?: boolean;
   activeTab?: WatchlistTab;
   onTabChange?: (tab: WatchlistTab) => void;
@@ -165,6 +168,8 @@ export function WatchlistRail({
   onToggleSymbolInWatchlist,
   onQuickCreateWatchlistWithSymbol,
   onOpenWatchlistManager,
+  watchlistStatsActive = false,
+  onOpenWatchlistStats,
   escapeDisabled = false,
   activeTab: controlledTab,
   onTabChange,
@@ -686,14 +691,14 @@ export function WatchlistRail({
             {activeTab === "pinned" && hasMultiWatchlists && activeWatchlist && (
               <div
                 data-testid="watchlist-switcher-bar"
-                className="flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0b0f17]/80 p-1"
+                className="flex flex-col gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0b0f17]/80 p-1"
               >
                 <select
                   data-testid="watchlist-selector"
                   aria-label="Select watchlist"
                   value={activeWatchlist.id}
                   onChange={(e) => onSelectWatchlist?.(e.target.value)}
-                  className="flex-1 min-w-0 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-[11px] font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                  className="w-full min-w-0 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-[11px] font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
                 >
                   {watchlists!.map((wl) => (
                     <option key={wl.id} value={wl.id}>
@@ -701,29 +706,51 @@ export function WatchlistRail({
                     </option>
                   ))}
                 </select>
-                {onOpenWatchlistManager && (
-                  <>
-                    <button
-                      type="button"
-                      data-testid="watchlist-new-btn"
-                      onClick={() => onOpenWatchlistManager("create")}
-                      className="shrink-0 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 inline-flex items-center gap-0.5"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>New</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="watchlist-manage-btn"
-                      onClick={() => onOpenWatchlistManager("manage")}
-                      title="Manage watchlists"
-                      aria-label="Manage watchlists"
-                      className="shrink-0 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-[11px] font-medium text-cyan-700 dark:text-cyan-400 hover:border-cyan-500 inline-flex items-center gap-1"
-                    >
-                      <Settings2 className="w-3 h-3" />
-                      <span>Manage</span>
-                    </button>
-                  </>
+                {(onOpenWatchlistManager || onOpenWatchlistStats) && (
+                  <div className="flex items-center gap-1">
+                    {onOpenWatchlistManager && (
+                      <>
+                        <button
+                          type="button"
+                          data-testid="watchlist-new-btn"
+                          onClick={() => onOpenWatchlistManager("create")}
+                          className="flex-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 inline-flex items-center justify-center gap-0.5"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>New</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="watchlist-manage-btn"
+                          onClick={() => onOpenWatchlistManager("manage")}
+                          title="Manage watchlists"
+                          aria-label="Manage watchlists"
+                          className="flex-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-[11px] font-medium text-cyan-700 dark:text-cyan-400 hover:border-cyan-500 inline-flex items-center justify-center gap-1"
+                        >
+                          <Settings2 className="w-3 h-3" />
+                          <span>Manage</span>
+                        </button>
+                      </>
+                    )}
+                    {onOpenWatchlistStats && (
+                      <button
+                        type="button"
+                        data-testid="watchlist-stats-btn"
+                        aria-pressed={watchlistStatsActive}
+                        onClick={onOpenWatchlistStats}
+                        title="Watchlist strategy stats"
+                        aria-label="Watchlist strategy stats"
+                        className={`flex-1 px-2 py-1 rounded border text-[11px] font-medium inline-flex items-center justify-center gap-1 transition-colors ${
+                          watchlistStatsActive
+                            ? "border-cyan-500 bg-cyan-600 text-white dark:bg-cyan-500 dark:text-slate-950 font-semibold"
+                            : "border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-cyan-700 dark:text-cyan-400 hover:border-cyan-500"
+                        }`}
+                      >
+                        <BarChart3 className="w-3 h-3" />
+                        <span>Stats</span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}

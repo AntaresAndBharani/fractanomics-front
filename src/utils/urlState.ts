@@ -18,7 +18,7 @@ import {
 export const MAX_COMPARATOR_ASSETS = 8;
 
 export type AppView = "terminal" | "comparator";
-export type TerminalPaneMode = "chart" | "portfolio";
+export type TerminalPaneMode = "chart" | "portfolio" | "watchlist-stats";
 
 export interface ComparatorUrlState {
   base: string;
@@ -140,9 +140,14 @@ function parseOptionalFiniteNumber(raw: string | null): number | undefined {
 
 export function parseTerminalPaneMode(search: string): TerminalPaneMode {
   const params = new URLSearchParams(search);
-  return params.get("view")?.trim().toLowerCase() === "portfolio"
-    ? "portfolio"
-    : "chart";
+  const raw = params.get("view")?.trim().toLowerCase();
+  if (raw === "portfolio") {
+    return "portfolio";
+  }
+  if (raw === "watchlist-stats") {
+    return "watchlist-stats";
+  }
+  return "chart";
 }
 
 export function extractAndStripPairFromUrl(
@@ -209,8 +214,8 @@ export function buildTerminalHref(
   terminalView: TerminalPaneMode = "chart"
 ): string {
   const params = new URLSearchParams();
-  if (terminalView === "portfolio") {
-    params.set("view", "portfolio");
+  if (terminalView === "portfolio" || terminalView === "watchlist-stats") {
+    params.set("view", terminalView);
   }
   if (state.strategyId) {
     const normalized = sanitizeNorm200Params({

@@ -1,0 +1,1155 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowDownUp,
+  ArrowLeft,
+  BarChart3,
+  Calendar,
+  Download,
+  Loader2,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
+import { getStrategyById } from "../strategies/registry";
+import {
+  NORM200_PARAM_LIMITS,
+  type AssetStrategyStatusCode,
+  type Norm200StrategyParams,
+  type StrategyId,
+} from "../strategies/types";
+import type { PortfolioWatchlist } from "../types/portfolio";
+import type { SharedCandleCache } from "../hooks/useCandleCache";
+import { useWatchlistStatsSimulation } from "../hooks/useWatchlistStatsSimulation";
+import {
+  formatAllocationChip,
+  formatMoneyInCurrency,
+  formatPrice,
+  formatSignedChange,
+  formatSignedPercent,
+} from "../utils/format";
+import { downloadWatchlistStatsCsv } from "../utils/watchlistStatsCsv";
+import { isValidIsoCalendarDate } from "../utils/portfolioEngine";
+import {
+  aggregateWatchlistStats,
+  getAssetVsBuyHoldDelta,
+  isEligibleSummary,
+  type WatchlistAssetMeta,
+  type WatchlistAssetStatSummary,
+} from "../utils/watchlistStatsEngine";
+
+const ALL_WATCHLISTS_SCOPE = "__all__";
+
+export type WatchlistStatsSortKey =
+  | "symbol"
+  | "netPnl"
+  | "pnlPct"
+  | "winRate"
+  | "profitFactor"
+  | "maxDd"
+  | "trades"
+  | "status"
+  | "vsBh";
+
+export interface WatchlistStrategyStatsViewProps {
+  watchlists: readonly PortfolioWatchlist[];
+  activeWatchlistId: string;
+  onSelectWatchlist: (id: string) => void;
+  strategyId: StrategyId;
+  strategyEnabled: boolean;
+  params: Norm200StrategyParams;
+  onUpdateStrategyParams: (patch: Partial<Norm200StrategyParams>) => void;
+  getMeta: (symbol: string) => WatchlistAssetMeta;
+  /** Optional authoritative lookup returning null before catalog/quote metadata hydrates. */
+  resolveMeta?: (symbol: string) => WatchlistAssetMeta | null;
+  candleCache: SharedCandleCache;
+  refreshTick: number;
+  onBackToChart: () => void;
+  onInspectSymbol: (symbol: string) => void;
+}
+
+function statusPillClasses(code: AssetStrategyStatusCode): string {
+  switch (code) {
+    case "entry_signal":
+      return "bg-cyan-50 dark:bg-cyan-950/60 border-cyan-500 text-cyan-700 dark:text-cyan-300";
+    case "awaiting_speed":
+      return "bg-violet-50 dark:bg-violet-950/45 border-violet-500/60 text-violet-700 dark:text-violet-300";
+    case "open":
+      return "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500/70 text-emerald-700 dark:text-emerald-300";
+    case "primed":
+      return "bg-sky-50 dark:bg-sky-950/40 border-sky-500/60 text-sky-700 dark:text-sky-300";
+    case "rearm_pending":
+      return "bg-amber-50 dark:bg-amber-950/40 border-amber-500/60 text-amber-700 dark:text-amber-300";
+    case "insufficient":
+    case "flat":
+    default:
+      return "bg-slate-50 dark:bg-[#0b0f17] border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400";
+  }
+}
+
+function getSortValue(
+  row: WatchlistAssetStatSummary,
+  key: WatchlistStatsSortKey
+): string | number | null {
+  if (key === "symbol") return row.symbol;
+  if (key === "status") {
+    if (row.loading) return "0_loading";
+    if (row.error) return "1_error";
+    if (row.insufficientHistory) return "2_insufficient";
+    return `3_${row.status?.label ?? ""}`;
+  }
+  if (!isEligibleSummary(row) || !row.kpis) {
+    return null;
+  }
+  const k = row.kpis;
+  switch (key) {
+    case "netPnl":
+      return k.totalNetPnlDollars;
+    case "pnlPct":
+      return k.returnOnPeakCapitalPct;
+    case "winRate":
+      return k.closedCohorts > 0 ? k.winRatePct : null;
+    case "profitFactor":
+      if (k.closedCohorts === 0) return null;
+      return k.profitFactor === null ? Number.POSITIVE_INFINITY : k.profitFactor;
+    case "maxDd":
+      return k.maxDrawdownDollars;
+    case "trades":
+      return k.totalCohorts;
+    case "vsBh":
+      return getAssetVsBuyHoldDelta(row);
+  }
+}
+
+const SKELETON_CARD_LABELS = [
+  "Total Net PnL",
+  "Avg / Med Cohort",
+  "Win Rate",
+  "Profit Factor",
+  "Max Drawdown",
+  "Cohorts & Peak",
+  "Buy & Hold Bench",
+  "Buy & Hold Profit",
+] as const;
+
+export function WatchlistStrategyStatsView({
+  watchlists,
+  activeWatchlistId,
+  onSelectWatchlist,
+  strategyId,
+  strategyEnabled,
+  params,
+  onUpdateStrategyParams,
+  getMeta,
+  resolveMeta,
+  candleCache,
+  refreshTick,
+  onBackToChart,
+  onInspectSymbol,
+}: WatchlistStrategyStatsViewProps) {
+  const [scopeId, setScopeId] = useState<string>(activeWatchlistId);
+  const [excludedSymbols, setExcludedSymbols] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [sortKey, setSortKey] = useState<WatchlistStatsSortKey>("netPnl");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [filterText, setFilterText] = useState("");
+  const [editingStartDate, setEditingStartDate] = useState(false);
+  const [startDateDraft, setStartDateDraft] = useState(params.startDate ?? "");
+  const [editingAlloc, setEditingAlloc] = useState(false);
+  const [allocDraft, setAllocDraft] = useState(String(params.allocation));
+
+  useEffect(() => {
+    setScopeId((prev) =>
+      prev === ALL_WATCHLISTS_SCOPE ? prev : activeWatchlistId
+    );
+  }, [activeWatchlistId]);
+
+  useEffect(() => {
+    setStartDateDraft(params.startDate ?? "");
+  }, [params.startDate]);
+
+  useEffect(() => {
+    setAllocDraft(String(params.allocation));
+  }, [params.allocation]);
+
+  useEffect(() => {
+    setExcludedSymbols(new Set());
+  }, [scopeId]);
+
+  const allUniqueSymbols = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const wl of watchlists) {
+      for (const raw of wl.symbols) {
+        const sym = raw.trim().toUpperCase();
+        if (sym && !seen.has(sym)) {
+          seen.add(sym);
+          out.push(sym);
+        }
+      }
+    }
+    return out;
+  }, [watchlists]);
+
+  const resolvedWatchlist = useMemo(() => {
+    if (scopeId === ALL_WATCHLISTS_SCOPE) return null;
+    return (
+      watchlists.find((wl) => wl.id === scopeId) ??
+      watchlists.find((wl) => wl.id === activeWatchlistId) ??
+      watchlists[0] ??
+      null
+    );
+  }, [scopeId, watchlists, activeWatchlistId]);
+
+  const scopeSymbols = useMemo(() => {
+    if (scopeId === ALL_WATCHLISTS_SCOPE) return allUniqueSymbols;
+    return resolvedWatchlist ? resolvedWatchlist.symbols : [];
+  }, [scopeId, allUniqueSymbols, resolvedWatchlist]);
+
+  const scopeLabel = useMemo(() => {
+    if (scopeId === ALL_WATCHLISTS_SCOPE) {
+      return `All Watchlists (${allUniqueSymbols.length} unique)`;
+    }
+    return resolvedWatchlist
+      ? `${resolvedWatchlist.name} (${resolvedWatchlist.symbols.length})`
+      : "Watchlist (0)";
+  }, [scopeId, allUniqueSymbols.length, resolvedWatchlist]);
+
+  const strategyDef = getStrategyById(strategyId);
+  const strategyLabel = strategyDef?.shortName ?? "Norm200 ±1σ";
+
+  const { orderedSummaries, progress, retryFailed } = useWatchlistStatsSimulation({
+    enabled: true,
+    strategyId,
+    params,
+    symbols: scopeSymbols,
+    getMeta,
+    refreshTick,
+    candleCache,
+  });
+
+  const hydratedSummaries = useMemo(() => {
+    if (!resolveMeta) return orderedSummaries;
+    return orderedSummaries.map((s) => {
+      const live = resolveMeta(s.symbol);
+      if (!live) return s;
+      const liveCcy = (live.currency || "USD").trim().toUpperCase() || "USD";
+      const liveName = live.name || s.name;
+      const liveDecimals = live.decimals ?? s.decimals;
+      if (
+        liveCcy === s.currency &&
+        liveName === s.name &&
+        liveDecimals === s.decimals
+      ) {
+        return s;
+      }
+      return {
+        ...s,
+        name: liveName,
+        currency: liveCcy,
+        decimals: liveDecimals,
+      };
+    });
+  }, [orderedSummaries, resolveMeta]);
+
+  const globalStats = useMemo(
+    () =>
+      aggregateWatchlistStats(
+        hydratedSummaries,
+        excludedSymbols,
+        params.allocation
+      ),
+    [hydratedSummaries, excludedSymbols, params.allocation]
+  );
+
+  const filteredAndSortedRows = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    const filtered = q
+      ? hydratedSummaries.filter(
+          (r) =>
+            r.symbol.toLowerCase().includes(q) ||
+            r.name.toLowerCase().includes(q)
+        )
+      : hydratedSummaries;
+
+    return [...filtered].sort((a, b) => {
+      const av = getSortValue(a, sortKey);
+      const bv = getSortValue(b, sortKey);
+      if (av === null && bv === null) return a.symbol.localeCompare(b.symbol);
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      if (typeof av === "string" && typeof bv === "string") {
+        return sortDir === "asc" ? av.localeCompare(bv) : bv.localeCompare(av);
+      }
+      if (av === bv) return a.symbol.localeCompare(b.symbol);
+      const diff = (av as number) - (bv as number);
+      return sortDir === "asc" ? diff : -diff;
+    });
+  }, [hydratedSummaries, filterText, sortKey, sortDir]);
+
+  const isMultiCurrency = globalStats.isMultiCurrency;
+  const summaryCurrency = isMultiCurrency ? "NOM" : globalStats.displayCurrency;
+  const formatGlobalMoney = (
+    val: number,
+    options?: { signed?: boolean; decimals?: number }
+  ) => {
+    const signed = options?.signed ?? false;
+    const decimals = options?.decimals ?? 2;
+    if (isMultiCurrency) {
+      return `${signed ? formatSignedChange(val, decimals) : formatPrice(val, decimals)} nom`;
+    }
+    return formatMoneyInCurrency(val, summaryCurrency, { signed, decimals });
+  };
+  const formatGlobalChip = (val: number) =>
+    isMultiCurrency
+      ? `${val.toLocaleString("en-US")} nom`
+      : formatAllocationChip(val, summaryCurrency);
+
+  const handleSort = (key: WatchlistStatsSortKey) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "symbol" || key === "status" ? "asc" : "desc");
+    }
+  };
+
+  const handleScopeChange = (nextId: string) => {
+    setScopeId(nextId);
+    if (nextId !== ALL_WATCHLISTS_SCOPE) {
+      onSelectWatchlist(nextId);
+    }
+  };
+
+  const toggleSymbol = (symbol: string) => {
+    setExcludedSymbols((prev) => {
+      const next = new Set(prev);
+      if (next.has(symbol)) next.delete(symbol);
+      else next.add(symbol);
+      return next;
+    });
+  };
+
+  const handleSelectAll = () => setExcludedSymbols(new Set());
+  const handleDeselectAll = () => {
+    const next = new Set<string>();
+    for (const s of orderedSummaries) {
+      if (isEligibleSummary(s)) next.add(s.symbol);
+    }
+    setExcludedSymbols(next);
+  };
+
+  const commitStartDate = () => {
+    const trimmed = startDateDraft.trim();
+    if (!trimmed) {
+      onUpdateStrategyParams({ startDate: null });
+    } else if (isValidIsoCalendarDate(trimmed)) {
+      onUpdateStrategyParams({ startDate: trimmed });
+    } else {
+      setStartDateDraft(params.startDate ?? "");
+    }
+    setEditingStartDate(false);
+  };
+
+  const commitAlloc = () => {
+    const num = Number(allocDraft);
+    if (Number.isFinite(num)) {
+      const clamped = Math.min(
+        NORM200_PARAM_LIMITS.allocation.max,
+        Math.max(NORM200_PARAM_LIMITS.allocation.min, num)
+      );
+      onUpdateStrategyParams({ allocation: clamped });
+      setAllocDraft(String(clamped));
+    } else {
+      setAllocDraft(String(params.allocation));
+    }
+    setEditingAlloc(false);
+  };
+
+  const handleExportCsv = () => {
+    downloadWatchlistStatsCsv({
+      scopeLabel,
+      strategyId,
+      strategyLabel,
+      params,
+      globalStats,
+      rows: filteredAndSortedRows,
+      excludedSymbols,
+    });
+  };
+
+  const pctProgress =
+    progress.total > 0
+      ? Math.min(100, Math.round((progress.scanned / progress.total) * 100))
+      : 0;
+  const showInitialSkeleton =
+    progress.scanning && globalStats.eligibleCount === 0 && scopeSymbols.length > 0;
+  const hasAnySymbols = scopeSymbols.length > 0;
+  const hasGlobalTrades = globalStats.totalCohorts > 0;
+  const globalPnlTone =
+    globalStats.totalNetPnlDollars > 0
+      ? "text-emerald-600 dark:text-emerald-400"
+      : globalStats.totalNetPnlDollars < 0
+        ? "text-rose-600 dark:text-rose-400"
+        : "text-slate-900 dark:text-slate-100";
+
+  const renderSortButton = (
+    key: WatchlistStatsSortKey,
+    label: string,
+    alignRight = false
+  ) => {
+    const active = sortKey === key;
+    return (
+      <button
+        type="button"
+        onClick={() => handleSort(key)}
+        data-testid={`watchlist-stats-sort-${key}`}
+        className={`inline-flex items-center gap-1 font-semibold uppercase tracking-wide text-[10px] hover:text-slate-900 dark:hover:text-slate-100 transition-colors ${
+          alignRight ? "ml-auto" : ""
+        } ${
+          active
+            ? "text-cyan-700 dark:text-cyan-400"
+            : "text-slate-500 dark:text-slate-400"
+        }`}
+      >
+        <span>{label}</span>
+        <ArrowDownUp className="w-3 h-3 shrink-0" aria-hidden="true" />
+      </button>
+    );
+  };
+
+  return (
+    <section
+      aria-label="Watchlist Strategy Stats"
+      data-testid="watchlist-stats-view"
+      className="lg:col-span-9 min-w-0 space-y-4"
+    >
+      {/* Header & Strategy Controls */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] px-4 py-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <button
+              type="button"
+              data-testid="watchlist-stats-back-btn"
+              onClick={onBackToChart}
+              className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 inline-flex items-center gap-1 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Chart</span>
+            </button>
+            <div className="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-600 dark:text-cyan-400 shrink-0">
+              <BarChart3 className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              Watchlist Strategy Stats
+            </h1>
+            <select
+              data-testid="watchlist-stats-scope-select"
+              aria-label="Select watchlist scope"
+              value={scopeId === ALL_WATCHLISTS_SCOPE ? ALL_WATCHLISTS_SCOPE : (resolvedWatchlist?.id ?? "")}
+              onChange={(e) => handleScopeChange(e.target.value)}
+              className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+            >
+              {watchlists.map((wl) => (
+                <option key={wl.id} value={wl.id}>
+                  {wl.name} ({wl.symbols.length})
+                </option>
+              ))}
+              {watchlists.length > 0 && (
+                <option value={ALL_WATCHLISTS_SCOPE}>
+                  All Watchlists ({allUniqueSymbols.length} unique)
+                </option>
+              )}
+            </select>
+            {isMultiCurrency && (
+              <span
+                data-testid="watchlist-stats-fx-badge"
+                title="Cross-currency watchlists aggregate nominal units without live FX conversion; use return % and win rate for cross-currency comparisons."
+                className="px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/40 font-mono text-[10px] font-semibold text-cyan-700 dark:text-cyan-300"
+              >
+                NOMINAL • FX-HEDGED
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              title={
+                strategyEnabled
+                  ? `Active Terminal strategy: ${strategyLabel}`
+                  : `Evaluating ${strategyLabel} for watchlist stats without turning on chart overlays`
+              }
+              className="min-h-[32px] px-2.5 py-1 rounded-lg border border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/40 text-xs font-medium text-cyan-700 dark:text-cyan-300 inline-flex items-center gap-1.5"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-cyan-500" aria-hidden="true" />
+              <span>{strategyLabel}</span>
+            </span>
+
+            {/* Editable Start Date */}
+            {editingStartDate ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  commitStartDate();
+                }}
+                className="inline-flex items-center gap-1"
+              >
+                <input
+                  type="date"
+                  aria-label="Start date"
+                  data-testid="watchlist-stats-start-input"
+                  value={startDateDraft}
+                  onChange={(e) => setStartDateDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setStartDateDraft(params.startDate ?? "");
+                      setEditingStartDate(false);
+                    }
+                  }}
+                  onBlur={commitStartDate}
+                  autoFocus
+                  className="px-2 py-1 rounded-lg border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-xs text-slate-900 dark:text-slate-100"
+                />
+              </form>
+            ) : (
+              <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725]">
+                <button
+                  type="button"
+                  data-testid="watchlist-stats-start-btn"
+                  onClick={() => setEditingStartDate(true)}
+                  className="min-h-[32px] px-2.5 py-1 text-xs font-mono text-slate-700 dark:text-slate-200 hover:text-cyan-700 dark:hover:text-cyan-300 inline-flex items-center gap-1"
+                >
+                  <Calendar className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                  <span>
+                    Start: {params.startDate ?? "All history"}
+                    {globalStats.latestDateIso ? ` → ${globalStats.latestDateIso}` : ""}
+                  </span>
+                </button>
+                {params.startDate && (
+                  <button
+                    type="button"
+                    aria-label="Clear start date"
+                    data-testid="watchlist-stats-start-clear"
+                    onClick={() => onUpdateStrategyParams({ startDate: null })}
+                    className="px-1.5 py-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 border-l border-slate-200 dark:border-slate-700"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Editable Buy/Trade Allocation */}
+            {editingAlloc ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  commitAlloc();
+                }}
+                className="inline-flex items-center"
+              >
+                <input
+                  type="number"
+                  aria-label="Buy per trade"
+                  data-testid="watchlist-stats-alloc-input"
+                  min={NORM200_PARAM_LIMITS.allocation.min}
+                  max={NORM200_PARAM_LIMITS.allocation.max}
+                  step={NORM200_PARAM_LIMITS.allocation.step}
+                  value={allocDraft}
+                  onChange={(e) => setAllocDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setAllocDraft(String(params.allocation));
+                      setEditingAlloc(false);
+                    }
+                  }}
+                  onBlur={commitAlloc}
+                  autoFocus
+                  className="w-24 px-2 py-1 rounded-lg border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-xs text-slate-900 dark:text-slate-100"
+                />
+              </form>
+            ) : (
+              <button
+                type="button"
+                data-testid="watchlist-stats-alloc-btn"
+                onClick={() => setEditingAlloc(true)}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-mono text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-colors"
+              >
+                Buy/Trade: {formatGlobalChip(params.allocation)}
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="watchlist-stats-export-csv"
+              disabled={orderedSummaries.length === 0}
+              onClick={handleExportCsv}
+              className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Progress Banner */}
+      {progress.scanning && (
+        <div
+          data-testid="watchlist-stats-progress"
+          className="rounded-xl border border-cyan-500/40 bg-cyan-50/70 dark:bg-cyan-950/30 p-3 space-y-2"
+        >
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="inline-flex items-center gap-1.5 font-medium text-cyan-800 dark:text-cyan-300">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              Scanning watchlist strategy history…
+            </span>
+            <span className="font-mono tabular-nums text-cyan-700 dark:text-cyan-300">
+              {progress.scanned} / {progress.total} assets ({pctProgress}%)
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-cyan-200/70 dark:bg-cyan-950 overflow-hidden">
+            <div
+              className="h-full bg-cyan-500 transition-all duration-150"
+              style={{ width: `${pctProgress}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Error Banner */}
+      {globalStats.errorCount > 0 && (
+        <div
+          role="alert"
+          data-testid="watchlist-stats-error-banner"
+          className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle
+              className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <div>
+              <div className="font-semibold text-rose-700 dark:text-rose-300">
+                Failed to load strategy history for {globalStats.errorCount} of{" "}
+                {orderedSummaries.length} assets
+              </div>
+              <div className="text-rose-600/90 dark:text-rose-400/90">
+                Showing pooled results for the remaining eligible assets.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="watchlist-stats-retry-btn"
+            onClick={retryFailed}
+            className="min-h-[32px] px-2.5 py-1 rounded-lg border border-rose-400 dark:border-rose-700 bg-white dark:bg-[#131b2b] text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 inline-flex items-center gap-1 transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Retry failed ({globalStats.errorCount})</span>
+          </button>
+        </div>
+      )}
+
+      {/* Insufficient History Banner */}
+      {globalStats.insufficientCount > 0 && (
+        <div
+          data-testid="watchlist-stats-insufficient-banner"
+          className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>
+            {globalStats.insufficientCount}{" "}
+            {globalStats.insufficientCount === 1 ? "asset" : "assets"} excluded
+            from global metrics due to insufficient 1D history.
+          </span>
+        </div>
+      )}
+
+      {/* Global Summary 8 KPI Cards */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#101725] p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+            Global Pooled Performance{" "}
+            <span className="font-mono font-normal normal-case text-slate-500 dark:text-slate-400">
+              ({globalStats.includedCount} of {globalStats.eligibleCount} eligible assets)
+            </span>
+          </h2>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            Pooled trades • Date-aligned equity curve
+          </span>
+        </div>
+
+        <div
+          data-testid="watchlist-stats-kpi-strip"
+          className="grid grid-cols-2 md:grid-cols-4 gap-2"
+        >
+          {showInitialSkeleton ? (
+            SKELETON_CARD_LABELS.map((label) => (
+              <div
+                key={label}
+                className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 space-y-1.5"
+              >
+                <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  {label}
+                </div>
+                <div className="h-4 w-20 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" />
+                <div className="h-3 w-28 rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
+              </div>
+            ))
+          ) : (
+            <>
+              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Total Net PnL
+                </div>
+                <div
+                  data-testid="watchlist-kpi-net-pnl"
+                  className={`text-sm font-mono font-bold tabular-nums ${
+                    globalStats.includedCount === 0
+                      ? "text-slate-400 dark:text-slate-500"
+                      : globalPnlTone
+                  }`}
+                >
+                  {globalStats.includedCount === 0
+                    ? "—"
+                    : formatGlobalMoney(globalStats.totalNetPnlDollars, {
+                        signed: true,
+                      })}
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {globalStats.includedCount === 0
+                    ? "No assets included"
+                    : `${formatSignedPercent(globalStats.returnOnPeakCapitalPct)} peak cap`}
+                </div>
+              </div>
+
+              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Avg / Med Cohort
+                </div>
+                <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  {!hasGlobalTrades
+                    ? "—"
+                    : formatSignedPercent(globalStats.avgCohortReturnPct)}
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  Med:{" "}
+                  {!hasGlobalTrades
+                    ? "—"
+                    : formatSignedPercent(globalStats.medianCohortReturnPct)}
+                </div>
+              </div>
+
+              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Win Rate
+                </div>
+                <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  {globalStats.closedCohorts === 0
+                    ? "—"
+                    : `${globalStats.winRatePct.toFixed(1)}%`}
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {globalStats.fullTpCount}W • {globalStats.breakevenStopCount}BE •{" "}
+                  {globalStats.timeStopCount}TS • {globalStats.initialSlCount}SL
+                </div>
+              </div>
+
+              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Profit Factor
+                </div>
+                <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  {globalStats.closedCohorts === 0
+                    ? "—"
+                    : globalStats.profitFactor === null
+                      ? "∞"
+                      : globalStats.profitFactor.toFixed(2)}
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  Fees: {formatGlobalMoney(globalStats.totalFeesDollars)}
+                </div>
+              </div>
+
+              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Max Drawdown
+                </div>
+                <div className="text-sm font-mono font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                  {!hasGlobalTrades
+                    ? "—"
+                    : globalStats.maxDrawdownDollars < 0
+                      ? formatGlobalMoney(globalStats.maxDrawdownDollars, {
+                          signed: true,
+                        })
+                      : formatGlobalMoney(0)}
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {globalStats.maxDrawdownPctOfPeakCapital < 0
+                    ? `-${Math.abs(globalStats.maxDrawdownPctOfPeakCapital).toFixed(1)}%`
+                    : "0.0%"}{" "}
+                  peak • Exp {globalStats.exposurePct.toFixed(1)}%
+                </div>
+              </div>
+
+              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Cohorts &amp; Peak
+                </div>
+                <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  {globalStats.totalCohorts} trades
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  Peak ×{globalStats.maxConcurrentCohorts} (
+                  {formatGlobalChip(globalStats.peakCapitalDeployed)}) •{" "}
+                  {globalStats.openCohorts} open
+                </div>
+              </div>
+
+              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Buy &amp; Hold Bench
+                </div>
+                <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  {globalStats.buyHoldBench.available
+                    ? formatGlobalMoney(globalStats.buyHoldBench.netPnlDollars, {
+                        signed: true,
+                      })
+                    : "N/A"}
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {globalStats.buyHoldBench.available
+                    ? `${formatSignedPercent(globalStats.buyHoldBench.returnPct)} (Peak Basis)`
+                    : "Same dates & peak cap"}
+                </div>
+              </div>
+
+              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Buy &amp; Hold Profit
+                </div>
+                <div
+                  className={`text-sm font-mono font-bold tabular-nums ${
+                    !globalStats.buyHoldProfit.available
+                      ? "text-slate-900 dark:text-slate-100"
+                      : globalStats.buyHoldProfit.netPnlDollars > 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : globalStats.buyHoldProfit.netPnlDollars < 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-slate-900 dark:text-slate-100"
+                  }`}
+                >
+                  {globalStats.buyHoldProfit.available
+                    ? formatGlobalMoney(globalStats.buyHoldProfit.netPnlDollars, {
+                        signed: true,
+                      })
+                    : "N/A"}
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
+                  {globalStats.buyHoldProfit.available
+                    ? `${formatSignedPercent(globalStats.buyHoldProfit.returnPct)} • ${globalStats.buyHoldProfit.entryCount} ${globalStats.buyHoldProfit.entryCount === 1 ? "entry" : "entries"} • ${formatGlobalChip(globalStats.buyHoldProfit.totalInvestedDollars)}`
+                    : "0 entries"}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Empty State or Sortable Table */}
+      {!hasAnySymbols ? (
+        <div
+          data-testid="watchlist-stats-empty"
+          className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131b2b] p-8 text-center space-y-2"
+        >
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            No assets in this watchlist
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            Add symbols to your watchlist from the Markets rail or switch to{" "}
+            <span className="font-medium text-slate-800 dark:text-slate-200">
+              All Watchlists
+            </span>{" "}
+            to inspect pooled strategy performance.
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-[#101725]">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                Per-Asset Breakdown
+              </h2>
+              <button
+                type="button"
+                data-testid="watchlist-stats-select-all"
+                onClick={handleSelectAll}
+                className="text-cyan-700 dark:text-cyan-400 hover:underline font-medium"
+              >
+                Select all
+              </button>
+              <span className="text-slate-300 dark:text-slate-700">·</span>
+              <button
+                type="button"
+                data-testid="watchlist-stats-deselect-all"
+                onClick={handleDeselectAll}
+                className="text-cyan-700 dark:text-cyan-400 hover:underline font-medium"
+              >
+                Deselect all
+              </button>
+            </div>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                aria-label="Filter assets in stats table"
+                data-testid="watchlist-stats-filter-input"
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                placeholder="Filter symbol…"
+                className="pl-8 pr-2.5 py-1 w-44 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-slate-50/80 dark:bg-[#0b0f17]/80 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="p-2 w-8 text-center">
+                    <span className="sr-only">Include in global stats</span>
+                  </th>
+                  <th className="p-2">{renderSortButton("symbol", "Asset")}</th>
+                  <th className="p-2 text-right">{renderSortButton("netPnl", "Net PnL", true)}</th>
+                  <th className="p-2 text-right">{renderSortButton("pnlPct", "PnL %", true)}</th>
+                  <th className="p-2 text-right">{renderSortButton("winRate", "Win Rate", true)}</th>
+                  <th className="p-2 text-right">{renderSortButton("profitFactor", "Profit Factor", true)}</th>
+                  <th className="p-2 text-right">{renderSortButton("maxDd", "Max DD", true)}</th>
+                  <th className="p-2 text-right">{renderSortButton("trades", "Trades", true)}</th>
+                  <th className="p-2">{renderSortButton("status", "Open Status")}</th>
+                  <th className="p-2 text-right">{renderSortButton("vsBh", "vs B&H", true)}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {filteredAndSortedRows.map((row) => {
+                  const eligible = isEligibleSummary(row);
+                  const checked = eligible && !excludedSymbols.has(row.symbol);
+                  const k = row.kpis;
+                  const vsBh = getAssetVsBuyHoldDelta(row);
+
+                  const rowActionProps = {
+                    onClick: () => onInspectSymbol(row.symbol),
+                    onKeyDown: (e: React.KeyboardEvent<HTMLTableRowElement>) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onInspectSymbol(row.symbol);
+                      }
+                    },
+                    tabIndex: 0,
+                  };
+
+                  if (!eligible || !k) {
+                    return (
+                      <tr
+                        key={row.symbol}
+                        data-testid={`watchlist-stats-row-${row.symbol}`}
+                        {...rowActionProps}
+                        className="opacity-75 hover:bg-slate-50 dark:hover:bg-[#101725] cursor-pointer focus:outline-none focus:bg-slate-50 dark:focus:bg-[#101725]"
+                      >
+                        <td
+                          className="p-2 text-center"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled
+                            aria-label={`Include ${row.symbol} (unavailable)`}
+                            className="accent-cyan-600"
+                          />
+                        </td>
+                        <td className="p-2 whitespace-nowrap">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">
+                            {row.symbol}{" "}
+                            <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                              {row.currency}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
+                            {row.name}
+                          </div>
+                        </td>
+                        <td
+                          colSpan={6}
+                          className="p-2 text-center font-mono text-[11px] text-slate-500 dark:text-slate-400"
+                        >
+                          {row.loading ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                              Loading 1D history…
+                            </span>
+                          ) : row.error ? (
+                            <span className="text-rose-600 dark:text-rose-400">
+                              {row.error}
+                            </span>
+                          ) : (
+                            `Insufficient 1D history (${row.closedCandleCount} closed bars)`
+                          )}
+                        </td>
+                        <td className="p-2 whitespace-nowrap">
+                          {row.loading ? (
+                            <span className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-mono text-[10px] text-slate-500">
+                              SCANNING
+                            </span>
+                          ) : row.error ? (
+                            <span className="px-1.5 py-0.5 rounded border border-rose-400 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/40 font-mono text-[10px] text-rose-700 dark:text-rose-300">
+                              FETCH ERROR
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded border border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 font-mono text-[10px] text-amber-700 dark:text-amber-300">
+                              {row.status?.label ?? "INSUFFICIENT"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-2 text-right font-mono text-slate-400">
+                          —
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  const netTone =
+                    k.totalNetPnlDollars > 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : k.totalNetPnlDollars < 0
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-slate-900 dark:text-slate-100";
+                  const pctTone =
+                    k.returnOnPeakCapitalPct > 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : k.returnOnPeakCapitalPct < 0
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-slate-700 dark:text-slate-300";
+                  const vsTone =
+                    vsBh === null
+                      ? "text-slate-400"
+                      : vsBh > 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : vsBh < 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-slate-700 dark:text-slate-300";
+
+                  return (
+                    <tr
+                      key={row.symbol}
+                      data-testid={`watchlist-stats-row-${row.symbol}`}
+                      {...rowActionProps}
+                      className={`${
+                        checked ? "" : "opacity-50"
+                      } hover:bg-slate-50 dark:hover:bg-[#101725] cursor-pointer transition-colors focus:outline-none focus:bg-slate-50 dark:focus:bg-[#101725]`}
+                    >
+                      <td
+                        className="p-2 text-center"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleSymbol(row.symbol)}
+                          data-testid={`watchlist-stats-toggle-${row.symbol}`}
+                          aria-label={`Include ${row.symbol} in global stats`}
+                          className="accent-cyan-600 cursor-pointer"
+                        />
+                      </td>
+                      <td className="p-2 whitespace-nowrap">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {row.symbol}{" "}
+                          <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                            {row.currency}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
+                          {row.name}
+                        </div>
+                      </td>
+                      <td className={`p-2 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${netTone}`}>
+                        {formatMoneyInCurrency(k.totalNetPnlDollars, row.currency, {
+                          signed: true,
+                        })}
+                      </td>
+                      <td className={`p-2 text-right font-mono tabular-nums whitespace-nowrap ${pctTone}`}>
+                        {formatSignedPercent(k.returnOnPeakCapitalPct)}
+                      </td>
+                      <td className="p-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        {k.closedCohorts === 0 ? "—" : `${k.winRatePct.toFixed(1)}%`}
+                      </td>
+                      <td className="p-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        {k.closedCohorts === 0
+                          ? "—"
+                          : k.profitFactor === null
+                            ? "∞"
+                            : k.profitFactor.toFixed(2)}
+                      </td>
+                      <td className="p-2 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                        {k.totalCohorts === 0
+                          ? "—"
+                          : k.maxDrawdownDollars < 0
+                            ? formatMoneyInCurrency(
+                                k.maxDrawdownDollars,
+                                row.currency,
+                                { signed: true }
+                              )
+                            : formatMoneyInCurrency(0, row.currency)}
+                      </td>
+                      <td className="p-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        {k.totalCohorts}{" "}
+                        <span className="text-slate-500 dark:text-slate-400">
+                          ({k.openCohorts} open)
+                        </span>
+                      </td>
+                      <td className="p-2 whitespace-nowrap">
+                        {row.status ? (
+                          <span
+                            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium whitespace-nowrap ${statusPillClasses(row.status.code)}`}
+                          >
+                            {row.status.label}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className={`p-2 text-right font-mono tabular-nums whitespace-nowrap ${vsTone}`}>
+                        {vsBh === null
+                          ? "N/A"
+                          : formatMoneyInCurrency(vsBh, row.currency, {
+                              signed: true,
+                            })}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredAndSortedRows.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={10}
+                      className="p-6 text-center text-xs text-slate-500 dark:text-slate-400"
+                    >
+                      No assets match “{filterText}”.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-4 py-2 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+            Click any asset row to jump directly to its Terminal chart. Uncheck assets to exclude them from pooled global stats.
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
