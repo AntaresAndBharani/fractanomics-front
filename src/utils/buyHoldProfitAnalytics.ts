@@ -69,6 +69,7 @@ export interface BuyHoldHeadToHeadRow {
   label: string;
   capitalBasisLabel: string;
   capitalBasisDollars: number;
+  currentValueDollars: number | null;
   netPnlDollars: number | null;
   returnPct: number | null;
   maxDrawdownPct: number | null;
@@ -748,6 +749,7 @@ export function computeBuyHoldProfitAnalytics({
       label: "Active Strategy (Norm200 ±1σ)",
       capitalBasisLabel: "peak",
       capitalBasisDollars: simulation.kpis.peakCapitalDeployed,
+      currentValueDollars: simulation.kpis.peakCapitalDeployed + stratNetPnl,
       netPnlDollars: stratNetPnl,
       returnPct: simulation.kpis.returnOnPeakCapitalPct,
       maxDrawdownPct: simulation.kpis.maxDrawdownPctOfPeakCapital,
@@ -758,6 +760,7 @@ export function computeBuyHoldProfitAnalytics({
       label: "Buy & Hold Profit (Signal Accumulate)",
       capitalBasisLabel: "total",
       capitalBasisDollars: totalInvestedDollars,
+      currentValueDollars,
       netPnlDollars: netUnrealizedPnlDollars,
       returnPct,
       maxDrawdownPct: evaluatedBars > 0 ? maxDrawdownPct : null,
@@ -768,6 +771,10 @@ export function computeBuyHoldProfitAnalytics({
       label: "Buy & Hold Bench (Peak Lump Sum)",
       capitalBasisLabel: "lump",
       capitalBasisDollars: bh.capitalBasisDollars,
+      currentValueDollars:
+        bh.available && bh.netPnlDollars !== null
+          ? bh.capitalBasisDollars + bh.netPnlDollars
+          : null,
       netPnlDollars: bh.available ? bh.netPnlDollars : null,
       returnPct: bh.available ? bh.returnPct : null,
       maxDrawdownPct: bh.available ? bh.maxDrawdownPct : null,

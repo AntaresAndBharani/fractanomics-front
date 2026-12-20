@@ -245,9 +245,32 @@ describe("BuyHoldProfitDetailModal", () => {
     expect(screen.getByTestId("bhp-detail-modal")).toHaveTextContent("365d Crypto");
     expect(screen.getByTestId("bhp-detail-modal")).toHaveTextContent("Rf = 0%");
     expect(screen.getByTestId("bhp-modal-exit-fee-note")).toBeInTheDocument();
-    expect(screen.getByTestId("bhp-head-to-head-table")).toHaveTextContent(
-      "Buy & Hold Profit (Signal Accumulate)"
+    const h2hTable = screen.getByTestId("bhp-head-to-head-table");
+    expect(h2hTable).toHaveTextContent("Buy & Hold Profit (Signal Accumulate)");
+    const headers = Array.from(h2hTable.querySelectorAll("thead th")).map((th) =>
+      th.textContent?.trim()
     );
+    expect(headers).toEqual([
+      "Model",
+      "Capital Basis",
+      "Current Value",
+      "Net PnL",
+      "Return %",
+      "Max DD %",
+      "PnL Δ vs. Active",
+    ]);
+    expect(h2hTable).not.toHaveTextContent("Δ vs. Active Strategy");
+    const cvTooltip = h2hTable.querySelector(
+      '[aria-label*="Current Value:"][title*="Gross Market Value"]'
+    );
+    expect(cvTooltip).not.toBeNull();
+    // Row 1 (strategy): peak $2,000 + net $800 = $2,800.00; Row 2 (bhp): gross MV (10 + 1000/162) * 218; Row 3 (bench): 2000 * 218/100
+    const bodyRows = Array.from(h2hTable.querySelectorAll("tbody tr"));
+    expect(bodyRows).toHaveLength(3);
+    expect(bodyRows[0].querySelectorAll("td")[2]).toHaveTextContent("$2,800.00");
+    expect(bodyRows[0].querySelectorAll("td")[6]).toHaveTextContent("Baseline");
+    expect(bodyRows[1].querySelectorAll("td")[2]).toHaveTextContent("$3,525.68");
+    expect(bodyRows[2].querySelectorAll("td")[2]).toHaveTextContent("$4,360.00");
     expect(screen.getByTestId("bhp-lots-footer")).toHaveTextContent("Total / Weighted Avg (2 Lots)");
 
     // Chart mode toggle
@@ -324,5 +347,57 @@ describe("BuyHoldProfitDetailModal", () => {
     expect(onClearStartDate).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("bhp-modal-open-rulebook"));
     expect(onOpenRulebook).toHaveBeenCalledTimes(1);
+  });
+
+  it("formats non-USD currency, unavailable bench N/A cells, and negative strategy equity in Head-to-Head table", () => {
+    const closes = Array.from({ length: 40 }, (_, i) => 100 + i);
+    const candles = makeDailyCandles("2025-01-01", closes);
+    const c1 = makeCohort("T1", 1, "2025-01-01", 100, 1000, -1200, false);
+    const baseSim = makeSim([c1], candles, 0);
+    const simNoBench = {
+      ...baseSim,
+      kpis: {
+        ...baseSim.kpis,
+        benchmarkBuyHold: {
+          ...baseSim.kpis.benchmarkBuyHold,
+          available: false,
+          netPnlDollars: null,
+          returnPct: null,
+          maxDrawdownDollars: null,
+          maxDrawdownPct: null,
+        },
+      },
+    };
+
+    render(
+      <BuyHoldProfitDetailModal
+        open={true}
+        symbol="SAP.DE"
+        currency="EUR"
+        decimals={2}
+        assetClass="equity"
+        theme="light"
+        params={{ ...DEFAULT_NORM200_PARAMS, feePct: 0 }}
+        simulation={simNoBench}
+        candles1D={candles}
+        onClose={vi.fn()}
+        onFocusLot={vi.fn()}
+        onClearStartDate={vi.fn()}
+        onOpenRulebook={vi.fn()}
+      />
+    );
+
+    const rows = Array.from(
+      screen.getByTestId("bhp-head-to-head-table").querySelectorAll("tbody tr")
+    );
+    expect(rows).toHaveLength(3);
+    // Strategy: 1000 + (-1200) = -200.00 EUR, delta stays Baseline
+    expect(rows[0].querySelectorAll("td")[2]).toHaveTextContent("-200.00 EUR");
+    expect(rows[0].querySelectorAll("td")[6]).toHaveTextContent("Baseline");
+    // Buy & Hold Profit: 10 * 139 = 1,390.00 EUR
+    expect(rows[1].querySelectorAll("td")[2]).toHaveTextContent("1,390.00 EUR");
+    // Unavailable Buy & Hold Bench: N/A in Current Value and PnL Δ vs. Active
+    expect(rows[2].querySelectorAll("td")[2]).toHaveTextContent("N/A");
+    expect(rows[2].querySelectorAll("td")[6]).toHaveTextContent("N/A");
   });
 });
