@@ -284,6 +284,26 @@ describe("buyHoldProfitAnalytics", () => {
     // Entry markers emitted for both entries
     expect(res.entryMarkers).toHaveLength(2);
     expect(res.headToHead).toHaveLength(3);
+
+    const strategyRow = res.headToHead.find((r) => r.id === "strategy")!;
+    const bhpRow = res.headToHead.find((r) => r.id === "buy_hold_profit")!;
+    const benchRow = res.headToHead.find((r) => r.id === "buy_hold_bench")!;
+    expect(strategyRow.currentValueDollars).toBeCloseTo(
+      sim.kpis.peakCapitalDeployed + sim.kpis.totalNetPnlDollars,
+      8
+    );
+    expect(bhpRow.currentValueDollars).toBeCloseTo(
+      sim.kpis.benchmarkBuyHoldProfit.currentValueDollars!,
+      8
+    );
+    expect(bhpRow.currentValueDollars!).toBeCloseTo(
+      bhpRow.capitalBasisDollars + bhpRow.netPnlDollars! + res.totalEntryFeesDollars,
+      8
+    );
+    expect(benchRow.currentValueDollars).toBeCloseTo(
+      sim.kpis.benchmarkBuyHold.capitalBasisDollars + sim.kpis.benchmarkBuyHold.netPnlDollars!,
+      8
+    );
   });
 
   it("guards annualized metrics (< 30d) and risk ratios (< 20 bars) to null", () => {
@@ -389,5 +409,60 @@ describe("buyHoldProfitAnalytics", () => {
     expect(res.dailySeries[1].dailyReturn).toBeCloseTo(0.2, 10);
     expect(res.dailySeries[2].twrIndex).toBeCloseTo(1200 / 1100, 10);
     expect(res.twrPct!).toBeCloseTo((1200 / 1100 - 1) * 100, 8);
+  });
+
+  it("computes headToHead currentValueDollars cleanly for 0% fee, unavailable bench, and negative equity", () => {
+    const candles = makeDailyCandles("2025-01-01", [100, 110, 150]);
+    const c1 = makeCohort({
+      id: "T1",
+      cohortNumber: 1,
+      entryIsoDate: "2025-01-01",
+      entryPrice: 100,
+      entryAllocation: 1000,
+      totalPnlDollars: -1200,
+      roiPct: -120,
+    });
+
+    // 0% fee: all 3 rows satisfy currentValueDollars = capitalBasisDollars + netPnlDollars
+    const simZeroFee = makeSimulation([c1], candles, 0, "BTCUSD");
+    const resZeroFee = computeBuyHoldProfitAnalytics({
+      simulation: simZeroFee,
+      params: { ...DEFAULT_NORM200_PARAMS, feePct: 0 },
+      candles1D: candles,
+      assetClass: "crypto_spot",
+    });
+    for (const row of resZeroFee.headToHead) {
+      expect(row.currentValueDollars).toBeCloseTo(
+        row.capitalBasisDollars + row.netPnlDollars!,
+        8
+      );
+    }
+    const negStrat = resZeroFee.headToHead.find((r) => r.id === "strategy")!;
+    expect(negStrat.currentValueDollars).toBeCloseTo(-200, 8);
+
+    // Unavailable lump-sum benchmark: currentValueDollars and deltaVsStrategyDollars are null
+    const simNoBench: StrategySimulationResult = {
+      ...simZeroFee,
+      kpis: {
+        ...simZeroFee.kpis,
+        benchmarkBuyHold: {
+          ...simZeroFee.kpis.benchmarkBuyHold,
+          available: false,
+          netPnlDollars: null,
+          returnPct: null,
+          maxDrawdownDollars: null,
+          maxDrawdownPct: null,
+        },
+      },
+    };
+    const resNoBench = computeBuyHoldProfitAnalytics({
+      simulation: simNoBench,
+      params: { ...DEFAULT_NORM200_PARAMS, feePct: 0 },
+      candles1D: candles,
+      assetClass: "crypto_spot",
+    });
+    const benchRow = resNoBench.headToHead.find((r) => r.id === "buy_hold_bench")!;
+    expect(benchRow.currentValueDollars).toBeNull();
+    expect(benchRow.deltaVsStrategyDollars).toBeNull();
   });
 });

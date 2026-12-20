@@ -64,6 +64,8 @@ const FORMULA_TIPS = {
     "Share of closed bars where Market Value < Total Cost Basis (or TWR < prior peak), with longest consecutive bar streak.",
   ratios:
     "Annualized Volatility, Sharpe (Rf = 0%), Sortino (Rf = 0%, MAR = 0%), and Calmar from daily cash-flow-adjusted TWR returns. Annualized by 365 (crypto_spot) or 252 (TradFi). Requires ≥20 daily return observations.",
+  headToHeadCurrentValue:
+    "Ending value per model: Active Strategy = Peak Capital + Net PnL; Buy & Hold Profit = Gross Market Value (units × close, before entry fees); Buy & Hold Bench = Lump Sum + Net PnL.",
 } as const;
 
 function matchesLotFilter(lot: BuyHoldProfitLotRow, filter: LotFilter): boolean {
@@ -590,17 +592,30 @@ export function BuyHoldProfitDetailModal({
             <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
               <table
                 data-testid="bhp-head-to-head-table"
-                className="w-full text-left text-xs border-collapse min-w-[580px]"
+                className="w-full text-left text-xs border-collapse min-w-[680px]"
               >
                 <thead className="bg-slate-50 dark:bg-[#101725] border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
                   <tr>
                     <th className="px-3 py-2 font-medium">Model</th>
                     <th className="px-3 py-2 font-medium text-right">Capital Basis</th>
+                    <th className="px-3 py-2 font-medium text-right">
+                      <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+                        <span>Current Value</span>
+                        <span
+                          tabIndex={0}
+                          title={FORMULA_TIPS.headToHeadCurrentValue}
+                          aria-label={`Current Value: ${FORMULA_TIPS.headToHeadCurrentValue}`}
+                          className="text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-400 focus:text-cyan-600 focus:outline-none shrink-0 cursor-help"
+                        >
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </span>
+                    </th>
                     <th className="px-3 py-2 font-medium text-right">Net PnL</th>
                     <th className="px-3 py-2 font-medium text-right">Return %</th>
                     <th className="px-3 py-2 font-medium text-right">Max DD %</th>
                     <th className="px-3 py-2 font-medium text-right">
-                      Δ vs. Active Strategy
+                      PnL Δ vs. Active
                     </th>
                   </tr>
                 </thead>
@@ -622,6 +637,17 @@ export function BuyHoldProfitDetailModal({
                         <span className="text-[11px] font-sans text-slate-500 dark:text-slate-400">
                           {row.capitalBasisLabel}
                         </span>
+                      </td>
+                      <td
+                        className={`px-3 py-2 text-right font-semibold ${
+                          row.currentValueDollars === null
+                            ? "text-slate-400 font-normal"
+                            : "text-slate-900 dark:text-slate-100"
+                        }`}
+                      >
+                        {row.currentValueDollars !== null
+                          ? formatCcy(row.currentValueDollars)
+                          : "N/A"}
                       </td>
                       <td
                         className={`px-3 py-2 text-right font-semibold ${
@@ -665,7 +691,9 @@ export function BuyHoldProfitDetailModal({
                       >
                         {row.deltaVsStrategyDollars !== null
                           ? formatSignedCcy(row.deltaVsStrategyDollars)
-                          : "Baseline"}
+                          : row.id === "strategy"
+                            ? "Baseline"
+                            : "N/A"}
                       </td>
                     </tr>
                   ))}
