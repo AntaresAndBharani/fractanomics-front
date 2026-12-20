@@ -29,6 +29,7 @@ import {
   resolveSelectedAssets,
   type ComparatorUrlState,
 } from "../utils/urlState";
+import type { PortfolioWatchlist } from "../types/portfolio";
 import { ComparatorChart } from "./ComparatorChart";
 import { ComparatorToolbar } from "./ComparatorToolbar";
 
@@ -44,6 +45,7 @@ interface ComparatorViewProps {
   errorsBySymbol: Readonly<Record<string, string>>;
   latestUpdatedAt: string | null;
   theme: ThemeMode;
+  watchlists?: readonly PortfolioWatchlist[];
   dataset?: ComparatorDataset;
   escapeDisabled?: boolean;
   onUpdateComparator: (
@@ -70,6 +72,7 @@ export function ComparatorView({
   errorsBySymbol,
   latestUpdatedAt,
   theme,
+  watchlists,
   dataset: datasetProp,
   escapeDisabled = false,
   onUpdateComparator,
@@ -438,6 +441,7 @@ export function ComparatorView({
         syncEnabled={comparatorState.sync}
         stdDev={stdDev}
         theme={theme}
+        watchlists={watchlists}
         onBaseChange={handleBaseChange}
         onToggleAsset={handleToggleAsset}
         onSelectSearchResult={handlePickerSelect}

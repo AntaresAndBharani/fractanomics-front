@@ -99,6 +99,20 @@ describe("portfolioCsv", () => {
           updatedAt: "2026-01-05T00:00:00Z",
         },
       ],
+      watchlists: [
+        {
+          id: "default",
+          name: "Pinned",
+          symbols: ["US500", "BTCUSD"],
+          isDefault: true,
+        },
+        {
+          id: "metals",
+          name: "Metals",
+          symbols: ["XAUUSD", "XAGUSD"],
+          isDefault: false,
+        },
+      ],
     };
 
     const serialized = serializePortfolioBackupJson(doc);

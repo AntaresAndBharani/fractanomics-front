@@ -63,12 +63,31 @@ export interface PortfolioInterval {
   updatedAt: string;
 }
 
+export const MAX_WATCHLISTS = 20;
+export const MAX_WATCHLIST_SYMBOLS = 100;
+export const MAX_WATCHLIST_NAME_LENGTH = 40;
+
+export interface PortfolioWatchlist {
+  id: string;
+  name: string;
+  symbols: string[];
+  isDefault: boolean;
+}
+
+export interface PortfolioWatchlistWire {
+  id: string;
+  name: string;
+  symbols: string[];
+  is_default: boolean;
+}
+
 export interface PortfolioDocument {
   schemaVersion: 1;
   updatedAt: string;
   intervals: PortfolioInterval[];
   pinnedSymbols?: string[];
   customInstruments?: CustomPortfolioInstrument[];
+  watchlists?: PortfolioWatchlist[];
 }
 
 export interface PortfolioStrategyParamsWire {
@@ -98,6 +117,7 @@ export interface PortfolioDocumentWire {
   intervals: PortfolioIntervalWire[];
   pinned_symbols?: string[];
   custom_instruments?: CustomPortfolioInstrumentWire[];
+  watchlists?: PortfolioWatchlistWire[];
 }
 
 export interface PortfolioEnvelopeResponseWire {

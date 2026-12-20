@@ -8,10 +8,12 @@ import {
   Loader2,
   Plus,
   Search,
+  Settings2,
   Sparkles,
   Star,
   X,
 } from "lucide-react";
+import { WatchlistStarPopover } from "./WatchlistStarPopover";
 import { searchMarkets } from "../api/client";
 import type {
   WatchlistStrategyEntry,
@@ -26,6 +28,7 @@ import type {
 import type {
   PortfolioActiveIntervalRow,
   PortfolioAnalyticsResult,
+  PortfolioWatchlist,
 } from "../types/portfolio";
 import {
   formatMoneyInCurrency,
@@ -56,6 +59,19 @@ interface WatchlistRailProps {
   catalog?: readonly CatalogInstrument[];
   quotesBySymbol?: Readonly<Record<string, InstrumentSummary>>;
   pinnedSymbols?: readonly string[];
+  watchlists?: readonly PortfolioWatchlist[];
+  activeWatchlistId?: string;
+  onSelectWatchlist?: (id: string) => void;
+  onToggleSymbolInWatchlist?: (
+    watchlistId: string,
+    symbol: string
+  ) => { ok: boolean; error?: string };
+  onQuickCreateWatchlistWithSymbol?: (
+    name: string,
+    symbol: string
+  ) => { ok: boolean; error?: string };
+  onOpenWatchlistManager?: (initialMode?: "manage" | "create") => void;
+  escapeDisabled?: boolean;
   activeTab?: WatchlistTab;
   onTabChange?: (tab: WatchlistTab) => void;
   onTogglePin?: (symbol: string) => void;
@@ -143,6 +159,13 @@ export function WatchlistRail({
   catalog = [],
   quotesBySymbol,
   pinnedSymbols,
+  watchlists,
+  activeWatchlistId,
+  onSelectWatchlist,
+  onToggleSymbolInWatchlist,
+  onQuickCreateWatchlistWithSymbol,
+  onOpenWatchlistManager,
+  escapeDisabled = false,
   activeTab: controlledTab,
   onTabChange,
   onTogglePin,
@@ -175,6 +198,37 @@ export function WatchlistRail({
   const [filterText, setFilterText] = useState("");
   const [liveResults, setLiveResults] = useState<SearchResultItem[]>([]);
   const [liveLoading, setLiveLoading] = useState(false);
+  const [starPopover, setStarPopover] = useState<{
+    symbol: string;
+    anchorEl: HTMLElement;
+  } | null>(null);
+
+  const hasMultiWatchlists = Boolean(watchlists && watchlists.length > 0);
+  const activeWatchlist = useMemo(() => {
+    if (!watchlists || watchlists.length === 0) return null;
+    return (
+      watchlists.find((w) => w.id === activeWatchlistId) ??
+      watchlists.find((w) => w.isDefault) ??
+      watchlists[0]
+    );
+  }, [watchlists, activeWatchlistId]);
+
+  const effectivePinnedSymbols = activeWatchlist
+    ? activeWatchlist.symbols
+    : pinnedSymbols;
+
+  const membershipsBySymbol = useMemo(() => {
+    const map = new Map<string, PortfolioWatchlist[]>();
+    if (!watchlists) return map;
+    for (const wl of watchlists) {
+      for (const sym of wl.symbols) {
+        const list = map.get(sym);
+        if (list) list.push(wl);
+        else map.set(sym, [wl]);
+      }
+    }
+    return map;
+  }, [watchlists]);
 
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = (tab: WatchlistTab) => {
@@ -288,8 +342,8 @@ export function WatchlistRail({
   }, [portfolioAnalytics]);
 
   const pinnedSet = useMemo(
-    () => (pinnedSymbols ? new Set(pinnedSymbols) : null),
-    [pinnedSymbols]
+    () => (effectivePinnedSymbols ? new Set(effectivePinnedSymbols) : null),
+    [effectivePinnedSymbols]
   );
 
   const tabCounts = useMemo(() => {
@@ -310,7 +364,7 @@ export function WatchlistRail({
   }, [allCatalogRows, pinnedSet, activePortfolioBySymbol.size]);
 
   const hasExpandedCatalog =
-    allCatalogRows.length > 6 || Boolean(pinnedSymbols);
+    allCatalogRows.length > 6 || Boolean(effectivePinnedSymbols);
 
   const hasLiveSearch = Boolean(onSelectSearchResult);
 
@@ -396,7 +450,7 @@ export function WatchlistRail({
     } else if (activeTab === "pinned") {
       if (pinnedSet) {
         const ordered: WatchlistDisplayRow[] = [];
-        for (const sym of pinnedSymbols ?? []) {
+        for (const sym of effectivePinnedSymbols ?? []) {
           const r = rowBySymbol.get(sym);
           if (r) ordered.push(r);
         }
@@ -435,7 +489,7 @@ export function WatchlistRail({
     allCatalogRows,
     filterText,
     pinnedSet,
-    pinnedSymbols,
+    effectivePinnedSymbols,
     rowBySymbol,
     stockIndexRows,
     stockPage,
@@ -603,6 +657,10 @@ export function WatchlistRail({
                 if (tab.id === "portfolio" && !showPortfolioControls) return null;
                 const selected = activeTab === tab.id;
                 const count = tabCounts[tab.id] ?? 0;
+                const label =
+                  tab.id === "pinned" && activeWatchlist
+                    ? activeWatchlist.name
+                    : tab.label;
                 return (
                   <button
                     key={tab.id}
@@ -619,11 +677,56 @@ export function WatchlistRail({
                         : "border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
                     }`}
                   >
-                    {tab.label} ({count})
+                    {label} ({count})
                   </button>
                 );
               })}
             </div>
+
+            {activeTab === "pinned" && hasMultiWatchlists && activeWatchlist && (
+              <div
+                data-testid="watchlist-switcher-bar"
+                className="flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0b0f17]/80 p-1"
+              >
+                <select
+                  data-testid="watchlist-selector"
+                  aria-label="Select watchlist"
+                  value={activeWatchlist.id}
+                  onChange={(e) => onSelectWatchlist?.(e.target.value)}
+                  className="flex-1 min-w-0 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-[11px] font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                >
+                  {watchlists!.map((wl) => (
+                    <option key={wl.id} value={wl.id}>
+                      {wl.name} ({wl.symbols.length})
+                    </option>
+                  ))}
+                </select>
+                {onOpenWatchlistManager && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="watchlist-new-btn"
+                      onClick={() => onOpenWatchlistManager("create")}
+                      className="shrink-0 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 inline-flex items-center gap-0.5"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>New</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="watchlist-manage-btn"
+                      onClick={() => onOpenWatchlistManager("manage")}
+                      title="Manage watchlists"
+                      aria-label="Manage watchlists"
+                      className="shrink-0 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-[11px] font-medium text-cyan-700 dark:text-cyan-400 hover:border-cyan-500 inline-flex items-center gap-1"
+                    >
+                      <Settings2 className="w-3 h-3" />
+                      <span>Manage</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -774,16 +877,34 @@ export function WatchlistRail({
           </button>
         </div>
       ) : visibleRows.length === 0 && !filterText.trim() && activeTab === "pinned" ? (
-        <div className="p-4 text-xs text-center text-slate-500 dark:text-slate-400 space-y-2">
-          <p>No pinned assets yet. Star markets from any category tab or restore Core 5.</p>
-          {onRestoreCore5 && (
-            <button
-              type="button"
-              onClick={onRestoreCore5}
-              className="px-2.5 py-1 rounded border border-cyan-500/50 text-cyan-700 dark:text-cyan-300 font-medium hover:bg-cyan-500/10"
-            >
-              Restore Core 5
-            </button>
+        <div
+          data-testid="watchlist-empty-state"
+          className="p-4 text-xs text-center text-slate-500 dark:text-slate-400 space-y-2"
+        >
+          {activeWatchlist && !activeWatchlist.isDefault ? (
+            <p>
+              <strong className="text-slate-700 dark:text-slate-200">
+                {activeWatchlist.name}
+              </strong>{" "}
+              is empty. Search above or star markets from any category tab to add
+              symbols.
+            </p>
+          ) : (
+            <>
+              <p>
+                No pinned assets yet. Star markets from any category tab or restore
+                Core 5.
+              </p>
+              {onRestoreCore5 && (
+                <button
+                  type="button"
+                  onClick={onRestoreCore5}
+                  className="px-2.5 py-1 rounded border border-cyan-500/50 text-cyan-700 dark:text-cyan-300 font-medium hover:bg-cyan-500/10"
+                >
+                  Restore Core 5
+                </button>
+              )}
+            </>
           )}
         </div>
       ) : visibleRows.length === 0 && !filterText.trim() && activeTab === "stocks" ? (
@@ -912,7 +1033,7 @@ export function WatchlistRail({
                   )}
                 </button>
 
-                {(onTogglePin || onOpenMembershipDialog || (onViewIndexStocks && (constituentsByIndex.get(row.symbol)?.length ?? 0) > 0)) && (
+                {(onTogglePin || onToggleSymbolInWatchlist || onOpenMembershipDialog || (onViewIndexStocks && (constituentsByIndex.get(row.symbol)?.length ?? 0) > 0)) && (
                   <div className="pr-2 flex items-center gap-1 shrink-0">
                     {onViewIndexStocks &&
                       (constituentsByIndex.get(row.symbol)?.length ?? 0) > 0 && (
@@ -928,26 +1049,62 @@ export function WatchlistRail({
                           <span>{constituentsByIndex.get(row.symbol)!.length}</span>
                         </button>
                       )}
-                    {onTogglePin && (
-                      <button
-                        type="button"
-                        data-testid={`pin-toggle-${row.symbol}`}
-                        aria-label={isPinned ? `Unpin ${row.symbol}` : `Pin ${row.symbol}`}
-                        aria-pressed={isPinned}
-                        title={isPinned ? `Unpin ${row.symbol}` : `Pin ${row.symbol}`}
-                        onClick={() => onTogglePin(row.symbol)}
-                        className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
-                          isPinned
-                            ? "border-cyan-500/60 bg-cyan-500/10 text-cyan-600 dark:text-cyan-300 hover:bg-cyan-500/20"
-                            : "border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:text-cyan-600 dark:hover:text-cyan-300 hover:border-cyan-500/50"
-                        }`}
-                      >
-                        <Star
-                          className="w-3.5 h-3.5"
-                          fill={isPinned ? "currentColor" : "none"}
-                        />
-                      </button>
-                    )}
+                    {(onTogglePin || onToggleSymbolInWatchlist) && (() => {
+                      const memberLists = membershipsBySymbol.get(row.symbol) ?? [];
+                      const useSmartPopover =
+                        Boolean(watchlists && watchlists.length >= 2) &&
+                        Boolean(onToggleSymbolInWatchlist);
+                      const starFilled = useSmartPopover
+                        ? memberLists.length > 0
+                        : isPinned;
+                      const starTitle = useSmartPopover
+                        ? memberLists.length > 0
+                          ? `In: ${memberLists.map((w) => w.name).join(", ")}`
+                          : `Add ${row.symbol} to watchlists`
+                        : isPinned
+                          ? `Unpin ${row.symbol}`
+                          : `Pin ${row.symbol}`;
+                      return (
+                        <button
+                          type="button"
+                          data-testid={`pin-toggle-${row.symbol}`}
+                          aria-label={starTitle}
+                          aria-pressed={starFilled}
+                          aria-haspopup={useSmartPopover ? "dialog" : undefined}
+                          title={starTitle}
+                          onClick={(e) => {
+                            if (useSmartPopover) {
+                              const anchorEl = e.currentTarget;
+                              setStarPopover((prev) =>
+                                prev?.symbol === row.symbol
+                                  ? null
+                                  : { symbol: row.symbol, anchorEl }
+                              );
+                            } else {
+                              onTogglePin?.(row.symbol);
+                            }
+                          }}
+                          className={`relative w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
+                            starFilled
+                              ? "border-cyan-500/60 bg-cyan-500/10 text-cyan-600 dark:text-cyan-300 hover:bg-cyan-500/20"
+                              : "border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:text-cyan-600 dark:hover:text-cyan-300 hover:border-cyan-500/50"
+                          }`}
+                        >
+                          <Star
+                            className="w-3.5 h-3.5"
+                            fill={starFilled ? "currentColor" : "none"}
+                          />
+                          {useSmartPopover && memberLists.length > 1 && (
+                            <span
+                              data-testid={`pin-count-${row.symbol}`}
+                              className="absolute -top-1.5 -right-1.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-white dark:bg-[#131b2b] border border-cyan-500/60 text-[9px] font-mono font-bold text-cyan-700 dark:text-cyan-300 flex items-center justify-center leading-none"
+                            >
+                              {memberLists.length}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })()}
 
                     {onOpenMembershipDialog && (
                       <button
@@ -1072,6 +1229,20 @@ export function WatchlistRail({
             </button>
           </div>
         </div>
+      )}
+
+      {starPopover && watchlists && onToggleSymbolInWatchlist && onQuickCreateWatchlistWithSymbol && (
+        <WatchlistStarPopover
+          open={true}
+          symbol={starPopover.symbol}
+          anchorEl={starPopover.anchorEl}
+          watchlists={watchlists}
+          escapeDisabled={escapeDisabled}
+          onClose={() => setStarPopover(null)}
+          onToggleSymbol={onToggleSymbolInWatchlist}
+          onQuickCreate={onQuickCreateWatchlistWithSymbol}
+          onOpenManager={() => onOpenWatchlistManager?.("manage")}
+        />
       )}
     </aside>
   );

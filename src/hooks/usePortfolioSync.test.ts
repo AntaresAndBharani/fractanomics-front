@@ -280,4 +280,79 @@ describe("usePortfolioSync", () => {
     ]);
     expect(result.current.lastSyncOrigin).toBe("save");
   });
+
+  it("seeds and persists watchlists via getWorkspaceDefaults and updateWorkspacePrefs", async () => {
+    const customLists = [
+      { id: "default", name: "Pinned", symbols: ["US500"], isDefault: true },
+      { id: "metals", name: "Metals", symbols: ["XAUUSD", "XAGUSD"], isDefault: false },
+    ];
+
+    // Local-only path: updates local document without remote API calls
+    const localHook = renderHook(() =>
+      usePortfolioSync({
+        getWorkspaceDefaults: () => ({
+          pinnedSymbols: ["US500"],
+          watchlists: customLists,
+          customInstruments: [],
+        }),
+      })
+    );
+
+    await act(async () => {
+      await localHook.result.current.updateWorkspacePrefs({
+        pinnedSymbols: ["US500", "BTCUSD"],
+        watchlists: [
+          { id: "default", name: "Pinned", symbols: ["US500", "BTCUSD"], isDefault: true },
+          { id: "metals", name: "Metals", symbols: ["XAUUSD", "XAGUSD"], isDefault: false },
+        ],
+      });
+    });
+
+    expect(localHook.result.current.document.watchlists).toHaveLength(2);
+    expect(localHook.result.current.document.watchlists?.[0].symbols).toEqual([
+      "US500",
+      "BTCUSD",
+    ]);
+    expect(savePortfolio).not.toHaveBeenCalled();
+    localHook.unmount();
+
+    // Paired path: seeds defaults and sends PUT with watchlists
+    const pairedKey = "PairedWatchlistKey0123456789ABCDEFGH";
+    window.localStorage.setItem(PORTFOLIO_KEY_STORAGE_KEY, pairedKey);
+    vi.mocked(fetchPortfolio).mockResolvedValueOnce({
+      version: "1",
+      portfolio: {
+        schemaVersion: 1,
+        updatedAt: "2026-12-16T00:00:00Z",
+        intervals: [],
+        pinnedSymbols: [],
+        customInstruments: [],
+        watchlists: [],
+      },
+    });
+    vi.mocked(savePortfolio).mockImplementationOnce(async (_k, doc) => ({
+      version: "2",
+      portfolio: doc,
+    }));
+
+    const pairedHook = renderHook(() =>
+      usePortfolioSync({
+        getWorkspaceDefaults: () => ({
+          pinnedSymbols: ["US500"],
+          watchlists: customLists,
+          customInstruments: [],
+        }),
+      })
+    );
+
+    await waitFor(() => expect(pairedHook.result.current.syncStatus).toBe("synced"));
+    await act(async () => {
+      await pairedHook.result.current.updateWorkspacePrefs({
+        watchlists: customLists,
+      });
+    });
+
+    expect(savePortfolio).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(savePortfolio).mock.calls[0][1].watchlists).toEqual(customLists);
+  });
 });
