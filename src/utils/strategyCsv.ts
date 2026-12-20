@@ -1,7 +1,7 @@
 import type { ExecutionLeg, StrategySimulationResult, TradeCohort } from "../strategies/types";
 import type { BuyHoldProfitLotRow } from "./buyHoldProfitAnalytics";
 
-function escapeCsvCell(value: string | number | boolean | null | undefined): string {
+export function escapeCsvCell(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined) {
     return "";
   }
@@ -20,7 +20,7 @@ function escapeCsvCell(value: string | number | boolean | null | undefined): str
   return safe;
 }
 
-function rowToCsv(cells: ReadonlyArray<string | number | boolean | null | undefined>): string {
+export function rowToCsv(cells: ReadonlyArray<string | number | boolean | null | undefined>): string {
   return cells.map(escapeCsvCell).join(",");
 }
 

@@ -164,10 +164,14 @@ describe("urlState utilities", () => {
     expect(parseTerminalStrategyParams("")).toEqual(DEFAULT_TERMINAL_STRATEGY_STATE);
     expect(parseTerminalPaneMode("")).toBe("chart");
     expect(parseTerminalPaneMode("?view=portfolio")).toBe("portfolio");
+    expect(parseTerminalPaneMode("?view=watchlist-stats")).toBe("watchlist-stats");
     expect(buildTerminalHref(DEFAULT_TERMINAL_STRATEGY_STATE)).toBe("/");
     expect(buildTerminalHref(DEFAULT_TERMINAL_STRATEGY_STATE, "portfolio")).toBe(
       "/?view=portfolio"
     );
+    expect(
+      buildTerminalHref(DEFAULT_TERMINAL_STRATEGY_STATE, "watchlist-stats")
+    ).toBe("/?view=watchlist-stats");
     expect(
       buildLocationHref(
         "terminal",
@@ -177,6 +181,15 @@ describe("urlState utilities", () => {
         "portfolio"
       )
     ).toBe("/?view=portfolio");
+    expect(
+      buildLocationHref(
+        "terminal",
+        DEFAULT_COMPARATOR_URL_STATE,
+        CATALOG,
+        DEFAULT_TERMINAL_STRATEGY_STATE,
+        "watchlist-stats"
+      )
+    ).toBe("/?view=watchlist-stats");
 
     // Default active strategy omits default parameter values (alloc=100)
     expect(DEFAULT_TERMINAL_STRATEGY_STATE.alloc).toBe(100);

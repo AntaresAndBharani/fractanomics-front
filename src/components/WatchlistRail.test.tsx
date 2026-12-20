@@ -503,6 +503,7 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     const onSelectWatchlist = vi.fn();
     const onToggleSymbolInWatchlist = vi.fn(() => ({ ok: true }));
     const onOpenWatchlistManager = vi.fn();
+    const onOpenWatchlistStats = vi.fn();
 
     const catalog = [
       {
@@ -574,6 +575,7 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
         onToggleSymbolInWatchlist={onToggleSymbolInWatchlist}
         onQuickCreateWatchlistWithSymbol={vi.fn(() => ({ ok: true }))}
         onOpenWatchlistManager={onOpenWatchlistManager}
+        onOpenWatchlistStats={onOpenWatchlistStats}
         activeSymbol="US500"
         loading={false}
         error={null}
@@ -601,6 +603,10 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     // Manage button opens manager modal
     await user.click(screen.getByTestId("watchlist-manage-btn"));
     expect(onOpenWatchlistManager).toHaveBeenCalledWith("manage");
+
+    // Stats button opens Watchlist Strategy Stats view
+    await user.click(screen.getByTestId("watchlist-stats-btn"));
+    expect(onOpenWatchlistStats).toHaveBeenCalledTimes(1);
 
     // Empty custom watchlist displays custom empty state without Restore Core 5
     rerender(

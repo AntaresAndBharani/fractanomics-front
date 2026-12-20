@@ -27,6 +27,7 @@ import {
   type WatchlistTab,
 } from "./components/WatchlistRail";
 import { WatchlistManagerModal } from "./components/WatchlistManagerModal";
+import { WatchlistStrategyStatsView } from "./components/WatchlistStrategyStatsView";
 import { STOCK_PAGE_SIZE, buildConstituentsByIndex } from "./utils/stockIndices";
 import { useAppRoute } from "./hooks/useAppRoute";
 import { useCandleCache } from "./hooks/useCandleCache";
@@ -40,7 +41,7 @@ import { usePortfolioSimulation } from "./hooks/usePortfolioSimulation";
 import { usePortfolioSync } from "./hooks/usePortfolioSync";
 import { useTheme } from "./hooks/useTheme";
 import { useWatchlistStrategy } from "./hooks/useWatchlistStrategy";
-import { getStrategyById } from "./strategies/registry";
+import { DEFAULT_STRATEGY_ID, getStrategyById } from "./strategies/registry";
 import {
   DEFAULT_NORM200_PARAMS,
   type Norm200StrategyParams,
@@ -466,7 +467,7 @@ export function App() {
       void ensureMarketQuotes([clean]);
       setActiveSymbol(clean);
       setWatchlistTab("pinned");
-      if (terminalView === "portfolio") {
+      if (terminalView === "portfolio" || terminalView === "watchlist-stats") {
         setTerminalView("chart");
       }
     },
@@ -499,6 +500,59 @@ export function App() {
   const strategyParams = useMemo(
     () => terminalUrlStateToParams(terminalStrategy),
     [terminalStrategy]
+  );
+
+  const watchlistMetaBySymbol = useMemo(() => {
+    const map = new Map<
+      string,
+      { symbol: string; name: string; currency: string; decimals: number }
+    >();
+    for (const item of catalog) {
+      map.set(item.symbol.toUpperCase(), {
+        symbol: item.symbol.toUpperCase(),
+        name: item.name,
+        currency: item.currency || "USD",
+        decimals: item.decimals,
+      });
+    }
+    for (const item of customCatalogInstruments) {
+      map.set(item.symbol.toUpperCase(), {
+        symbol: item.symbol.toUpperCase(),
+        name: item.name,
+        currency: item.currency || "USD",
+        decimals: item.decimals,
+      });
+    }
+    for (const item of instruments) {
+      map.set(item.symbol.toUpperCase(), {
+        symbol: item.symbol.toUpperCase(),
+        name: item.name,
+        currency: item.currency || "USD",
+        decimals: item.decimals,
+      });
+    }
+    return map;
+  }, [catalog, customCatalogInstruments, instruments]);
+
+  const resolveWatchlistAssetMeta = useCallback(
+    (symbol: string) =>
+      watchlistMetaBySymbol.get(symbol.trim().toUpperCase()) ?? null,
+    [watchlistMetaBySymbol]
+  );
+
+  const getWatchlistAssetMeta = useCallback(
+    (symbol: string) => {
+      const upper = symbol.trim().toUpperCase();
+      return (
+        watchlistMetaBySymbol.get(upper) ?? {
+          symbol: upper,
+          name: upper,
+          currency: "USD",
+          decimals: 2,
+        }
+      );
+    },
+    [watchlistMetaBySymbol]
   );
 
   const portfolioSim = usePortfolioSimulation({
@@ -1333,13 +1387,13 @@ export function App() {
   const isStale =
     view === "comparator"
       ? Boolean(comparatorData.isStale || marketsStale)
-      : terminalView === "portfolio"
+      : terminalView === "portfolio" || terminalView === "watchlist-stats"
         ? Boolean(marketsStale)
         : Boolean(candlesData?.stale || marketsStale);
   const staleWarning =
     view === "comparator"
       ? comparatorData.staleWarning ?? marketsWarning ?? null
-      : terminalView === "portfolio"
+      : terminalView === "portfolio" || terminalView === "watchlist-stats"
         ? marketsWarning ?? null
         : candlesData?.warning ?? marketsWarning ?? null;
   const statusTone =
@@ -1355,11 +1409,15 @@ export function App() {
         ? portfolioSync.syncStatus === "error" || Boolean(marketsError)
           ? "stale"
           : "healthy"
-        : showChartError
-          ? "error"
-          : isStale || Boolean(candlesError) || Boolean(marketsError)
+        : terminalView === "watchlist-stats"
+          ? Boolean(marketsError) || isStale
             ? "stale"
-            : "healthy";
+            : "healthy"
+          : showChartError
+            ? "error"
+            : isStale || Boolean(candlesError) || Boolean(marketsError)
+              ? "stale"
+              : "healthy";
 
   const isRefreshing =
     marketsLoading ||
@@ -1367,7 +1425,9 @@ export function App() {
       ? comparatorData.isFetchingAny
       : terminalView === "portfolio"
         ? portfolioSim.isLoadingCandles
-        : candlesLoading);
+        : terminalView === "watchlist-stats"
+          ? false
+          : candlesLoading);
 
   const feedSummary = candlesData
     ? `Feed: ${candlesData.provider} (${candlesData.upstream_symbol})`
@@ -1505,6 +1565,14 @@ export function App() {
               onOpenWatchlistManager={(mode = "manage") =>
                 setWatchlistManagerState({ open: true, mode })
               }
+              watchlistStatsActive={terminalView === "watchlist-stats"}
+              onOpenWatchlistStats={() =>
+                setTerminalView(
+                  terminalView === "watchlist-stats"
+                    ? "chart"
+                    : "watchlist-stats"
+                )
+              }
               escapeDisabled={infoDrawerOpen || watchlistManagerState.open}
               activeTab={watchlistTab}
               onTabChange={setWatchlistTab}
@@ -1543,7 +1611,10 @@ export function App() {
                 setHoveredReadout(null);
                 clearCohortInspection();
                 setActiveSymbol(sym);
-                if (terminalView === "portfolio") {
+                if (
+                  terminalView === "portfolio" ||
+                  terminalView === "watchlist-stats"
+                ) {
                   setTerminalView("chart");
                 }
               }}
@@ -1586,6 +1657,27 @@ export function App() {
                   portfolioSync.resolveConflictOverwrite
                 }
                 onDismissPairNotice={portfolioSync.clearPairNotice}
+              />
+            ) : terminalView === "watchlist-stats" ? (
+              <WatchlistStrategyStatsView
+                watchlists={pinnedWatchlist.watchlists}
+                activeWatchlistId={pinnedWatchlist.activeWatchlistId}
+                onSelectWatchlist={pinnedWatchlist.setActiveWatchlistId}
+                strategyId={terminalStrategy.strategyId ?? DEFAULT_STRATEGY_ID}
+                strategyEnabled={strategyEnabled}
+                params={strategyParams}
+                onUpdateStrategyParams={handleUpdateStrategyParams}
+                getMeta={getWatchlistAssetMeta}
+                resolveMeta={resolveWatchlistAssetMeta}
+                candleCache={candleCache}
+                refreshTick={refreshTick}
+                onBackToChart={() => setTerminalView("chart")}
+                onInspectSymbol={(sym) => {
+                  setHoveredReadout(null);
+                  clearCohortInspection();
+                  setActiveSymbol(sym);
+                  setTerminalView("chart");
+                }}
               />
             ) : (
               <section className="lg:col-span-9 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden min-w-0">
