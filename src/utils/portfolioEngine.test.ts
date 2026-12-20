@@ -272,4 +272,29 @@ describe("portfolioEngine", () => {
     expect(normalizePortfolioStrategyParams().allocation).toBe(100);
     expect(normalizePortfolioStrategyParams({ allocation: 1000 }).allocation).toBe(1000);
   });
+
+  it("roundtrips watchlists on the wire and tolerates legacy documents without watchlists", () => {
+    const doc: PortfolioDocument = {
+      schemaVersion: 1,
+      updatedAt: "2026-12-20T00:00:00Z",
+      intervals: [],
+      watchlists: [
+        { id: "default", name: "Pinned", symbols: ["US500"], isDefault: true },
+        { id: "metals", name: "Metals", symbols: ["XAUUSD", "XAGUSD"], isDefault: false },
+      ],
+    };
+    const wire = toPortfolioDocumentWire(doc);
+    expect(wire.watchlists).toEqual([
+      { id: "default", name: "Pinned", symbols: ["US500"], is_default: true },
+      { id: "metals", name: "Metals", symbols: ["XAUUSD", "XAGUSD"], is_default: false },
+    ]);
+    expect(parsePortfolioDocumentWire(wire).watchlists).toEqual(doc.watchlists);
+
+    const legacyWire = {
+      schema_version: 1 as const,
+      updated_at: "2026-12-16T00:00:00Z",
+      intervals: [],
+    };
+    expect(parsePortfolioDocumentWire(legacyWire).watchlists).toBeUndefined();
+  });
 });

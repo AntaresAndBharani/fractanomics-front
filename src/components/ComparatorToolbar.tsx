@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, Link2, Plus, Unlink2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Link2, Plus, Star, Unlink2 } from "lucide-react";
 import {
   CORE_5_SYMBOLS,
   DEFAULT_STD_DEV_OPTION,
@@ -14,6 +14,7 @@ import {
   type StdDevOption,
   type ThemeMode,
 } from "../types/market";
+import type { PortfolioWatchlist } from "../types/portfolio";
 import {
   COMPARATOR_PRESETS,
   ZOOM_RANGE_PRESETS,
@@ -38,6 +39,7 @@ interface ComparatorToolbarProps {
   syncEnabled: boolean;
   stdDev?: StdDevOption;
   theme: ThemeMode;
+  watchlists?: readonly PortfolioWatchlist[];
   onBaseChange: (nextBase: string) => void;
   onToggleAsset: (symbol: string) => void;
   onSelectSearchResult?: (item: CatalogInstrument | SearchResultItem) => void;
@@ -82,6 +84,7 @@ export function ComparatorToolbar({
   syncEnabled,
   stdDev = DEFAULT_STD_DEV_OPTION,
   theme,
+  watchlists,
   onBaseChange,
   onToggleAsset,
   onSelectSearchResult,
@@ -359,6 +362,30 @@ export function ComparatorToolbar({
                     {preset.label}
                   </button>
                 ))}
+                {(watchlists ?? [])
+                  .filter((wl) => wl.symbols.length > 0)
+                  .map((wl) => (
+                    <button
+                      key={wl.id}
+                      type="button"
+                      data-testid={`comparator-watchlist-preset-${wl.id}`}
+                      title={`Apply watchlist "${wl.name}" (${wl.symbols.length > MAX_COMPARATOR_ASSETS ? `first ${MAX_COMPARATOR_ASSETS} assets` : `${wl.symbols.length} assets`} vs ${baseSymbol})`}
+                      onClick={() =>
+                        onApplyPreset({
+                          id: `wl:${wl.id}`,
+                          label: wl.name,
+                          base: baseSymbol,
+                          assets: wl.symbols
+                            .filter((sym) => sym !== baseSymbol)
+                            .slice(0, MAX_COMPARATOR_ASSETS),
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-cyan-500/40 bg-cyan-50/70 dark:bg-cyan-950/35 text-cyan-800 dark:text-cyan-200 hover:border-cyan-500 text-[11px] font-medium transition-colors"
+                    >
+                      <Star className="w-2.5 h-2.5" fill="currentColor" />
+                      <span>{wl.name}</span>
+                    </button>
+                  ))}
               </div>
             )}
           </div>

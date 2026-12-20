@@ -8,6 +8,9 @@ import {
 import { simulateNorm200MeanReversion } from "../strategies/norm200MeanReversion";
 import type { AssetClass, Candle, CatalogGroup } from "../types/market";
 import {
+  MAX_WATCHLISTS,
+  MAX_WATCHLIST_NAME_LENGTH,
+  MAX_WATCHLIST_SYMBOLS,
   PORTFOLIO_MAX_INTERVALS,
   PORTFOLIO_SCHEMA_VERSION,
   type CustomPortfolioInstrument,
@@ -28,6 +31,8 @@ import {
   type PortfolioOpenCohort,
   type PortfolioStrategyParams,
   type PortfolioStrategyParamsWire,
+  type PortfolioWatchlist,
+  type PortfolioWatchlistWire,
 } from "../types/portfolio";
 import {
   epochSecondsToIsoDate,
@@ -245,6 +250,28 @@ export function toPortfolioDocumentWire(
     wire.custom_instruments = document.customInstruments
       .slice(0, 200)
       .map(toCustomPortfolioInstrumentWire);
+  }
+  if (document.watchlists !== undefined) {
+    wire.watchlists = document.watchlists.slice(0, MAX_WATCHLISTS).map(
+      (wl): PortfolioWatchlistWire => {
+        const seenSyms = new Set<string>();
+        const cleanSyms: string[] = [];
+        for (const rawSym of wl.symbols) {
+          const sym = rawSym.trim().toUpperCase();
+          if (sym && !sym.includes("..") && DYNAMIC_SYMBOL_RE.test(sym) && !seenSyms.has(sym)) {
+            seenSyms.add(sym);
+            cleanSyms.push(sym);
+            if (cleanSyms.length >= MAX_WATCHLIST_SYMBOLS) break;
+          }
+        }
+        return {
+          id: wl.id.trim().slice(0, 64),
+          name: (wl.name.trim() || "Watchlist").slice(0, MAX_WATCHLIST_NAME_LENGTH),
+          symbols: cleanSyms,
+          is_default: Boolean(wl.isDefault),
+        };
+      }
+    );
   }
   return wire;
 }
@@ -554,6 +581,47 @@ export function parsePortfolioDocumentWire(
     customInstruments = nextCustom;
   }
 
+  let watchlists: PortfolioWatchlist[] | undefined;
+  if (raw.watchlists !== undefined && raw.watchlists !== null) {
+    if (!Array.isArray(raw.watchlists)) {
+      throw new Error("Portfolio watchlists must be an array.");
+    }
+    const idRe = /^[A-Za-z0-9_-]{1,64}$/;
+    const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
+    let hasDefault = false;
+    const nextWatchlists: PortfolioWatchlist[] = [];
+    for (const entry of raw.watchlists) {
+      if (!isRecord(entry)) continue;
+      if (typeof entry.id !== "string" || typeof entry.name !== "string") continue;
+      const id = entry.id.trim();
+      const name = entry.name.trim().slice(0, MAX_WATCHLIST_NAME_LENGTH);
+      if (!id || !idRe.test(id) || seenIds.has(id)) continue;
+      if (!name || seenNames.has(name.toLowerCase())) continue;
+      const rawSyms = Array.isArray(entry.symbols) ? entry.symbols : [];
+      const seenSyms = new Set<string>();
+      const cleanSyms: string[] = [];
+      for (const symRaw of rawSyms) {
+        if (typeof symRaw !== "string") continue;
+        const sym = symRaw.trim().toUpperCase();
+        if (!sym || sym.includes("..") || !DYNAMIC_SYMBOL_RE.test(sym) || seenSyms.has(sym)) {
+          continue;
+        }
+        seenSyms.add(sym);
+        cleanSyms.push(sym);
+        if (cleanSyms.length >= MAX_WATCHLIST_SYMBOLS) break;
+      }
+      const wantsDefault = Boolean(entry.is_default);
+      const isDefault = wantsDefault && !hasDefault;
+      if (isDefault) hasDefault = true;
+      seenIds.add(id);
+      seenNames.add(name.toLowerCase());
+      nextWatchlists.push({ id, name, symbols: cleanSyms, isDefault });
+      if (nextWatchlists.length >= MAX_WATCHLISTS) break;
+    }
+    watchlists = nextWatchlists;
+  }
+
   const parsedDoc: PortfolioDocument = {
     schemaVersion: PORTFOLIO_SCHEMA_VERSION,
     updatedAt: raw.updated_at,
@@ -564,6 +632,9 @@ export function parsePortfolioDocumentWire(
   }
   if (customInstruments !== undefined) {
     parsedDoc.customInstruments = customInstruments;
+  }
+  if (watchlists !== undefined) {
+    parsedDoc.watchlists = watchlists;
   }
   return parsedDoc;
 }

@@ -26,6 +26,7 @@ import {
   type StockSignalFilter,
   type WatchlistTab,
 } from "./components/WatchlistRail";
+import { WatchlistManagerModal } from "./components/WatchlistManagerModal";
 import { STOCK_PAGE_SIZE, buildConstituentsByIndex } from "./utils/stockIndices";
 import { useAppRoute } from "./hooks/useAppRoute";
 import { useCandleCache } from "./hooks/useCandleCache";
@@ -58,7 +59,10 @@ import {
   type SearchResultItem,
   type StdDevOption,
 } from "./types/market";
-import type { CustomPortfolioInstrument } from "./types/portfolio";
+import type {
+  CustomPortfolioInstrument,
+  PortfolioWatchlist,
+} from "./types/portfolio";
 import { getActiveIntervalForSymbol } from "./utils/portfolioEngine";
 import {
   COMPARATOR_PERIODS,
@@ -126,10 +130,15 @@ export function App() {
   const portfolioSync = usePortfolioSync({
     getWorkspaceDefaults: () => ({
       pinnedSymbols: pinnedWatchlistRef.current.pinnedSymbols,
+      watchlists: pinnedWatchlistRef.current.watchlists,
       customInstruments: pinnedWatchlistRef.current.customInstruments,
     }),
   });
   const [watchlistTab, setWatchlistTab] = useState<WatchlistTab>("pinned");
+  const [watchlistManagerState, setWatchlistManagerState] = useState<{
+    open: boolean;
+    mode: "manage" | "create";
+  }>({ open: false, mode: "manage" });
   const [selectedStockIndex, setSelectedStockIndex] = useState("US500");
   const [stockPage, setStockPage] = useState(0);
   const [stockSignalFilter, setStockSignalFilter] =
@@ -175,7 +184,7 @@ export function App() {
     set.add(activeSymbolShadow);
     for (const sym of portfolioActiveSymbols) set.add(sym);
     if (watchlistTab === "pinned") {
-      for (const sym of pinnedWatchlist.pinnedSymbols) set.add(sym);
+      for (const sym of pinnedWatchlist.activeWatchlist.symbols) set.add(sym);
     } else if (watchlistTab === "stocks") {
       const members =
         constituentsByIndex.get(selectedStockIndex.toUpperCase()) ?? [];
@@ -196,7 +205,7 @@ export function App() {
     activeSymbolShadow,
     portfolioActiveSymbols,
     watchlistTab,
-    pinnedWatchlist.pinnedSymbols,
+    pinnedWatchlist.activeWatchlist.symbols,
     constituentsByIndex,
     selectedStockIndex,
     stockPage,
@@ -239,7 +248,7 @@ export function App() {
     }
   }, [catalog]);
 
-  // Apply server-synced pinned symbols & custom instruments only on remote load, without wiping Core 5 on legacy []
+  // Apply server-synced watchlists, pinned symbols & custom instruments only on remote load, without wiping Core 5 on legacy []
   const appliedWorkspaceMarkerRef = useRef<string | null>(null);
   useEffect(() => {
     if (
@@ -248,16 +257,23 @@ export function App() {
     ) {
       return;
     }
-    const { pinnedSymbols, customInstruments, updatedAt } = portfolioSync.document;
+    const { pinnedSymbols, customInstruments, watchlists, updatedAt } =
+      portfolioSync.document;
     const hasServerPinned =
       Array.isArray(pinnedSymbols) && pinnedSymbols.length > 0;
     const hasServerCustom =
       Array.isArray(customInstruments) && customInstruments.length > 0;
-    if (!hasServerPinned && !hasServerCustom) return;
+    const hasServerWatchlists =
+      Array.isArray(watchlists) && watchlists.length > 0;
+    if (!hasServerPinned && !hasServerCustom && !hasServerWatchlists) return;
     const marker = `${portfolioSync.portfolioKey ?? ""}:${portfolioSync.version}:${updatedAt}`;
     if (appliedWorkspaceMarkerRef.current === marker) return;
     appliedWorkspaceMarkerRef.current = marker;
-    pinnedWatchlist.replaceFromWorkspace(pinnedSymbols, customInstruments);
+    pinnedWatchlist.replaceFromWorkspace(
+      pinnedSymbols,
+      customInstruments,
+      watchlists
+    );
   }, [
     portfolioSync.syncStatus,
     portfolioSync.lastSyncOrigin,
@@ -299,41 +315,154 @@ export function App() {
     [pinnedWatchlist]
   );
 
+  const syncWatchlists = useCallback(
+    (
+      nextWatchlists: readonly PortfolioWatchlist[],
+      nextCustom?: CustomPortfolioInstrument[]
+    ) => {
+      const def =
+        nextWatchlists.find((wl) => wl.isDefault) ?? nextWatchlists[0];
+      void portfolioSync.updateWorkspacePrefs({
+        pinnedSymbols: def ? [...def.symbols] : [],
+        watchlists: [...nextWatchlists],
+        ...(nextCustom ? { customInstruments: nextCustom } : {}),
+      });
+    },
+    [portfolioSync]
+  );
+
   const handleTogglePin = useCallback(
     (symbol: string) => {
       const clean = symbol.trim().toUpperCase();
-      const nextPinned = pinnedWatchlist.pinnedSymbols.includes(clean)
-        ? pinnedWatchlist.pinnedSymbols.filter((s) => s !== clean)
-        : [...pinnedWatchlist.pinnedSymbols, clean];
-      pinnedWatchlist.togglePin(clean);
-      void portfolioSync.updateWorkspacePrefs({ pinnedSymbols: nextPinned });
+      const targetId = pinnedWatchlist.defaultWatchlist.id;
+      const res = pinnedWatchlist.toggleSymbolInWatchlist(targetId, clean);
+      if (res.ok) {
+        syncWatchlists(res.watchlists);
+      }
     },
-    [pinnedWatchlist, portfolioSync]
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleToggleSymbolInWatchlist = useCallback(
+    (watchlistId: string, symbol: string) => {
+      const res = pinnedWatchlist.toggleSymbolInWatchlist(watchlistId, symbol);
+      if (res.ok) {
+        syncWatchlists(res.watchlists);
+      }
+      return { ok: res.ok, error: res.error };
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleQuickCreateWatchlistWithSymbol = useCallback(
+    (name: string, symbol: string) => {
+      const clean = symbol.trim().toUpperCase();
+      const res = pinnedWatchlist.createWatchlist(name, clean ? [clean] : []);
+      if (res.ok && res.watchlist) {
+        syncWatchlists(res.watchlists);
+      }
+      return { ok: res.ok, error: res.error };
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleCreateWatchlist = useCallback(
+    (name: string, seedSymbols?: readonly string[]) => {
+      const res = pinnedWatchlist.createWatchlist(name, seedSymbols);
+      if (res.ok && res.watchlist) {
+        syncWatchlists(res.watchlists);
+      }
+      return { ok: res.ok, error: res.error, watchlist: res.watchlist };
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleRenameWatchlist = useCallback(
+    (id: string, nextName: string) => {
+      const res = pinnedWatchlist.renameWatchlist(id, nextName);
+      if (res.ok) {
+        syncWatchlists(res.watchlists);
+      }
+      return { ok: res.ok, error: res.error };
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleDuplicateWatchlist = useCallback(
+    (id: string) => {
+      const res = pinnedWatchlist.duplicateWatchlist(id);
+      if (res.ok && res.watchlist) {
+        syncWatchlists(res.watchlists);
+      }
+      return { ok: res.ok, error: res.error, watchlist: res.watchlist };
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleDeleteWatchlist = useCallback(
+    (id: string) => {
+      const res = pinnedWatchlist.deleteWatchlist(id);
+      if (res.ok) {
+        syncWatchlists(res.watchlists);
+      }
+      return { ok: res.ok, error: res.error };
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleMoveWatchlist = useCallback(
+    (id: string, direction: "up" | "down") => {
+      const next = pinnedWatchlist.moveWatchlist(id, direction);
+      syncWatchlists(next);
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleMoveSymbolInWatchlist = useCallback(
+    (watchlistId: string, symbol: string, direction: "up" | "down") => {
+      const next = pinnedWatchlist.moveSymbolInWatchlist(
+        watchlistId,
+        symbol,
+        direction
+      );
+      syncWatchlists(next);
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleRemoveSymbolFromWatchlist = useCallback(
+    (watchlistId: string, symbol: string) => {
+      const next = pinnedWatchlist.removeSymbolFromWatchlist(
+        watchlistId,
+        symbol
+      );
+      syncWatchlists(next);
+    },
+    [pinnedWatchlist, syncWatchlists]
   );
 
   const handleRestoreCore5 = useCallback(() => {
-    const nextPinned = [...pinnedWatchlist.pinnedSymbols];
-    for (const core of FALLBACK_CATALOG_SYMBOLS) {
-      if (!nextPinned.includes(core)) {
-        nextPinned.unshift(core);
-      }
-    }
-    pinnedWatchlist.restoreCore5();
-    void portfolioSync.updateWorkspacePrefs({ pinnedSymbols: nextPinned });
-  }, [pinnedWatchlist, portfolioSync]);
+    const nextWatchlists = pinnedWatchlist.restoreCore5();
+    syncWatchlists(nextWatchlists);
+  }, [pinnedWatchlist, syncWatchlists]);
 
   const handleWatchlistSearchSelect = useCallback(
     (item: SearchResultItem) => {
       const nextCustom = registerNonCuratedMeta(item);
       const clean = item.symbol.trim().toUpperCase();
-      const nextPinned = pinnedWatchlist.pinnedSymbols.includes(clean)
-        ? pinnedWatchlist.pinnedSymbols
-        : [...pinnedWatchlist.pinnedSymbols, clean];
-      pinnedWatchlist.pinSymbol(clean, item);
-      void portfolioSync.updateWorkspacePrefs({
-        pinnedSymbols: nextPinned,
-        ...(nextCustom ? { customInstruments: nextCustom } : {}),
-      });
+      const targetId =
+        watchlistTab === "pinned"
+          ? pinnedWatchlist.activeWatchlist.id
+          : pinnedWatchlist.defaultWatchlist.id;
+      const res = pinnedWatchlist.addSymbolToWatchlist(targetId, clean, item);
+      if (res.ok) {
+        syncWatchlists(res.watchlists, nextCustom);
+      } else if (nextCustom) {
+        void portfolioSync.updateWorkspacePrefs({
+          customInstruments: nextCustom,
+        });
+      }
+      pinnedWatchlist.setActiveWatchlistId(targetId);
       void ensureMarketQuotes([clean]);
       setActiveSymbol(clean);
       setWatchlistTab("pinned");
@@ -343,7 +472,9 @@ export function App() {
     },
     [
       registerNonCuratedMeta,
+      watchlistTab,
       pinnedWatchlist,
+      syncWatchlists,
       portfolioSync,
       ensureMarketQuotes,
       setActiveSymbol,
@@ -427,7 +558,7 @@ export function App() {
     }
     const set = new Set<string>();
     if (watchlistTab === "pinned") {
-      for (const sym of pinnedWatchlist.pinnedSymbols) set.add(sym);
+      for (const sym of pinnedWatchlist.activeWatchlist.symbols) set.add(sym);
     } else if (watchlistTab === "portfolio") {
       for (const sym of portfolioActiveSymbols) set.add(sym);
     } else if (watchlistTab === "stocks") {
@@ -447,7 +578,7 @@ export function App() {
     catalog,
     catalogSymbols,
     pinnedWatchlist.customInstruments.length,
-    pinnedWatchlist.pinnedSymbols,
+    pinnedWatchlist.activeWatchlist.symbols,
     watchlistTab,
     portfolioActiveSymbols,
     constituentsByIndex,
@@ -862,6 +993,7 @@ export function App() {
       infoDrawerOpen ||
       membershipDialogSymbol !== null ||
       pairModalOpen ||
+      watchlistManagerState.open ||
       (activeCohortId === null && !inspectedBar.pinned)
     ) {
       return;
@@ -881,6 +1013,7 @@ export function App() {
     infoDrawerOpen,
     membershipDialogSymbol,
     pairModalOpen,
+    watchlistManagerState.open,
     activeCohortId,
     inspectedBar.pinned,
   ]);
@@ -1291,11 +1424,13 @@ export function App() {
     () => ({
       ...portfolioSync.document,
       pinnedSymbols: pinnedWatchlist.pinnedSymbols,
+      watchlists: pinnedWatchlist.watchlists,
       customInstruments: pinnedWatchlist.customInstruments,
     }),
     [
       portfolioSync.document,
       pinnedWatchlist.pinnedSymbols,
+      pinnedWatchlist.watchlists,
       pinnedWatchlist.customInstruments,
     ]
   );
@@ -1335,6 +1470,7 @@ export function App() {
           instruments={instruments}
           catalog={catalog}
           catalogSymbols={catalogSymbols}
+          watchlists={pinnedWatchlist.watchlists}
           marketsLoading={marketsLoading}
           marketsError={marketsError}
           comparatorState={comparator}
@@ -1359,6 +1495,17 @@ export function App() {
               catalog={catalog}
               quotesBySymbol={quotesBySymbol}
               pinnedSymbols={pinnedWatchlist.pinnedSymbols}
+              watchlists={pinnedWatchlist.watchlists}
+              activeWatchlistId={pinnedWatchlist.activeWatchlistId}
+              onSelectWatchlist={pinnedWatchlist.setActiveWatchlistId}
+              onToggleSymbolInWatchlist={handleToggleSymbolInWatchlist}
+              onQuickCreateWatchlistWithSymbol={
+                handleQuickCreateWatchlistWithSymbol
+              }
+              onOpenWatchlistManager={(mode = "manage") =>
+                setWatchlistManagerState({ open: true, mode })
+              }
+              escapeDisabled={infoDrawerOpen || watchlistManagerState.open}
               activeTab={watchlistTab}
               onTabChange={setWatchlistTab}
               onTogglePin={handleTogglePin}
@@ -1416,7 +1563,10 @@ export function App() {
                 pairNotice={portfolioSync.pairNotice}
                 candlesLoading={portfolioSim.isLoadingCandles}
                 escapeDisabled={Boolean(
-                  membershipDialogSymbol || pairModalOpen || infoDrawerOpen
+                  membershipDialogSymbol ||
+                    pairModalOpen ||
+                    infoDrawerOpen ||
+                    watchlistManagerState.open
                 )}
                 onBackToChart={() => setTerminalView("chart")}
                 onInspectSymbol={(sym) => {
@@ -1682,7 +1832,7 @@ export function App() {
                   assetClass={activeAssetClass}
                   theme={theme}
                   candles1D={activeStrategyCandles1D}
-                  escapeDisabled={infoDrawerOpen}
+                  escapeDisabled={infoDrawerOpen || watchlistManagerState.open}
                   interval={interval}
                   decimals={decimals}
                   params={strategyParams}
@@ -1763,16 +1913,43 @@ export function App() {
           if (
             res.ok &&
             (nextDoc.pinnedSymbols !== undefined ||
-              nextDoc.customInstruments !== undefined)
+              nextDoc.customInstruments !== undefined ||
+              nextDoc.watchlists !== undefined)
           ) {
             pinnedWatchlist.replaceFromWorkspace(
               nextDoc.pinnedSymbols,
-              nextDoc.customInstruments
+              nextDoc.customInstruments,
+              nextDoc.watchlists
             );
           }
           return res;
         }}
         onDisconnectDevice={portfolioSync.disconnectDevice}
+      />
+
+      <WatchlistManagerModal
+        open={watchlistManagerState.open}
+        initialMode={watchlistManagerState.mode}
+        watchlists={pinnedWatchlist.watchlists}
+        activeWatchlistId={pinnedWatchlist.activeWatchlistId}
+        catalog={catalog}
+        instruments={instruments}
+        escapeDisabled={infoDrawerOpen}
+        onClose={() =>
+          setWatchlistManagerState((prev) => ({ ...prev, open: false }))
+        }
+        onSelectActive={(id) => {
+          pinnedWatchlist.setActiveWatchlistId(id);
+          setWatchlistTab("pinned");
+        }}
+        onCreate={handleCreateWatchlist}
+        onRename={handleRenameWatchlist}
+        onDuplicate={handleDuplicateWatchlist}
+        onDelete={handleDeleteWatchlist}
+        onMoveWatchlist={handleMoveWatchlist}
+        onMoveSymbol={handleMoveSymbolInWatchlist}
+        onRemoveSymbol={handleRemoveSymbolFromWatchlist}
+        onRestoreCore5={handleRestoreCore5}
       />
 
       <InfoGuideDrawer

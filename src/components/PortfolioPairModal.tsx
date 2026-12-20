@@ -475,7 +475,16 @@ export function PortfolioPairModal({
                     {pendingBackupDoc.intervals.filter((i) => i.status === "ACTIVE").length}{" "}
                     active,{" "}
                     {pendingBackupDoc.intervals.filter((i) => i.status === "CLOSED").length}{" "}
-                    closed). This will replace your current workspace contents.
+                    closed)
+                    {pendingBackupDoc.watchlists &&
+                    pendingBackupDoc.watchlists.length > 0 ? (
+                      <>
+                        {" "}
+                        and <strong>{pendingBackupDoc.watchlists.length}</strong>{" "}
+                        watchlist{pendingBackupDoc.watchlists.length === 1 ? "" : "s"}
+                      </>
+                    ) : null}
+                    . This will replace your current workspace contents.
                   </span>
                 </div>
                 <div className="flex items-center gap-2">

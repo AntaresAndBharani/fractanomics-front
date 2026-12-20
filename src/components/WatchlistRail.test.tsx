@@ -497,4 +497,129 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     await user.selectOptions(screen.getByTestId("stocks-index-select"), "IBEX35");
     expect(screen.getByTestId("watchlist-item-SAN.MC")).toBeInTheDocument();
   });
+
+  it("renders switcher bar, multi-list badge, Smart Star popover, and custom empty state when 2+ watchlists exist", async () => {
+    const user = userEvent.setup();
+    const onSelectWatchlist = vi.fn();
+    const onToggleSymbolInWatchlist = vi.fn(() => ({ ok: true }));
+    const onOpenWatchlistManager = vi.fn();
+
+    const catalog = [
+      {
+        symbol: "US500",
+        name: "S&P 500",
+        category: "US Equities",
+        group: "indices" as const,
+        asset_class: "equity_index" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "^GSPC",
+      },
+      {
+        symbol: "XAUUSD",
+        name: "Gold",
+        category: "Precious Metals",
+        group: "commodities" as const,
+        asset_class: "continuous_futures" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "GC=F",
+      },
+    ];
+
+    const watchlists = [
+      { id: "default", name: "Pinned", symbols: ["US500", "XAUUSD"], isDefault: true },
+      { id: "metals", name: "Metals", symbols: ["XAUUSD"], isDefault: false },
+      { id: "empty-wl", name: "Ideas", symbols: [], isDefault: false },
+    ];
+
+    const { rerender } = render(
+      <WatchlistRail
+        instruments={[
+          {
+            symbol: "US500",
+            name: "S&P 500",
+            category: "US Equities",
+            provider: "yahoo",
+            upstream_symbol: "^GSPC",
+            decimals: 2,
+            currency: "USD",
+            price: 6050,
+            change: 15,
+            change_percent: 0.25,
+            updated_at: "2026-12-16T00:00:00Z",
+            stale: false,
+          },
+          {
+            symbol: "XAUUSD",
+            name: "Gold",
+            category: "Precious Metals",
+            provider: "yahoo",
+            upstream_symbol: "GC=F",
+            decimals: 2,
+            currency: "USD",
+            price: 2650,
+            change: 5,
+            change_percent: 0.19,
+            updated_at: "2026-12-16T00:00:00Z",
+            stale: false,
+          },
+        ]}
+        catalog={catalog}
+        watchlists={watchlists}
+        activeWatchlistId="default"
+        onSelectWatchlist={onSelectWatchlist}
+        onToggleSymbolInWatchlist={onToggleSymbolInWatchlist}
+        onQuickCreateWatchlistWithSymbol={vi.fn(() => ({ ok: true }))}
+        onOpenWatchlistManager={onOpenWatchlistManager}
+        activeSymbol="US500"
+        loading={false}
+        error={null}
+        onSelectSymbol={vi.fn()}
+      />
+    );
+
+    // Switcher bar and active tab label
+    expect(screen.getByTestId("watchlist-switcher-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-tab-pinned")).toHaveTextContent("Pinned (2)");
+
+    // XAUUSD belongs to 2 watchlists -> displays numeric badge
+    expect(screen.getByTestId("pin-count-XAUUSD")).toHaveTextContent("2");
+
+    // Clicking star opens Smart Star popover instead of 1-click toggle
+    await user.click(screen.getByTestId("pin-toggle-XAUUSD"));
+    expect(screen.getByRole("dialog", { name: /Assign XAUUSD to watchlists/i })).toBeInTheDocument();
+    await user.click(screen.getByTestId("star-popover-item-metals"));
+    expect(onToggleSymbolInWatchlist).toHaveBeenCalledWith("metals", "XAUUSD");
+
+    // Switcher dropdown selects another watchlist
+    await user.selectOptions(screen.getByTestId("watchlist-selector"), "empty-wl");
+    expect(onSelectWatchlist).toHaveBeenCalledWith("empty-wl");
+
+    // Manage button opens manager modal
+    await user.click(screen.getByTestId("watchlist-manage-btn"));
+    expect(onOpenWatchlistManager).toHaveBeenCalledWith("manage");
+
+    // Empty custom watchlist displays custom empty state without Restore Core 5
+    rerender(
+      <WatchlistRail
+        instruments={[]}
+        catalog={catalog}
+        watchlists={watchlists}
+        activeWatchlistId="empty-wl"
+        onSelectWatchlist={onSelectWatchlist}
+        onToggleSymbolInWatchlist={onToggleSymbolInWatchlist}
+        onOpenWatchlistManager={onOpenWatchlistManager}
+        activeSymbol="US500"
+        loading={false}
+        error={null}
+        onSelectSymbol={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("watchlist-tab-pinned")).toHaveTextContent("Ideas (0)");
+    expect(screen.getByTestId("watchlist-empty-state")).toHaveTextContent("Ideas is empty");
+    expect(screen.queryByRole("button", { name: /Restore Core 5/i })).not.toBeInTheDocument();
+  });
 });

@@ -6,6 +6,7 @@ import type {
   PortfolioInterval,
   PortfolioStrategyParams,
   PortfolioSyncStatus,
+  PortfolioWatchlist,
 } from "../types/portfolio";
 import {
   createEmptyPortfolioDocument,
@@ -24,6 +25,7 @@ export interface UsePortfolioSyncOptions {
   getWorkspaceDefaults?: () => {
     pinnedSymbols?: string[];
     customInstruments?: CustomPortfolioInstrument[];
+    watchlists?: PortfolioWatchlist[];
   };
 }
 
@@ -69,6 +71,7 @@ export interface PortfolioSyncControls {
   updateWorkspacePrefs: (input: {
     pinnedSymbols?: string[];
     customInstruments?: CustomPortfolioInstrument[];
+    watchlists?: PortfolioWatchlist[];
   }) => Promise<PortfolioMutationResult>;
   connectExistingKey: (
     rawKey: string
@@ -340,7 +343,11 @@ export function usePortfolioSync(
                 nextDoc.customInstruments.length === 0) &&
               Array.isArray(defaults.customInstruments) &&
               defaults.customInstruments.length > 0;
-            if (needsPinned || needsCustom) {
+            const needsWatchlists =
+              (!nextDoc.watchlists || nextDoc.watchlists.length === 0) &&
+              Array.isArray(defaults.watchlists) &&
+              defaults.watchlists.length > 0;
+            if (needsPinned || needsCustom || needsWatchlists) {
               nextDoc = {
                 ...nextDoc,
                 ...(needsPinned
@@ -348,6 +355,14 @@ export function usePortfolioSync(
                   : {}),
                 ...(needsCustom
                   ? { customInstruments: [...defaults.customInstruments!] }
+                  : {}),
+                ...(needsWatchlists
+                  ? {
+                      watchlists: defaults.watchlists!.map((wl) => ({
+                        ...wl,
+                        symbols: [...wl.symbols],
+                      })),
+                    }
                   : {}),
               };
             }
@@ -584,8 +599,13 @@ export function usePortfolioSync(
     async (input: {
       pinnedSymbols?: string[];
       customInstruments?: CustomPortfolioInstrument[];
+      watchlists?: PortfolioWatchlist[];
     }): Promise<PortfolioMutationResult> => {
       const nowIso = new Date().toISOString();
+      const clonedWatchlists =
+        input.watchlists !== undefined
+          ? input.watchlists.map((wl) => ({ ...wl, symbols: [...wl.symbols] }))
+          : undefined;
       if (!keyRef.current) {
         const nextDoc: PortfolioDocument = {
           ...docRef.current,
@@ -596,6 +616,9 @@ export function usePortfolioSync(
             : {}),
           ...(input.customInstruments !== undefined
             ? { customInstruments: [...input.customInstruments] }
+            : {}),
+          ...(clonedWatchlists !== undefined
+            ? { watchlists: clonedWatchlists }
             : {}),
         };
         docRef.current = nextDoc;
@@ -612,6 +635,9 @@ export function usePortfolioSync(
             : {}),
           ...(input.customInstruments !== undefined
             ? { customInstruments: [...input.customInstruments] }
+            : {}),
+          ...(clonedWatchlists !== undefined
+            ? { watchlists: clonedWatchlists }
             : {}),
         }),
         false

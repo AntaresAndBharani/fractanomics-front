@@ -765,4 +765,127 @@ describe("Asset Comparator View", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(document.body.style.overflow).toBe("");
   });
+
+  it("exposes non-empty custom watchlists as one-click presets preserving baseSymbol and capping at 8", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(
+      "fractanomics.watchlists",
+      JSON.stringify([
+        { id: "default", name: "Pinned", symbols: ["US500", "US100"], isDefault: true },
+        {
+          id: "big-wl",
+          name: "Big List",
+          symbols: [
+            "US500",
+            "US100",
+            "XAUUSD",
+            "XAGUSD",
+            "BTCUSD",
+            "ETHUSD",
+            "IBEX35",
+            "NATGAS",
+            "BRENT",
+            "EURUSD",
+          ],
+          isDefault: false,
+        },
+        { id: "empty-wl", name: "Empty List", symbols: [], isDefault: false },
+      ])
+    );
+    window.history.replaceState(null, "", "/comparator?base=US500&assets=US100");
+
+    const syms = [
+      "US500",
+      "US100",
+      "XAUUSD",
+      "XAGUSD",
+      "BTCUSD",
+      "ETHUSD",
+      "IBEX35",
+      "NATGAS",
+      "BRENT",
+      "EURUSD",
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string | URL | Request) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/api/v1/markets/catalog")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                count: syms.length,
+                instruments: syms.map((s) => ({
+                  symbol: s,
+                  name: s,
+                  category: "Test",
+                  group: "indices",
+                  asset_class: "index",
+                  currency: "USD",
+                  decimals: 2,
+                  provider: "yahoo",
+                  upstream_symbol: s,
+                })),
+              }),
+              { status: 200 }
+            )
+          );
+        }
+        if (url.includes("/candles")) {
+          const match = url.match(/\/markets\/([^/]+)\/candles/);
+          const sym = match ? decodeURIComponent(match[1]) : "US500";
+          const candles = Array.from({ length: 120 }, (_, i) => ({
+            time: 1700000000 + i * 86400,
+            open: 100,
+            high: 101,
+            low: 99,
+            close: 100 + i * 0.1,
+            volume: 1000,
+          }));
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                symbol: sym,
+                interval: "1D",
+                provider: "yahoo",
+                upstream_symbol: sym,
+                category: "Test",
+                count: candles.length,
+                candles,
+              }),
+              { status: 200 }
+            )
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              updated_at: "2026-12-20T00:00:00Z",
+              stale: false,
+              warning: null,
+              instruments: [],
+            }),
+            { status: 200 }
+          )
+        );
+      })
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("comparator-watchlist-preset-big-wl")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("comparator-watchlist-preset-empty-wl")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("comparator-watchlist-preset-big-wl"));
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("base")).toBe("US500");
+    const assets = (params.get("assets") ?? "").split(",").filter(Boolean);
+    expect(assets).not.toContain("US500");
+    expect(assets.length).toBeLessThanOrEqual(8);
+    expect(assets).toHaveLength(8);
+
+    window.localStorage.clear();
+  });
 });
