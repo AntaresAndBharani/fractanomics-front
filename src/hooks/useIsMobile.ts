@@ -6,7 +6,7 @@ function readMatches(query: string): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return false;
   }
-  return window.matchMedia(query).matches;
+  return Boolean(window.matchMedia(query)?.matches);
 }
 
 /**
@@ -23,6 +23,7 @@ export function useIsMobile(): boolean {
       return undefined;
     }
     const mql = window.matchMedia(MOBILE_MEDIA_QUERY);
+    if (!mql) return undefined;
     const update = () => setIsMobile(mql.matches);
     update();
     if (typeof mql.addEventListener === "function") {

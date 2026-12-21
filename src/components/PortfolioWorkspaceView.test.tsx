@@ -379,4 +379,135 @@ describe("PortfolioWorkspaceView with real lightweight-charts canvas", () => {
     expect(activeCard).toHaveTextContent("Committed 0 EUR");
     expect(activeCard?.textContent).not.toContain("$");
   });
+
+  it("supports mobile Active cohort disclosure, Closed History cards with 2-step delete, and Execution Lots card expansion", async () => {
+    const user = userEvent.setup();
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(max-width: 767px)",
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      const candles = makeWarmupCandles();
+      const addedAt = new Date(candles[231].time * 1000).toISOString().slice(0, 10);
+      const nowEpoch = candles[candles.length - 1].time + DAY_SEC;
+      const onDeleteInterval = vi.fn().mockResolvedValue({ ok: true });
+
+      const doc: PortfolioDocument = {
+        schemaVersion: 1,
+        updatedAt: "2026-12-16T00:00:00Z",
+        intervals: [
+          {
+            intervalId: "iv-btc-live",
+            symbol: "BTCUSD",
+            strategyId: "norm200_1s",
+            strategyParams: {
+              allocation: 1000,
+              feePct: 0.1,
+              slPct: 50,
+              timeStopBars: 252,
+              reArmDepth: 1.5,
+            },
+            addedAt,
+            removedAt: null,
+            status: "ACTIVE",
+            exitPriceOverride: null,
+            createdAt: "2025-01-01T00:00:00Z",
+            updatedAt: "2025-01-01T00:00:00Z",
+          },
+          {
+            intervalId: "iv-sp-closed",
+            symbol: "US500",
+            strategyId: "norm200_1s",
+            strategyParams: {
+              allocation: 1000,
+              feePct: 0.05,
+              slPct: 50,
+              timeStopBars: 252,
+              reArmDepth: 1.5,
+            },
+            addedAt,
+            removedAt: new Date(candles[234].time * 1000).toISOString().slice(0, 10),
+            status: "CLOSED",
+            exitPriceOverride: null,
+            createdAt: "2025-01-01T00:00:00Z",
+            updatedAt: "2025-01-01T00:00:00Z",
+          },
+        ],
+      };
+
+      const analytics = computePortfolioAnalytics({
+        document: doc,
+        candlesBySymbol: new Map([
+          ["BTCUSD", candles],
+          ["US500", candles],
+        ]),
+        livePricesBySymbol: new Map([["BTCUSD", 109.5]]),
+        nowEpochSeconds: nowEpoch,
+      });
+
+      render(
+        <PortfolioWorkspaceView
+          theme="dark"
+          instruments={INSTRUMENTS}
+          document={doc}
+          analytics={analytics}
+          version="4"
+          syncStatus="synced"
+          syncError={null}
+          conflictState={null}
+          pairNotice={null}
+          candlesLoading={false}
+          onBackToChart={vi.fn()}
+          onInspectSymbol={vi.fn()}
+          onOpenMembershipDialog={vi.fn()}
+          onOpenPairModal={vi.fn()}
+          onDeleteInterval={onDeleteInterval}
+          onRetrySync={vi.fn()}
+          onResolveConflictReload={vi.fn()}
+          onResolveConflictOverwrite={vi.fn()}
+          onDismissPairNotice={vi.fn()}
+        />
+      );
+
+      // Active Membership mobile Open Cohorts disclosure
+      const activeToggle = screen.getByTestId("mobile-active-expand-BTCUSD");
+      expect(activeToggle).toHaveAttribute("aria-expanded", "false");
+      await user.click(activeToggle);
+      expect(activeToggle).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByTestId("mobile-active-cohorts-BTCUSD")).toHaveTextContent(/SL /);
+
+      // Closed History mobile cards with 2-step delete (no desktop table mounted)
+      await user.click(screen.getByRole("button", { name: /Closed History \(1\)/i }));
+      expect(screen.queryByRole("columnheader", { name: "Membership Window" })).not.toBeInTheDocument();
+      expect(screen.getByTestId("mobile-closed-cards")).toBeInTheDocument();
+      await user.click(
+        screen.getByRole("button", { name: "Delete closed history for US500" })
+      );
+      await user.click(screen.getByRole("button", { name: "Confirm Delete" }));
+      expect(onDeleteInterval).toHaveBeenCalledWith("iv-sp-closed");
+
+      // Execution Lots mobile cards with leg expansion (no desktop table mounted)
+      await user.click(screen.getByRole("button", { name: /Execution Lots/i }));
+      expect(screen.queryByRole("columnheader", { name: "Cohort" })).not.toBeInTheDocument();
+      expect(screen.getByTestId("mobile-lots-cards")).toBeInTheDocument();
+      const firstLot = analytics.executionLots[0];
+      const lotToggle = screen.getByTestId(`mobile-lot-toggle-${firstLot.rowKey}`);
+      await user.click(lotToggle);
+      expect(screen.getByTestId(`mobile-lot-legs-${firstLot.rowKey}`)).toHaveTextContent("Fee ");
+
+      // Maximized chart sits above MobileBottomNav (z-20)
+      await user.click(screen.getByRole("button", { name: "Maximize portfolio chart" }));
+      expect(screen.getByTestId("portfolio-performance-chart").className).toContain("z-[25]");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

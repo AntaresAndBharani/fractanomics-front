@@ -369,7 +369,7 @@ export function PortfolioPerformanceChart({
   }, [activePreset, seriesSpanKey]);
 
   const wrapperClass = isMaximized
-    ? "fixed inset-0 z-20 flex flex-col bg-white dark:bg-[#131b2b] p-4"
+    ? "fixed inset-0 z-[25] flex flex-col bg-white dark:bg-[#131b2b] p-4 pb-[max(16px,env(safe-area-inset-bottom))]"
     : "rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-3.5";
 
   return (
@@ -534,7 +534,7 @@ export function PortfolioPerformanceChart({
       {hasEnoughBars ? (
         <div
           ref={containerRef}
-          className={isMaximized ? "flex-1 min-h-[340px] w-full" : "h-[360px] w-full"}
+          className={isMaximized ? "flex-1 min-h-[340px] w-full touch-pan-y" : "h-[300px] sm:h-[360px] w-full touch-pan-y"}
         />
       ) : (
         <div className="h-[240px] rounded-lg border border-dashed border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-[#0b0f17]/60 flex flex-col items-center justify-center text-center px-4">
