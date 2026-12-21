@@ -264,7 +264,7 @@ export function BuyHoldProfitChart({
       },
       autoscaleInfoProvider: (original: () => { priceRange: { minValue: number; maxValue: number }; margins?: { above: number; below: number } } | null) => {
         const res = original();
-        if (!res) return res;
+        if (!res || !res.priceRange) return res;
         let { minValue, maxValue } = res.priceRange;
         const { avgDd, histDd } = ddBoundsRef.current;
         if (avgDd !== null && Number.isFinite(avgDd)) {

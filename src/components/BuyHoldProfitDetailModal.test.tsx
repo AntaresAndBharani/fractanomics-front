@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_NORM200_PARAMS,
   type StrategySimulationResult,
@@ -29,6 +29,10 @@ let capturedHistSeriesOptions: {
     original: () => { priceRange: { minValue: number; maxValue: number } } | null
   ) => { priceRange: { minValue: number; maxValue: number } } | null;
 } | null = null;
+
+beforeEach(() => {
+  capturedHistSeriesOptions = null;
+});
 
 vi.mock("lightweight-charts", () => ({
   createChart: vi.fn(() => ({
