@@ -12,6 +12,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { useIsMobile } from "../hooks/useIsMobile";
 import { getStrategyById } from "../strategies/registry";
 import {
   NORM200_PARAM_LIMITS,
@@ -51,6 +52,18 @@ export type WatchlistStatsSortKey =
   | "trades"
   | "status"
   | "vsBh";
+
+const SORT_OPTIONS: readonly { key: WatchlistStatsSortKey; label: string }[] = [
+  { key: "symbol", label: "Asset" },
+  { key: "netPnl", label: "Net PnL" },
+  { key: "pnlPct", label: "PnL %" },
+  { key: "winRate", label: "Win Rate" },
+  { key: "profitFactor", label: "Profit Factor" },
+  { key: "maxDd", label: "Max DD" },
+  { key: "trades", label: "Trades" },
+  { key: "status", label: "Open Status" },
+  { key: "vsBh", label: "vs B&H" },
+];
 
 export interface WatchlistStrategyStatsViewProps {
   watchlists: readonly PortfolioWatchlist[];
@@ -148,6 +161,7 @@ export function WatchlistStrategyStatsView({
   onBackToChart,
   onInspectSymbol,
 }: WatchlistStrategyStatsViewProps) {
+  const isMobile = useIsMobile();
   const [scopeId, setScopeId] = useState<string>(activeWatchlistId);
   const [excludedSymbols, setExcludedSymbols] = useState<Set<string>>(
     () => new Set()
@@ -427,14 +441,14 @@ export function WatchlistStrategyStatsView({
       className="lg:col-span-9 min-w-0 space-y-4"
     >
       {/* Header & Strategy Controls */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] px-4 py-3 space-y-3">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] px-3 md:px-4 py-3 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <button
               type="button"
               data-testid="watchlist-stats-back-btn"
               onClick={onBackToChart}
-              className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 inline-flex items-center gap-1 transition-colors"
+              className="min-h-[44px] md:min-h-[36px] px-3 md:px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 inline-flex items-center gap-1 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Chart</span>
@@ -450,7 +464,7 @@ export function WatchlistStrategyStatsView({
               aria-label="Select watchlist scope"
               value={scopeId === ALL_WATCHLISTS_SCOPE ? ALL_WATCHLISTS_SCOPE : (resolvedWatchlist?.id ?? "")}
               onChange={(e) => handleScopeChange(e.target.value)}
-              className="min-h-[36px] max-w-full min-w-0 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+              className="min-h-[44px] md:min-h-[36px] max-w-full min-w-0 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
             >
               {watchlists.map((wl) => (
                 <option key={wl.id} value={wl.id}>
@@ -474,7 +488,7 @@ export function WatchlistStrategyStatsView({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
             <span
               title={
                 strategyEnabled
@@ -511,19 +525,19 @@ export function WatchlistStrategyStatsView({
                   }}
                   onBlur={commitStartDate}
                   autoFocus
-                  className="px-2 py-1 rounded-lg border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-xs text-slate-900 dark:text-slate-100"
+                  className="min-h-[44px] md:min-h-0 px-2 py-1 rounded-lg border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-base md:text-xs text-slate-900 dark:text-slate-100"
                 />
               </form>
             ) : (
-              <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725]">
+              <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] max-w-full">
                 <button
                   type="button"
                   data-testid="watchlist-stats-start-btn"
                   onClick={() => setEditingStartDate(true)}
-                  className="min-h-[32px] px-2.5 py-1 text-xs font-mono text-slate-700 dark:text-slate-200 hover:text-cyan-700 dark:hover:text-cyan-300 inline-flex items-center gap-1"
+                  className="min-h-[44px] md:min-h-[32px] px-2.5 py-1 text-xs font-mono text-slate-700 dark:text-slate-200 hover:text-cyan-700 dark:hover:text-cyan-300 inline-flex items-center gap-1 min-w-0"
                 >
-                  <Calendar className="w-3 h-3 text-slate-400" aria-hidden="true" />
-                  <span>
+                  <Calendar className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
                     Start: {params.startDate ?? "All history"}
                     {globalStats.latestDateIso ? ` → ${globalStats.latestDateIso}` : ""}
                   </span>
@@ -534,7 +548,7 @@ export function WatchlistStrategyStatsView({
                     aria-label="Clear start date"
                     data-testid="watchlist-stats-start-clear"
                     onClick={() => onUpdateStrategyParams({ startDate: null })}
-                    className="px-1.5 py-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 border-l border-slate-200 dark:border-slate-700"
+                    className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 px-1.5 py-1 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 border-l border-slate-200 dark:border-slate-700 shrink-0"
                   >
                     <X className="w-3 h-3" aria-hidden="true" />
                   </button>
@@ -569,7 +583,7 @@ export function WatchlistStrategyStatsView({
                   }}
                   onBlur={commitAlloc}
                   autoFocus
-                  className="w-24 px-2 py-1 rounded-lg border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-xs text-slate-900 dark:text-slate-100"
+                  className="w-28 md:w-24 min-h-[44px] md:min-h-0 px-2 py-1 rounded-lg border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-base md:text-xs text-slate-900 dark:text-slate-100"
                 />
               </form>
             ) : (
@@ -577,7 +591,7 @@ export function WatchlistStrategyStatsView({
                 type="button"
                 data-testid="watchlist-stats-alloc-btn"
                 onClick={() => setEditingAlloc(true)}
-                className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-mono text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-colors"
+                className="min-h-[44px] md:min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-mono text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-colors"
               >
                 Buy/Trade: {formatGlobalChip(params.allocation)}
               </button>
@@ -588,7 +602,7 @@ export function WatchlistStrategyStatsView({
               data-testid="watchlist-stats-export-csv"
               disabled={orderedSummaries.length === 0}
               onClick={handleExportCsv}
-              className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
+              className="min-h-[44px] md:min-h-[32px] px-3 md:px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Export CSV</span>
@@ -603,12 +617,12 @@ export function WatchlistStrategyStatsView({
           data-testid="watchlist-stats-progress"
           className="rounded-xl border border-cyan-500/40 bg-cyan-50/70 dark:bg-cyan-950/30 p-3 space-y-2"
         >
-          <div className="flex items-center justify-between text-xs gap-2">
-            <span className="inline-flex items-center gap-1.5 font-medium text-cyan-800 dark:text-cyan-300">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-              Scanning watchlist strategy history…
+          <div className="flex flex-wrap items-center justify-between text-xs gap-x-2 gap-y-1 min-w-0">
+            <span className="inline-flex items-center gap-1.5 font-medium text-cyan-800 dark:text-cyan-300 min-w-0">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+              <span>Scanning watchlist strategy history…</span>
             </span>
-            <span className="font-mono tabular-nums text-cyan-700 dark:text-cyan-300">
+            <span className="font-mono tabular-nums text-cyan-700 dark:text-cyan-300 shrink-0">
               {progress.scanned} / {progress.total} assets ({pctProgress}%)
             </span>
           </div>
@@ -628,12 +642,12 @@ export function WatchlistStrategyStatsView({
           data-testid="watchlist-stats-error-banner"
           className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
         >
-          <div className="flex items-start gap-2 min-w-0">
+          <div className="flex items-start gap-2 min-w-0 flex-1">
             <AlertCircle
               className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5"
               aria-hidden="true"
             />
-            <div>
+            <div className="min-w-0">
               <div className="font-semibold text-rose-700 dark:text-rose-300">
                 Failed to load strategy history for {globalStats.errorCount} of{" "}
                 {orderedSummaries.length} assets
@@ -647,7 +661,7 @@ export function WatchlistStrategyStatsView({
             type="button"
             data-testid="watchlist-stats-retry-btn"
             onClick={retryFailed}
-            className="min-h-[32px] px-2.5 py-1 rounded-lg border border-rose-400 dark:border-rose-700 bg-white dark:bg-[#131b2b] text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 inline-flex items-center gap-1 transition-colors"
+            className="min-h-[44px] md:min-h-[32px] px-3 md:px-2.5 py-1 rounded-lg border border-rose-400 dark:border-rose-700 bg-white dark:bg-[#131b2b] text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 inline-flex items-center gap-1 transition-colors shrink-0"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Retry failed ({globalStats.errorCount})</span>
@@ -692,24 +706,24 @@ export function WatchlistStrategyStatsView({
             SKELETON_CARD_LABELS.map((label) => (
               <div
                 key={label}
-                className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 space-y-1.5"
+                className="p-2 min-w-0 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 space-y-1.5"
               >
                 <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   {label}
                 </div>
                 <div className="h-4 w-20 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" />
-                <div className="h-3 w-28 rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                <div className="h-3 w-28 max-w-full rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
               </div>
             ))
           ) : (
             <>
-              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+              <div className="p-2 min-w-0 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Total Net PnL
                 </div>
                 <div
                   data-testid="watchlist-kpi-net-pnl"
-                  className={`text-sm font-mono font-bold tabular-nums ${
+                  className={`text-sm font-mono font-bold tabular-nums break-words ${
                     globalStats.includedCount === 0
                       ? "text-slate-400 dark:text-slate-500"
                       : globalPnlTone
@@ -721,23 +735,23 @@ export function WatchlistStrategyStatsView({
                         signed: true,
                       })}
                 </div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 break-words">
                   {globalStats.includedCount === 0
                     ? "No assets included"
                     : `${formatSignedPercent(globalStats.returnOnPeakCapitalPct)} peak cap`}
                 </div>
               </div>
 
-              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+              <div className="p-2 min-w-0 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Avg / Med Cohort
                 </div>
-                <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 break-words">
                   {!hasGlobalTrades
                     ? "—"
                     : formatSignedPercent(globalStats.avgCohortReturnPct)}
                 </div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 break-words">
                   Med:{" "}
                   {!hasGlobalTrades
                     ? "—"
@@ -745,7 +759,7 @@ export function WatchlistStrategyStatsView({
                 </div>
               </div>
 
-              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+              <div className="p-2 min-w-0 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Win Rate
                 </div>
@@ -754,13 +768,13 @@ export function WatchlistStrategyStatsView({
                     ? "—"
                     : `${globalStats.winRatePct.toFixed(1)}%`}
                 </div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 break-words">
                   {globalStats.fullTpCount}W • {globalStats.breakevenStopCount}BE •{" "}
                   {globalStats.timeStopCount}TS • {globalStats.initialSlCount}SL
                 </div>
               </div>
 
-              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+              <div className="p-2 min-w-0 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Profit Factor
                 </div>
@@ -771,16 +785,16 @@ export function WatchlistStrategyStatsView({
                       ? "∞"
                       : globalStats.profitFactor.toFixed(2)}
                 </div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 break-words">
                   Fees: {formatGlobalMoney(globalStats.totalFeesDollars)}
                 </div>
               </div>
 
-              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+              <div className="p-2 min-w-0 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Max Drawdown
                 </div>
-                <div className="text-sm font-mono font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                <div className="text-sm font-mono font-semibold tabular-nums text-rose-600 dark:text-rose-400 break-words">
                   {!hasGlobalTrades
                     ? "—"
                     : globalStats.maxDrawdownDollars < 0
@@ -789,7 +803,7 @@ export function WatchlistStrategyStatsView({
                         })
                       : formatGlobalMoney(0)}
                 </div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 break-words">
                   {globalStats.maxDrawdownPctOfPeakCapital < 0
                     ? `-${Math.abs(globalStats.maxDrawdownPctOfPeakCapital).toFixed(1)}%`
                     : "0.0%"}{" "}
@@ -797,44 +811,44 @@ export function WatchlistStrategyStatsView({
                 </div>
               </div>
 
-              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+              <div className="p-2 min-w-0 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Cohorts &amp; Peak
                 </div>
                 <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                   {globalStats.totalCohorts} trades
                 </div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 break-words">
                   Peak ×{globalStats.maxConcurrentCohorts} (
                   {formatGlobalChip(globalStats.peakCapitalDeployed)}) •{" "}
                   {globalStats.openCohorts} open
                 </div>
               </div>
 
-              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+              <div className="p-2 min-w-0 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Buy &amp; Hold Bench
                 </div>
-                <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 break-words">
                   {globalStats.buyHoldBench.available
                     ? formatGlobalMoney(globalStats.buyHoldBench.netPnlDollars, {
                         signed: true,
                       })
                     : "N/A"}
                 </div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 break-words">
                   {globalStats.buyHoldBench.available
                     ? `${formatSignedPercent(globalStats.buyHoldBench.returnPct)} (Peak Basis)`
                     : "Same dates & peak cap"}
                 </div>
               </div>
 
-              <div className="p-2 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
+              <div className="p-2 min-w-0 rounded-lg bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800">
                 <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Buy &amp; Hold Profit
                 </div>
                 <div
-                  className={`text-sm font-mono font-bold tabular-nums ${
+                  className={`text-sm font-mono font-bold tabular-nums break-words ${
                     !globalStats.buyHoldProfit.available
                       ? "text-slate-900 dark:text-slate-100"
                       : globalStats.buyHoldProfit.netPnlDollars > 0
@@ -850,7 +864,7 @@ export function WatchlistStrategyStatsView({
                       })
                     : "N/A"}
                 </div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 break-words sm:truncate">
                   {globalStats.buyHoldProfit.available
                     ? `${formatSignedPercent(globalStats.buyHoldProfit.returnPct)} • ${globalStats.buyHoldProfit.entryCount} ${globalStats.buyHoldProfit.entryCount === 1 ? "entry" : "entries"} • ${formatGlobalChip(globalStats.buyHoldProfit.totalInvestedDollars)}`
                     : "0 entries"}
@@ -880,7 +894,7 @@ export function WatchlistStrategyStatsView({
         </div>
       ) : (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-[#101725]">
+          <div className="px-3 md:px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-[#101725]">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <h2 className="text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
                 Per-Asset Breakdown
@@ -889,7 +903,7 @@ export function WatchlistStrategyStatsView({
                 type="button"
                 data-testid="watchlist-stats-select-all"
                 onClick={handleSelectAll}
-                className="text-cyan-700 dark:text-cyan-400 hover:underline font-medium"
+                className="min-h-[44px] md:min-h-0 px-1 md:px-0 inline-flex items-center text-cyan-700 dark:text-cyan-400 hover:underline font-medium"
               >
                 Select all
               </button>
@@ -898,68 +912,197 @@ export function WatchlistStrategyStatsView({
                 type="button"
                 data-testid="watchlist-stats-deselect-all"
                 onClick={handleDeselectAll}
-                className="text-cyan-700 dark:text-cyan-400 hover:underline font-medium"
+                className="min-h-[44px] md:min-h-0 px-1 md:px-0 inline-flex items-center text-cyan-700 dark:text-cyan-400 hover:underline font-medium"
               >
                 Deselect all
               </button>
             </div>
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                aria-label="Filter assets in stats table"
-                data-testid="watchlist-stats-filter-input"
-                value={filterText}
-                onChange={(e) => setFilterText(e.target.value)}
-                placeholder="Filter symbol…"
-                className="pl-8 pr-2.5 py-1 w-44 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
-              />
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto min-w-0">
+              <div className="relative w-full sm:w-auto min-w-0">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  aria-label="Filter assets in stats table"
+                  data-testid="watchlist-stats-filter-input"
+                  value={filterText}
+                  onChange={(e) => setFilterText(e.target.value)}
+                  placeholder="Filter symbol…"
+                  className="pl-8 pr-2.5 py-1 w-full sm:w-44 min-h-[44px] md:min-h-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-base md:text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                />
+              </div>
+              {isMobile && (
+                <div className="flex items-center gap-1.5 w-full min-w-0">
+                  <label htmlFor="watchlist-stats-sort-select" className="text-xs text-slate-500 dark:text-slate-400 shrink-0">
+                    Sort
+                  </label>
+                  <select
+                    id="watchlist-stats-sort-select"
+                    aria-label="Sort assets by"
+                    data-testid="watchlist-stats-sort-select"
+                    value={sortKey}
+                    onChange={(e) => {
+                      const nextKey = e.target.value as WatchlistStatsSortKey;
+                      setSortKey(nextKey);
+                      setSortDir(nextKey === "symbol" || nextKey === "status" ? "asc" : "desc");
+                    }}
+                    className="flex-1 min-w-0 min-h-[44px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-base text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    data-testid="watchlist-stats-sort-dir"
+                    aria-label={sortDir === "desc" ? "Sort ascending" : "Sort descending"}
+                    onClick={() => setSortDir((prev) => (prev === "desc" ? "asc" : "desc"))}
+                    className="min-w-[44px] min-h-[44px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"
+                  >
+                    <ArrowDownUp className="w-4 h-4" aria-hidden="true" />
+                    <span className="sr-only">{sortDir === "desc" ? "Descending" : "Ascending"}</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-50/80 dark:bg-[#0b0f17]/80 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="p-2 w-8 text-center">
-                    <span className="sr-only">Include in global stats</span>
-                  </th>
-                  <th className="p-2">{renderSortButton("symbol", "Asset")}</th>
-                  <th className="p-2 text-right">{renderSortButton("netPnl", "Net PnL", true)}</th>
-                  <th className="p-2 text-right">{renderSortButton("pnlPct", "PnL %", true)}</th>
-                  <th className="p-2 text-right">{renderSortButton("winRate", "Win Rate", true)}</th>
-                  <th className="p-2 text-right">{renderSortButton("profitFactor", "Profit Factor", true)}</th>
-                  <th className="p-2 text-right">{renderSortButton("maxDd", "Max DD", true)}</th>
-                  <th className="p-2 text-right">{renderSortButton("trades", "Trades", true)}</th>
-                  <th className="p-2">{renderSortButton("status", "Open Status")}</th>
-                  <th className="p-2 text-right">{renderSortButton("vsBh", "vs B&H", true)}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {filteredAndSortedRows.map((row) => {
-                  const eligible = isEligibleSummary(row);
-                  const checked = eligible && !excludedSymbols.has(row.symbol);
-                  const k = row.kpis;
-                  const vsBh = getAssetVsBuyHoldDelta(row);
+          {!isMobile ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-slate-50/80 dark:bg-[#0b0f17]/80 border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th className="p-2 w-8 text-center">
+                      <span className="sr-only">Include in global stats</span>
+                    </th>
+                    <th className="p-2">{renderSortButton("symbol", "Asset")}</th>
+                    <th className="p-2 text-right">{renderSortButton("netPnl", "Net PnL", true)}</th>
+                    <th className="p-2 text-right">{renderSortButton("pnlPct", "PnL %", true)}</th>
+                    <th className="p-2 text-right">{renderSortButton("winRate", "Win Rate", true)}</th>
+                    <th className="p-2 text-right">{renderSortButton("profitFactor", "Profit Factor", true)}</th>
+                    <th className="p-2 text-right">{renderSortButton("maxDd", "Max DD", true)}</th>
+                    <th className="p-2 text-right">{renderSortButton("trades", "Trades", true)}</th>
+                    <th className="p-2">{renderSortButton("status", "Open Status")}</th>
+                    <th className="p-2 text-right">{renderSortButton("vsBh", "vs B&H", true)}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {filteredAndSortedRows.map((row) => {
+                    const eligible = isEligibleSummary(row);
+                    const checked = eligible && !excludedSymbols.has(row.symbol);
+                    const k = row.kpis;
+                    const vsBh = getAssetVsBuyHoldDelta(row);
 
-                  const rowActionProps = {
-                    onClick: () => onInspectSymbol(row.symbol),
-                    onKeyDown: (e: React.KeyboardEvent<HTMLTableRowElement>) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        onInspectSymbol(row.symbol);
-                      }
-                    },
-                    tabIndex: 0,
-                  };
+                    const rowActionProps = {
+                      onClick: () => onInspectSymbol(row.symbol),
+                      onKeyDown: (e: React.KeyboardEvent<HTMLTableRowElement>) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onInspectSymbol(row.symbol);
+                        }
+                      },
+                      tabIndex: 0,
+                    };
 
-                  if (!eligible || !k) {
+                    if (!eligible || !k) {
+                      return (
+                        <tr
+                          key={row.symbol}
+                          data-testid={`watchlist-stats-row-${row.symbol}`}
+                          {...rowActionProps}
+                          className="opacity-75 hover:bg-slate-50 dark:hover:bg-[#101725] cursor-pointer focus:outline-none focus:bg-slate-50 dark:focus:bg-[#101725]"
+                        >
+                          <td
+                            className="p-2 text-center"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              disabled
+                              aria-label={`Include ${row.symbol} (unavailable)`}
+                              className="accent-cyan-600"
+                            />
+                          </td>
+                          <td className="p-2 whitespace-nowrap">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">
+                              {row.symbol}{" "}
+                              <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                                {row.currency}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
+                              {row.name}
+                            </div>
+                          </td>
+                          <td
+                            colSpan={6}
+                            className="p-2 text-center font-mono text-[11px] text-slate-500 dark:text-slate-400"
+                          >
+                            {row.loading ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                                Loading 1D history…
+                              </span>
+                            ) : row.error ? (
+                              <span className="text-rose-600 dark:text-rose-400">
+                                {row.error}
+                              </span>
+                            ) : (
+                              `Insufficient 1D history (${row.closedCandleCount} closed bars)`
+                            )}
+                          </td>
+                          <td className="p-2 whitespace-nowrap">
+                            {row.loading ? (
+                              <span className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-mono text-[10px] text-slate-500">
+                                SCANNING
+                              </span>
+                            ) : row.error ? (
+                              <span className="px-1.5 py-0.5 rounded border border-rose-400 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/40 font-mono text-[10px] text-rose-700 dark:text-rose-300">
+                                FETCH ERROR
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded border border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 font-mono text-[10px] text-amber-700 dark:text-amber-300">
+                                {row.status?.label ?? "INSUFFICIENT"}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-2 text-right font-mono text-slate-400">
+                            —
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    const netTone =
+                      k.totalNetPnlDollars > 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : k.totalNetPnlDollars < 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-slate-900 dark:text-slate-100";
+                    const pctTone =
+                      k.returnOnPeakCapitalPct > 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : k.returnOnPeakCapitalPct < 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-slate-700 dark:text-slate-300";
+                    const vsTone =
+                      vsBh === null
+                        ? "text-slate-400"
+                        : vsBh > 0
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : vsBh < 0
+                            ? "text-rose-600 dark:text-rose-400"
+                            : "text-slate-700 dark:text-slate-300";
+
                     return (
                       <tr
                         key={row.symbol}
                         data-testid={`watchlist-stats-row-${row.symbol}`}
                         {...rowActionProps}
-                        className="opacity-75 hover:bg-slate-50 dark:hover:bg-[#101725] cursor-pointer focus:outline-none focus:bg-slate-50 dark:focus:bg-[#101725]"
+                        className={`${
+                          checked ? "" : "opacity-50"
+                        } hover:bg-slate-50 dark:hover:bg-[#101725] cursor-pointer transition-colors focus:outline-none focus:bg-slate-50 dark:focus:bg-[#101725]`}
                       >
                         <td
                           className="p-2 text-center"
@@ -967,9 +1110,11 @@ export function WatchlistStrategyStatsView({
                         >
                           <input
                             type="checkbox"
-                            disabled
-                            aria-label={`Include ${row.symbol} (unavailable)`}
-                            className="accent-cyan-600"
+                            checked={checked}
+                            onChange={() => toggleSymbol(row.symbol)}
+                            data-testid={`watchlist-stats-toggle-${row.symbol}`}
+                            aria-label={`Include ${row.symbol} in global stats`}
+                            className="accent-cyan-600 cursor-pointer"
                           />
                         </td>
                         <td className="p-2 whitespace-nowrap">
@@ -983,24 +1128,130 @@ export function WatchlistStrategyStatsView({
                             {row.name}
                           </div>
                         </td>
-                        <td
-                          colSpan={6}
-                          className="p-2 text-center font-mono text-[11px] text-slate-500 dark:text-slate-400"
-                        >
-                          {row.loading ? (
-                            <span className="inline-flex items-center gap-1.5">
-                              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-                              Loading 1D history…
-                            </span>
-                          ) : row.error ? (
-                            <span className="text-rose-600 dark:text-rose-400">
-                              {row.error}
-                            </span>
-                          ) : (
-                            `Insufficient 1D history (${row.closedCandleCount} closed bars)`
-                          )}
+                        <td className={`p-2 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${netTone}`}>
+                          {formatMoneyInCurrency(k.totalNetPnlDollars, row.currency, {
+                            signed: true,
+                          })}
+                        </td>
+                        <td className={`p-2 text-right font-mono tabular-nums whitespace-nowrap ${pctTone}`}>
+                          {formatSignedPercent(k.returnOnPeakCapitalPct)}
+                        </td>
+                        <td className="p-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                          {k.closedCohorts === 0 ? "—" : `${k.winRatePct.toFixed(1)}%`}
+                        </td>
+                        <td className="p-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                          {k.closedCohorts === 0
+                            ? "—"
+                            : k.profitFactor === null
+                              ? "∞"
+                              : k.profitFactor.toFixed(2)}
+                        </td>
+                        <td className="p-2 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                          {k.totalCohorts === 0
+                            ? "—"
+                            : k.maxDrawdownDollars < 0
+                              ? formatMoneyInCurrency(
+                                  k.maxDrawdownDollars,
+                                  row.currency,
+                                  { signed: true }
+                                )
+                              : formatMoneyInCurrency(0, row.currency)}
+                        </td>
+                        <td className="p-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                          {k.totalCohorts}{" "}
+                          <span className="text-slate-500 dark:text-slate-400">
+                            ({k.openCohorts} open)
+                          </span>
                         </td>
                         <td className="p-2 whitespace-nowrap">
+                          {row.status ? (
+                            <span
+                              className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium whitespace-nowrap ${statusPillClasses(row.status.code)}`}
+                            >
+                              {row.status.label}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className={`p-2 text-right font-mono tabular-nums whitespace-nowrap ${vsTone}`}>
+                          {vsBh === null
+                            ? "N/A"
+                            : formatMoneyInCurrency(vsBh, row.currency, {
+                                signed: true,
+                              })}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredAndSortedRows.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={10}
+                        className="p-6 text-center text-xs text-slate-500 dark:text-slate-400"
+                      >
+                        No assets match “{filterText}”.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div
+              data-testid="watchlist-stats-mobile-cards"
+              className="divide-y divide-slate-200 dark:divide-slate-800"
+            >
+              {filteredAndSortedRows.map((row) => {
+                const eligible = isEligibleSummary(row);
+                const checked = eligible && !excludedSymbols.has(row.symbol);
+                const k = row.kpis;
+                const vsBh = getAssetVsBuyHoldDelta(row);
+
+                const cardActionProps = {
+                  onClick: () => onInspectSymbol(row.symbol),
+                  onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onInspectSymbol(row.symbol);
+                    }
+                  },
+                  tabIndex: 0,
+                };
+
+                if (!eligible || !k) {
+                  return (
+                    <div
+                      key={row.symbol}
+                      data-testid={`watchlist-stats-row-${row.symbol}`}
+                      {...cardActionProps}
+                      className="p-3 opacity-80 space-y-2 cursor-pointer focus:outline-none focus:bg-slate-50 dark:focus:bg-[#101725]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <label
+                          className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled
+                            aria-label={`Include ${row.symbol} (unavailable)`}
+                            className="w-4 h-4 accent-cyan-600"
+                          />
+                        </label>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {row.symbol}{" "}
+                            <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                              {row.currency}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            {row.name}
+                          </div>
+                        </div>
+                        <div className="shrink-0">
                           {row.loading ? (
                             <span className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-mono text-[10px] text-slate-500">
                               SCANNING
@@ -1014,46 +1265,59 @@ export function WatchlistStrategyStatsView({
                               {row.status?.label ?? "INSUFFICIENT"}
                             </span>
                           )}
-                        </td>
-                        <td className="p-2 text-right font-mono text-slate-400">
-                          —
-                        </td>
-                      </tr>
-                    );
-                  }
+                        </div>
+                      </div>
+                      <div className="text-xs font-mono text-slate-500 dark:text-slate-400 pl-9 break-words">
+                        {row.loading ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                            Loading 1D history…
+                          </span>
+                        ) : row.error ? (
+                          <span className="text-rose-600 dark:text-rose-400">
+                            {row.error}
+                          </span>
+                        ) : (
+                          `Insufficient 1D history (${row.closedCandleCount} closed bars)`
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
 
-                  const netTone =
-                    k.totalNetPnlDollars > 0
+                const netTone =
+                  k.totalNetPnlDollars > 0
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : k.totalNetPnlDollars < 0
+                      ? "text-rose-600 dark:text-rose-400"
+                      : "text-slate-900 dark:text-slate-100";
+                const pctTone =
+                  k.returnOnPeakCapitalPct > 0
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : k.returnOnPeakCapitalPct < 0
+                      ? "text-rose-600 dark:text-rose-400"
+                      : "text-slate-700 dark:text-slate-300";
+                const vsTone =
+                  vsBh === null
+                    ? "text-slate-400"
+                    : vsBh > 0
                       ? "text-emerald-600 dark:text-emerald-400"
-                      : k.totalNetPnlDollars < 0
-                        ? "text-rose-600 dark:text-rose-400"
-                        : "text-slate-900 dark:text-slate-100";
-                  const pctTone =
-                    k.returnOnPeakCapitalPct > 0
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : k.returnOnPeakCapitalPct < 0
+                      : vsBh < 0
                         ? "text-rose-600 dark:text-rose-400"
                         : "text-slate-700 dark:text-slate-300";
-                  const vsTone =
-                    vsBh === null
-                      ? "text-slate-400"
-                      : vsBh > 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : vsBh < 0
-                          ? "text-rose-600 dark:text-rose-400"
-                          : "text-slate-700 dark:text-slate-300";
 
-                  return (
-                    <tr
-                      key={row.symbol}
-                      data-testid={`watchlist-stats-row-${row.symbol}`}
-                      {...rowActionProps}
-                      className={`${
-                        checked ? "" : "opacity-50"
-                      } hover:bg-slate-50 dark:hover:bg-[#101725] cursor-pointer transition-colors focus:outline-none focus:bg-slate-50 dark:focus:bg-[#101725]`}
-                    >
-                      <td
-                        className="p-2 text-center"
+                return (
+                  <div
+                    key={row.symbol}
+                    data-testid={`watchlist-stats-row-${row.symbol}`}
+                    {...cardActionProps}
+                    className={`p-3 space-y-2.5 cursor-pointer active:bg-slate-50 dark:active:bg-[#101725] focus:outline-none focus:bg-slate-50 dark:focus:bg-[#101725] ${
+                      checked ? "" : "opacity-55"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <label
+                        className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center shrink-0 cursor-pointer"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <input
@@ -1062,91 +1326,116 @@ export function WatchlistStrategyStatsView({
                           onChange={() => toggleSymbol(row.symbol)}
                           data-testid={`watchlist-stats-toggle-${row.symbol}`}
                           aria-label={`Include ${row.symbol} in global stats`}
-                          className="accent-cyan-600 cursor-pointer"
+                          className="w-4 h-4 accent-cyan-600 cursor-pointer"
                         />
-                      </td>
-                      <td className="p-2 whitespace-nowrap">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                      </label>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                           {row.symbol}{" "}
                           <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
                             {row.currency}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                           {row.name}
                         </div>
-                      </td>
-                      <td className={`p-2 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${netTone}`}>
-                        {formatMoneyInCurrency(k.totalNetPnlDollars, row.currency, {
-                          signed: true,
-                        })}
-                      </td>
-                      <td className={`p-2 text-right font-mono tabular-nums whitespace-nowrap ${pctTone}`}>
-                        {formatSignedPercent(k.returnOnPeakCapitalPct)}
-                      </td>
-                      <td className="p-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                        {k.closedCohorts === 0 ? "—" : `${k.winRatePct.toFixed(1)}%`}
-                      </td>
-                      <td className="p-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                        {k.closedCohorts === 0
-                          ? "—"
-                          : k.profitFactor === null
-                            ? "∞"
-                            : k.profitFactor.toFixed(2)}
-                      </td>
-                      <td className="p-2 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
-                        {k.totalCohorts === 0
-                          ? "—"
-                          : k.maxDrawdownDollars < 0
-                            ? formatMoneyInCurrency(
-                                k.maxDrawdownDollars,
-                                row.currency,
-                                { signed: true }
-                              )
-                            : formatMoneyInCurrency(0, row.currency)}
-                      </td>
-                      <td className="p-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                        {k.totalCohorts}{" "}
-                        <span className="text-slate-500 dark:text-slate-400">
-                          ({k.openCohorts} open)
+                      </div>
+                      {row.status && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium whitespace-nowrap shrink-0 ${statusPillClasses(row.status.code)}`}
+                        >
+                          {row.status.label}
                         </span>
-                      </td>
-                      <td className="p-2 whitespace-nowrap">
-                        {row.status ? (
-                          <span
-                            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium whitespace-nowrap ${statusPillClasses(row.status.code)}`}
-                          >
-                            {row.status.label}
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className={`p-2 text-right font-mono tabular-nums whitespace-nowrap ${vsTone}`}>
-                        {vsBh === null
-                          ? "N/A"
-                          : formatMoneyInCurrency(vsBh, row.currency, {
-                              signed: true,
-                            })}
-                      </td>
-                    </tr>
-                  );
-                })}
-                {filteredAndSortedRows.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={10}
-                      className="p-6 text-center text-xs text-slate-500 dark:text-slate-400"
-                    >
-                      No assets match “{filterText}”.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          <div className="px-4 py-2 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
-            Click any asset row to jump directly to its Terminal chart. Uncheck assets to exclude them from pooled global stats.
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-sans uppercase text-slate-500 dark:text-slate-400">
+                          Net PnL
+                        </div>
+                        <div className={`font-semibold break-words ${netTone}`}>
+                          {formatMoneyInCurrency(k.totalNetPnlDollars, row.currency, {
+                            signed: true,
+                          })}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-sans uppercase text-slate-500 dark:text-slate-400">
+                          PnL %
+                        </div>
+                        <div className={pctTone}>
+                          {formatSignedPercent(k.returnOnPeakCapitalPct)}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-sans uppercase text-slate-500 dark:text-slate-400">
+                          vs B&amp;H
+                        </div>
+                        <div className={`break-words ${vsTone}`}>
+                          {vsBh === null
+                            ? "N/A"
+                            : formatMoneyInCurrency(vsBh, row.currency, {
+                                signed: true,
+                              })}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-sans uppercase text-slate-500 dark:text-slate-400">
+                          Win Rate
+                        </div>
+                        <div className="text-slate-900 dark:text-slate-100">
+                          {k.closedCohorts === 0 ? "—" : `${k.winRatePct.toFixed(1)}%`}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-sans uppercase text-slate-500 dark:text-slate-400">
+                          Profit Factor
+                        </div>
+                        <div className="text-slate-900 dark:text-slate-100">
+                          {k.closedCohorts === 0
+                            ? "—"
+                            : k.profitFactor === null
+                              ? "∞"
+                              : k.profitFactor.toFixed(2)}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-sans uppercase text-slate-500 dark:text-slate-400">
+                          Max DD
+                        </div>
+                        <div className="text-rose-600 dark:text-rose-400 break-words">
+                          {k.totalCohorts === 0
+                            ? "—"
+                            : k.maxDrawdownDollars < 0
+                              ? formatMoneyInCurrency(
+                                  k.maxDrawdownDollars,
+                                  row.currency,
+                                  { signed: true }
+                                )
+                              : formatMoneyInCurrency(0, row.currency)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      {k.totalCohorts} trades ({k.openCohorts} open)
+                    </div>
+                  </div>
+                );
+              })}
+              {filteredAndSortedRows.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No assets match “{filterText}”.
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="px-3 md:px-4 py-2 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+            {isMobile
+              ? "Tap any card to jump directly to its Terminal chart. Use the checkbox to exclude from pooled global stats."
+              : "Click any asset row to jump directly to its Terminal chart. Uncheck assets to exclude them from pooled global stats."}
           </div>
         </div>
       )}
