@@ -36,6 +36,7 @@ interface SidebarAssetRowProps {
   onOpenStarPopover: (symbol: string, anchorEl: HTMLElement) => void;
   onOpenMembershipDialog?: (symbol: string) => void;
   registerRowEl?: (symbol: string, el: HTMLDivElement | null) => void;
+  isSheet?: boolean;
 }
 
 export function SidebarAssetRow({
@@ -58,6 +59,7 @@ export function SidebarAssetRow({
   onOpenStarPopover,
   onOpenMembershipDialog,
   registerRowEl,
+  isSheet = false,
 }: SidebarAssetRowProps) {
   const quote = row.quote;
   const isPositive = (quote?.change_percent ?? 0) >= 0;
@@ -77,10 +79,16 @@ export function SidebarAssetRow({
       : `Pin ${row.symbol}`;
 
   const rowAccentClasses = isActive
-    ? "bg-blue-500/[0.08] dark:bg-blue-500/[0.10] border-b-2 lg:border-b-0 lg:border-l-2 border-blue-600"
+    ? isSheet
+      ? "bg-blue-500/[0.08] dark:bg-blue-500/[0.10] border-l-2 border-blue-600"
+      : "bg-blue-500/[0.08] dark:bg-blue-500/[0.10] border-b-2 lg:border-b-0 lg:border-l-2 border-blue-600"
     : inPortfolio
-      ? "bg-amber-500/[0.04] dark:bg-amber-500/[0.06] border-b-2 lg:border-b-0 lg:border-l-2 border-amber-500/80 hover:bg-amber-500/[0.09]"
-      : "border-b-2 lg:border-b-0 lg:border-l-2 border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/40";
+      ? isSheet
+        ? "bg-amber-500/[0.04] dark:bg-amber-500/[0.06] border-l-2 border-amber-500/80 hover:bg-amber-500/[0.09]"
+        : "bg-amber-500/[0.04] dark:bg-amber-500/[0.06] border-b-2 lg:border-b-0 lg:border-l-2 border-amber-500/80 hover:bg-amber-500/[0.09]"
+      : isSheet
+        ? "border-l-2 border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/40"
+        : "border-b-2 lg:border-b-0 lg:border-l-2 border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/40";
 
   const showOverlayActions = hasPinAction || hasPortfolioAction;
   const showSubStrip =
@@ -91,8 +99,10 @@ export function SidebarAssetRow({
       ref={(el) => registerRowEl?.(row.symbol, el)}
       data-row-symbol={row.symbol}
       className={`group relative flex flex-col transition-colors ${
-        strategyEnabled ? "min-w-[225px]" : "min-w-[205px]"
-      } lg:min-w-0 lg:w-full ${rowAccentClasses} ${
+        isSheet
+          ? "w-full min-w-0"
+          : `${strategyEnabled ? "min-w-[225px]" : "min-w-[205px]"} lg:min-w-0 lg:w-full`
+      } ${rowAccentClasses} ${
         isFocused ? "ring-1 ring-inset ring-cyan-500/70" : ""
       }`}
     >
@@ -245,17 +255,21 @@ export function SidebarAssetRow({
       {showOverlayActions && (
         <div
           data-testid={`row-actions-${row.symbol}`}
-          className={`px-3 pb-2 -mt-0.5 flex items-center justify-end gap-1 lg:mt-0 lg:pb-0 lg:px-0 lg:absolute lg:right-2 lg:top-2.5 lg:pl-6 lg:py-0.5 lg:bg-gradient-to-l ${
-            isActive
-              ? "lg:from-[#eff6ff] lg:via-[#eff6ff]/95 lg:dark:from-[#172133] lg:dark:via-[#172133]/95"
-              : inPortfolio
-                ? "lg:from-[#fffbeb] lg:via-[#fffbeb]/95 lg:dark:from-[#1c1f28] lg:dark:via-[#1c1f28]/95"
-                : "lg:from-white lg:via-white/95 lg:dark:from-[#131b2b] lg:dark:via-[#131b2b]/95"
-          } lg:to-transparent transition-opacity ${
-            isFocused
-              ? "lg:opacity-100"
-              : "lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
-          }`}
+          className={
+            isSheet
+              ? "px-3 pb-2 -mt-0.5 flex items-center justify-end gap-1.5"
+              : `px-3 pb-2 -mt-0.5 flex items-center justify-end gap-1 lg:mt-0 lg:pb-0 lg:px-0 lg:absolute lg:right-2 lg:top-2.5 lg:pl-6 lg:py-0.5 lg:bg-gradient-to-l ${
+                  isActive
+                    ? "lg:from-[#eff6ff] lg:via-[#eff6ff]/95 lg:dark:from-[#172133] lg:dark:via-[#172133]/95"
+                    : inPortfolio
+                      ? "lg:from-[#fffbeb] lg:via-[#fffbeb]/95 lg:dark:from-[#1c1f28] lg:dark:via-[#1c1f28]/95"
+                      : "lg:from-white lg:via-white/95 lg:dark:from-[#131b2b] lg:dark:via-[#131b2b]/95"
+                } lg:to-transparent transition-opacity ${
+                  isFocused
+                    ? "lg:opacity-100"
+                    : "lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
+                }`
+          }
         >
           {hasPinAction && (
             <button
@@ -272,14 +286,16 @@ export function SidebarAssetRow({
                   onTogglePin?.(row.symbol);
                 }
               }}
-              className={`relative w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
+              className={`relative ${
+                isSheet ? "min-w-[44px] min-h-[44px]" : "w-7 h-7"
+              } rounded-md border flex items-center justify-center transition-colors ${
                 starFilled
                   ? "border-cyan-500/60 bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 hover:bg-cyan-500/25"
                   : "border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-slate-500 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-300 hover:border-cyan-500/60"
               }`}
             >
               <Star
-                className="w-3.5 h-3.5"
+                className={isSheet ? "w-4 h-4" : "w-3.5 h-3.5"}
                 fill={starFilled ? "currentColor" : "none"}
               />
               {useSmartPopover && memberLists.length > 1 && (
@@ -308,13 +324,15 @@ export function SidebarAssetRow({
                   : `Add position rule to Portfolio`
               }
               onClick={() => onOpenMembershipDialog?.(row.symbol)}
-              className={`relative w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
+              className={`relative ${
+                isSheet ? "min-w-[44px] min-h-[44px]" : "w-7 h-7"
+              } rounded-md border flex items-center justify-center transition-colors ${
                 inPortfolio
                   ? "border-amber-500/60 bg-amber-500/20 text-amber-700 dark:text-amber-300 hover:bg-amber-500/30"
                   : "border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-slate-500 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-300 hover:border-amber-500/60"
               }`}
             >
-              <Briefcase className="w-3.5 h-3.5" />
+              <Briefcase className={isSheet ? "w-4 h-4" : "w-3.5 h-3.5"} />
               {!inPortfolio && (
                 <Plus
                   className="w-2.5 h-2.5 absolute -bottom-0.5 -right-0.5 rounded-full bg-white dark:bg-[#131b2b] text-amber-600 dark:text-amber-400"
