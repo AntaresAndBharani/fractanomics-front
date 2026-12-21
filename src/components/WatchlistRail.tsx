@@ -250,6 +250,15 @@ export function WatchlistRail({
     }
   }, [activeTab]);
 
+  // Clear a stale drill-down breadcrumb when the parent moves off Stocks directly
+  // (e.g. selecting a search result switches to "pinned"), so re-entering Stocks
+  // later does not show an outdated "Back to <Origin>" header.
+  useEffect(() => {
+    if (activeTab !== "stocks") {
+      setDrillDownOrigin(null);
+    }
+  }, [activeTab]);
+
   const selectedStockIndex = controlledStockIndex ?? internalStockIndex;
   const setSelectedStockIndex = (idxSym: string) => {
     setFocusedSymbol(null);
