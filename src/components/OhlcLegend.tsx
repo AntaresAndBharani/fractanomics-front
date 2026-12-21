@@ -130,7 +130,7 @@ export function OhlcLegend({
   return (
     <div
       data-testid="ohlc-legend"
-      className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-1.5 text-xs font-mono tabular-nums"
+      className="px-3 sm:px-4 py-1.5 sm:py-2 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-mono tabular-nums"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -224,7 +224,7 @@ export function OhlcLegend({
                 "text-indigo-600 dark:text-indigo-400"
               )}
           </div>
-          <span className="text-slate-500 dark:text-slate-400">
+          <span className="hidden sm:inline text-slate-500 dark:text-slate-400">
             {normStdDev === "off"
               ? "OHLC4 / SMA(OHLC4, N) • Linear"
               : `OHLC4 / SMA(OHLC4, N) • ±${normStdDev}σ log-band`}
@@ -260,7 +260,7 @@ export function OhlcLegend({
                 "text-indigo-600 dark:text-indigo-400"
               )}
           </div>
-          <span className="text-slate-500 dark:text-slate-400">
+          <span className="hidden sm:inline text-slate-500 dark:text-slate-400">
             {maSpeedAvgOverride === null
               ? "ΔSMA(OHLC4, N) • Avg: Match MA • Linear"
               : `ΔSMA(OHLC4, N) • Avg: ${maSpeedAvgOverride} bars • Linear`}

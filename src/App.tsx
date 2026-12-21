@@ -1554,10 +1554,10 @@ export function App() {
 
   const chartStageHeight =
     activeSubPaneCount >= 2
-      ? "h-[640px] sm:h-[740px]"
+      ? "h-[520px] sm:h-[740px]"
       : activeSubPaneCount === 1
-        ? "h-[520px] sm:h-[600px]"
-        : "h-[380px] sm:h-[440px]";
+        ? "h-[440px] sm:h-[600px]"
+        : "h-[340px] sm:h-[440px]";
 
   const comparatorHref = useMemo(
     () => buildLocationHref("comparator", comparator, catalogSymbols),

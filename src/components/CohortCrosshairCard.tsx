@@ -209,7 +209,7 @@ export function CohortCrosshairCard({
       {showCard && displayedCohort && (
         <div
           data-testid="mobile-cohort-readout"
-          className="pointer-events-auto md:hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-[#131b2b]/95 px-2.5 py-1.5 shadow flex items-center justify-between gap-2 text-xs font-mono tabular-nums"
+          className="pointer-events-auto md:hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-[#131b2b]/95 pl-3 pr-1 py-1 shadow flex items-center justify-between gap-2 text-xs font-mono tabular-nums"
         >
           <span className="truncate text-slate-800 dark:text-slate-100">
             <strong className="text-cyan-700 dark:text-cyan-300">{displayedCohort.id}</strong>{" "}
@@ -223,10 +223,43 @@ export function CohortCrosshairCard({
               onClearInspection();
             }}
             aria-label="Clear mobile cohort readout"
-            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            className="min-w-[44px] min-h-[44px] rounded-md flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {showCard && !displayedCohort && showClusterList && (
+        <div
+          data-testid="mobile-cohort-cluster-readout"
+          className="pointer-events-auto md:hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-[#131b2b]/95 px-2.5 py-2 shadow space-y-1.5 text-xs font-mono tabular-nums"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-sans font-semibold text-slate-900 dark:text-slate-100">
+              {inspectedEvents.length} Signals on {inspectedBarIsoDate}
+            </span>
+            <button
+              type="button"
+              onClick={onClearInspection}
+              aria-label="Clear mobile cohort cluster"
+              className="min-w-[44px] min-h-[44px] -my-2 -mr-1.5 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-0.5">
+            {inspectedEvents.map((evt, idx) => (
+              <button
+                key={`${evt.cohortId}-${evt.kind}-${idx}`}
+                type="button"
+                onClick={() => onFocusCohort(evt.cohortId)}
+                className="shrink-0 min-h-[40px] px-2.5 rounded-md border border-cyan-500/40 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-200 font-medium"
+              >
+                {evt.cohortId} • {evt.kind.toUpperCase()}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>
