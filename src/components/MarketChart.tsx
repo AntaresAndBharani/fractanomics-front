@@ -1106,7 +1106,7 @@ export function MarketChart({
 
   return (
     <div className="relative w-full h-full">
-      <div ref={containerRef} data-testid="market-chart-canvas" className="w-full h-full" />
+      <div ref={containerRef} data-testid="market-chart-canvas" className="w-full h-full touch-pan-y" />
       {showRegimePill && strategySimulation && (
         <div
           data-testid="norm200-regime-badge"

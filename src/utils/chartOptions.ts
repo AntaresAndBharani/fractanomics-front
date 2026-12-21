@@ -117,5 +117,16 @@ export function getBaseChartOptions(
     crosshair: {
       mode: CrosshairMode.Normal,
     },
+    handleScroll: {
+      mouseWheel: true,
+      pressedMouseMove: true,
+      horzTouchDrag: true,
+      vertTouchDrag: false,
+    },
+    handleScale: {
+      axisPressedMouseMove: true,
+      mouseWheel: true,
+      pinch: true,
+    },
   };
 }

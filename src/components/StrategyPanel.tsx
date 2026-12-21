@@ -439,7 +439,7 @@ export function StrategyPanel({
                     setEditingStartDate(false);
                   }
                 }}
-                className="px-2 py-0.5 rounded border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-[11px] tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none"
+                className="px-2 py-0.5 rounded border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-base md:text-[11px] tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none"
               />
               {(hasCustomStart || startDateDraft !== "") && (
                 <button
@@ -537,7 +537,7 @@ export function StrategyPanel({
                     setEditingAlloc(false);
                   }
                 }}
-                className="w-24 px-2 py-1 rounded border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-xs tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none"
+                className="w-24 px-2 py-1 rounded border border-cyan-500 bg-white dark:bg-[#0b0f17] font-mono text-base md:text-xs tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none"
               />
             </div>
           ) : (

@@ -104,16 +104,18 @@ export function ChartHeader({
   const displayCurrency = propCurrency ?? instrument?.currency ?? "USD";
 
   return (
-    <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+    <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {symbol}
           </h2>
           {instrument?.name && (
-            <span className="text-sm text-slate-500 dark:text-slate-400">{instrument.name}</span>
+            <span className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 truncate max-w-[180px] sm:max-w-none">
+              {instrument.name}
+            </span>
           )}
-          <span className="px-2 py-0.5 rounded text-xs font-mono border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+          <span className="hidden sm:inline-block px-2 py-0.5 rounded text-xs font-mono border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
             {feedLabel} • {tickerLabel}
           </span>
           <span
@@ -163,11 +165,11 @@ export function ChartHeader({
           )}
         </div>
 
-        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-          <span>{displayCategory}</span>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-0.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+          <span className="hidden sm:inline">{displayCategory}</span>
           {historySpan && (
             <span>
-              History:{" "}
+              <span className="hidden sm:inline">History: </span>
               <strong className="text-slate-900 dark:text-slate-100">{historySpan}</strong> (
               {candles.length.toLocaleString("en-US")} bars)
             </span>
@@ -175,7 +177,7 @@ export function ChartHeader({
           {highRange !== null && lowRange !== null && (
             <>
               <span>
-                All-Time H:{" "}
+                <span className="hidden sm:inline">All-Time </span>H:{" "}
                 <strong className="text-slate-900 dark:text-slate-100">
                   {formatPrice(highRange, decimals)}
                 </strong>
@@ -191,11 +193,11 @@ export function ChartHeader({
         </div>
       </div>
 
-      <div className="flex items-baseline gap-3 font-mono tabular-nums">
+      <div className="flex flex-wrap items-baseline gap-2 sm:gap-3 font-mono tabular-nums">
         <div className="flex items-baseline gap-1.5">
           <span
             data-testid="active-price"
-            className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
+            className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
           >
             {formatPrice(price, decimals)}
           </span>

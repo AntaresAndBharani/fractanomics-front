@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import { useIsMobile } from "../hooks/useIsMobile";
 import {
   DEFAULT_STD_DEV_OPTION,
   MA_SPEED_AVG_LIMITS,
@@ -10,6 +12,7 @@ import {
   type PriceScaleModeOption,
   type StdDevOption,
 } from "../types/market";
+import { ChartControlsSheet } from "./ChartControlsSheet";
 import { StdDevSelector } from "./StdDevSelector";
 
 interface ChartToolbarProps {
@@ -89,6 +92,8 @@ export function ChartToolbar({
   onOpenMaSpeedGuide,
   strategyControl,
 }: ChartToolbarProps) {
+  const isMobile = useIsMobile();
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [prevAvgOverride, setPrevAvgOverride] = useState<number | null>(
     maSpeedAvgOverride
   );
@@ -168,6 +173,122 @@ export function ChartToolbar({
     { period: 200, active: showMaSpeed && showMaSpeed200, borderClass: "border-orange-500" },
     { period: 1000, active: showMaSpeed && showMaSpeed1000, borderClass: "border-indigo-500" },
   ];
+
+  const activeIndicatorCount =
+    (showVolume ? 1 : 0) +
+    (showSma20 ? 1 : 0) +
+    (showEma50 ? 1 : 0) +
+    (showSma200 ? 1 : 0) +
+    (showSma1000 ? 1 : 0) +
+    (showIndexNorm ? 1 : 0) +
+    (showMaSpeed ? 1 : 0);
+
+  if (isMobile) {
+    return (
+      <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] divide-y divide-slate-200/70 dark:divide-slate-800/70">
+        {/* Compact Row 1: Horizontally scrollable timeframes + All */}
+        <div className="px-2.5 py-1.5 flex items-center gap-1.5">
+          <div
+            className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto whitespace-nowrap thin-scrollbar"
+            role="group"
+            aria-label="Timeframe selector"
+          >
+            {SUPPORTED_INTERVALS.map((tf) => {
+              const active = tf === interval;
+              return (
+                <button
+                  key={tf}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onIntervalChange(tf)}
+                  className={`shrink-0 min-h-[38px] px-2.5 rounded-md text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {tf}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={onFitAll}
+            aria-label="Fit entire asset history"
+            className="shrink-0 min-h-[38px] px-3 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-700 dark:text-slate-200 text-xs font-semibold"
+          >
+            All
+          </button>
+        </div>
+
+        {/* Compact Row 2: Indicators Sheet Trigger + Strategy Control */}
+        <div className="px-2.5 py-1.5 flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="mobile-chart-controls-btn"
+            aria-haspopup="dialog"
+            aria-expanded={controlsOpen}
+            onClick={() => setControlsOpen(true)}
+            className="flex-1 min-w-0 min-h-[44px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-800 dark:text-slate-100 text-xs font-medium flex items-center justify-between gap-2"
+          >
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Indicators</span>
+            </span>
+            <span className="font-mono text-[11px] text-blue-600 dark:text-blue-400 shrink-0">
+              {activeIndicatorCount} on
+            </span>
+          </button>
+
+          {strategyControl && (
+            <div className="shrink-0 flex items-center">{strategyControl}</div>
+          )}
+        </div>
+
+        <ChartControlsSheet
+          open={controlsOpen}
+          onClose={() => setControlsOpen(false)}
+          priceScaleMode={priceScaleMode}
+          onPriceScaleModeChange={onPriceScaleModeChange}
+          chartType={chartType}
+          onChartTypeChange={onChartTypeChange}
+          showVolume={showVolume}
+          onToggleVolume={onToggleVolume}
+          showSma20={showSma20}
+          onToggleSma20={onToggleSma20}
+          showEma50={showEma50}
+          onToggleEma50={onToggleEma50}
+          showSma200={showSma200}
+          onToggleSma200={onToggleSma200}
+          showSma1000={showSma1000}
+          onToggleSma1000={onToggleSma1000}
+          showIndexNorm={showIndexNorm}
+          onToggleIndexNorm={onToggleIndexNorm}
+          showNorm50={showNorm50}
+          showNorm200={showNorm200}
+          showNorm1000={showNorm1000}
+          onToggleNormPeriod={onToggleNormPeriod}
+          normStdDev={normStdDev}
+          onNormStdDevChange={onNormStdDevChange}
+          showMaSpeed={showMaSpeed}
+          onToggleMaSpeed={onToggleMaSpeed}
+          showMaSpeed50={showMaSpeed50}
+          showMaSpeed200={showMaSpeed200}
+          showMaSpeed1000={showMaSpeed1000}
+          onToggleMaSpeedPeriod={onToggleMaSpeedPeriod}
+          maSpeedAvgOverride={maSpeedAvgOverride}
+          avgDraft={avgDraft}
+          avgError={avgError}
+          onAvgDraftChange={handleAvgDraftChange}
+          onSelectMatchMa={handleSelectMatchMa}
+          onSelectAvgPreset={handleSelectAvgPreset}
+          onOpenGuide={onOpenGuide}
+          onOpenMaSpeedGuide={onOpenMaSpeedGuide}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] divide-y divide-slate-200/70 dark:divide-slate-800/70">
