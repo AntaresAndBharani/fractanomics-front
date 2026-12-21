@@ -26,6 +26,10 @@ import {
   type StockSignalFilter,
   type WatchlistTab,
 } from "./components/WatchlistRail";
+import {
+  SIDEBAR_STATE_STORAGE_KEY,
+  isValidWatchlistTab,
+} from "./components/sidebar/types";
 import { WatchlistManagerModal } from "./components/WatchlistManagerModal";
 import { WatchlistStrategyStatsView } from "./components/WatchlistStrategyStatsView";
 import { STOCK_PAGE_SIZE, buildConstituentsByIndex } from "./utils/stockIndices";
@@ -135,12 +139,45 @@ export function App() {
       customInstruments: pinnedWatchlistRef.current.customInstruments,
     }),
   });
-  const [watchlistTab, setWatchlistTab] = useState<WatchlistTab>("pinned");
+  const [watchlistTab, setWatchlistTab] = useState<WatchlistTab>(() => {
+    if (typeof window === "undefined") return "pinned";
+    try {
+      const raw = window.localStorage.getItem(SIDEBAR_STATE_STORAGE_KEY);
+      if (!raw) return "pinned";
+      const parsed = JSON.parse(raw) as { tab?: unknown };
+      return isValidWatchlistTab(parsed?.tab) ? parsed.tab : "pinned";
+    } catch {
+      return "pinned";
+    }
+  });
   const [watchlistManagerState, setWatchlistManagerState] = useState<{
     open: boolean;
     mode: "manage" | "create";
   }>({ open: false, mode: "manage" });
-  const [selectedStockIndex, setSelectedStockIndex] = useState("US500");
+  const [selectedStockIndex, setSelectedStockIndex] = useState<string>(() => {
+    if (typeof window === "undefined") return "US500";
+    try {
+      const raw = window.localStorage.getItem(SIDEBAR_STATE_STORAGE_KEY);
+      if (!raw) return "US500";
+      const parsed = JSON.parse(raw) as { stockIndex?: unknown };
+      if (typeof parsed?.stockIndex !== "string") return "US500";
+      const candidate = parsed.stockIndex.trim().toUpperCase();
+      return /^[A-Z0-9^._-]{1,16}$/.test(candidate) ? candidate : "US500";
+    } catch {
+      return "US500";
+    }
+  });
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_STATE_STORAGE_KEY,
+        JSON.stringify({ tab: watchlistTab, stockIndex: selectedStockIndex })
+      );
+    } catch {
+      // Ignore storage quota or private browsing errors
+    }
+  }, [watchlistTab, selectedStockIndex]);
   const [stockPage, setStockPage] = useState(0);
   const [stockSignalFilter, setStockSignalFilter] =
     useState<StockSignalFilter>("all");
@@ -150,6 +187,20 @@ export function App() {
     () => buildConstituentsByIndex(knownCatalog),
     [knownCatalog]
   );
+
+  useEffect(() => {
+    if (constituentsByIndex.size === 0) return;
+    if (!constituentsByIndex.has(selectedStockIndex.toUpperCase())) {
+      const fallback = constituentsByIndex.has("US500")
+        ? "US500"
+        : [...constituentsByIndex.keys()][0];
+      if (fallback) {
+        setSelectedStockIndex(fallback);
+        setStockPage(0);
+        setStockSignalFilter("all");
+      }
+    }
+  }, [constituentsByIndex, selectedStockIndex]);
 
   const handleViewIndexStocks = useCallback((indexSymbol: string) => {
     setSelectedStockIndex(indexSymbol.toUpperCase());
@@ -467,6 +518,7 @@ export function App() {
       void ensureMarketQuotes([clean]);
       setActiveSymbol(clean);
       setWatchlistTab("pinned");
+      setStockSignalFilter("all");
       if (terminalView === "portfolio" || terminalView === "watchlist-stats") {
         setTerminalView("chart");
       }
@@ -481,6 +533,34 @@ export function App() {
       setActiveSymbol,
       terminalView,
       setTerminalView,
+    ]
+  );
+
+  const handleStarSearchResult = useCallback(
+    (item: SearchResultItem) => {
+      const nextCustom = registerNonCuratedMeta(item);
+      const clean = item.symbol.trim().toUpperCase();
+      const targetId =
+        watchlistTab === "pinned"
+          ? pinnedWatchlist.activeWatchlist.id
+          : pinnedWatchlist.defaultWatchlist.id;
+      const res = pinnedWatchlist.addSymbolToWatchlist(targetId, clean, item);
+      if (res.ok) {
+        syncWatchlists(res.watchlists, nextCustom);
+      } else if (nextCustom) {
+        void portfolioSync.updateWorkspacePrefs({
+          customInstruments: nextCustom,
+        });
+      }
+      void ensureMarketQuotes([clean]);
+    },
+    [
+      registerNonCuratedMeta,
+      watchlistTab,
+      pinnedWatchlist,
+      syncWatchlists,
+      portfolioSync,
+      ensureMarketQuotes,
     ]
   );
 
@@ -564,6 +644,20 @@ export function App() {
 
   const [membershipDialogSymbol, setMembershipDialogSymbol] = useState<string | null>(
     null
+  );
+  const handleAddSearchResultToPortfolio = useCallback(
+    (item: SearchResultItem) => {
+      const nextCustom = registerNonCuratedMeta(item);
+      const clean = item.symbol.trim().toUpperCase();
+      if (nextCustom) {
+        void portfolioSync.updateWorkspacePrefs({
+          customInstruments: nextCustom,
+        });
+      }
+      void ensureMarketQuotes([clean]);
+      setMembershipDialogSymbol(clean);
+    },
+    [registerNonCuratedMeta, portfolioSync, ensureMarketQuotes]
   );
   const [pairModalOpen, setPairModalOpen] = useState<boolean>(false);
   const [dialogCandles1D, setDialogCandles1D] = useState<readonly Candle[]>([]);
@@ -1573,11 +1667,18 @@ export function App() {
                     : "watchlist-stats"
                 )
               }
-              escapeDisabled={infoDrawerOpen || watchlistManagerState.open}
+              escapeDisabled={Boolean(
+                membershipDialogSymbol ||
+                  pairModalOpen ||
+                  infoDrawerOpen ||
+                  watchlistManagerState.open
+              )}
               activeTab={watchlistTab}
               onTabChange={setWatchlistTab}
               onTogglePin={handleTogglePin}
               onSelectSearchResult={handleWatchlistSearchSelect}
+              onStarSearchResult={handleStarSearchResult}
+              onAddSearchResultToPortfolio={handleAddSearchResultToPortfolio}
               onRestoreCore5={handleRestoreCore5}
               activeSymbol={activeSymbol}
               loading={marketsLoading}

@@ -149,7 +149,7 @@ export function WatchlistStarPopover({
               width: "280px",
             }
       }
-      className={`z-30 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden ${
+      className={`z-30 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-700/90 shadow-2xl flex flex-col overflow-hidden ${
         isMobile
           ? "w-full rounded-t-2xl max-h-[82vh] p-4 pb-6 gap-3"
           : "rounded-xl max-h-[380px] p-3 gap-2.5"
@@ -169,7 +169,7 @@ export function WatchlistStarPopover({
         </button>
       </div>
 
-      <div className="space-y-1 overflow-y-auto flex-1 pr-0.5">
+      <div className="space-y-1 overflow-y-auto thin-scrollbar flex-1 pr-0.5">
         {watchlists.map((wl) => {
           const checked = wl.symbols.includes(symbol);
           const isFull = !checked && wl.symbols.length >= MAX_WATCHLIST_SYMBOLS;

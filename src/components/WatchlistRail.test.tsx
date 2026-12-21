@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -173,14 +174,19 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("watchlist-strategy-US500")).toHaveTextContent("PRIMED (< -1σ)");
+      const us500 = screen.getByTestId("watchlist-strategy-US500");
+      expect(us500).toHaveTextContent("PRIMED");
+      expect(within(us500).getByTitle("PRIMED (< -1σ)")).toBeInTheDocument();
     });
     await waitFor(() => {
-      expect(screen.getByTestId("watchlist-strategy-US100")).toHaveTextContent("1D UNAVAILABLE");
+      expect(screen.getByTestId("watchlist-strategy-US100")).toHaveTextContent("1D N/A");
     });
-    expect(screen.getByTestId("watchlist-strategy-XAUUSD")).toHaveTextContent("NEEDS 200+ BARS");
+    const xau = screen.getByTestId("watchlist-strategy-XAUUSD");
+    expect(xau).toHaveTextContent("< 200D");
+    expect(within(xau).getByTitle("NEEDS 200+ BARS")).toBeInTheDocument();
     const waitingContainer = screen.getByTestId("watchlist-strategy-XAGUSD");
-    const waitingPill = within(waitingContainer).getByText("WAIT SPEED200");
+    const waitingPill = within(waitingContainer).getByText("WAIT SPD");
+    expect(waitingPill).toHaveAttribute("title", "WAIT SPEED200");
     expect(waitingPill.className).toContain("text-violet-700");
     expect(screen.getByTestId("watchlist-strategy-BTCUSD")).toHaveTextContent("FLAT");
 
@@ -273,8 +279,11 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     );
 
     expect(screen.getByTestId("watchlist-tab-pinned")).toHaveTextContent("Pinned (1)");
-    expect(screen.getByTestId("watchlist-tab-indices")).toHaveTextContent("Indices (2)");
-    expect(screen.getByTestId("watchlist-tab-commodities")).toHaveTextContent("Commodities (1)");
+
+    // Open Markets scope -> reveals Indices & Commodities primary chips
+    await user.click(screen.getByTestId("sidebar-scope-markets"));
+    expect(screen.getByTestId("watchlist-tab-indices")).toHaveAttribute("title", "Indices (2)");
+    expect(screen.getByTestId("watchlist-tab-commodities")).toHaveAttribute("title", "Commodities (1)");
 
     // Switch to Indices tab -> reveals IBEX35 with EUR badge and sibling Star button
     await user.click(screen.getByTestId("watchlist-tab-indices"));
@@ -477,7 +486,8 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     await user.click(viewBtn);
     expect(onViewIndexStocks).toHaveBeenCalledWith("US500");
 
-    // Switch to Stocks tab
+    // Switch to Markets -> Stocks tab
+    await user.click(screen.getByTestId("sidebar-scope-markets"));
     await user.click(screen.getByTestId("watchlist-tab-stocks"));
     expect(screen.getByTestId("stocks-index-select")).toBeInTheDocument();
     expect(screen.getByTestId("strategy-scan-progress")).toHaveTextContent("Scanning 20/45...");
@@ -583,32 +593,94 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
       />
     );
 
-    // Switcher bar and active tab label
+    // Switcher bar and active watchlist label
     expect(screen.getByTestId("watchlist-switcher-bar")).toBeInTheDocument();
-    expect(screen.getByTestId("watchlist-tab-pinned")).toHaveTextContent("Pinned (2)");
+    expect(screen.getByTestId("watchlist-selector")).toHaveTextContent("Pinned");
+    expect(screen.getByTestId("watchlist-selector")).toHaveTextContent("(2)");
 
     // XAUUSD belongs to 2 watchlists -> displays numeric badge
     expect(screen.getByTestId("pin-count-XAUUSD")).toHaveTextContent("2");
 
     // Clicking star opens Smart Star popover instead of 1-click toggle
+    // First focus a row via keyboard so focusedSymbol is set
+    const onSelectSymbolMock = vi.fn();
+    expect(screen.getByTestId("row-actions-XAUUSD").className).toContain("lg:absolute");
+    expect(screen.getByTestId("row-actions-XAUUSD").className).not.toMatch(/(^|\s)absolute(\s|$)/);
+
+    const onQuickCreateMock = vi.fn(() => ({ ok: true }));
+    rerender(
+      <WatchlistRail
+        instruments={[
+          {
+            symbol: "US500",
+            name: "S&P 500",
+            category: "US Equities",
+            provider: "yahoo",
+            upstream_symbol: "^GSPC",
+            decimals: 2,
+            currency: "USD",
+            price: 6050,
+            change: 15,
+            change_percent: 0.25,
+            updated_at: "2026-12-16T00:00:00Z",
+            stale: false,
+          },
+          {
+            symbol: "XAUUSD",
+            name: "Gold",
+            category: "Precious Metals",
+            provider: "yahoo",
+            upstream_symbol: "GC=F",
+            decimals: 2,
+            currency: "USD",
+            price: 2650,
+            change: 5,
+            change_percent: 0.19,
+            updated_at: "2026-12-16T00:00:00Z",
+            stale: false,
+          },
+        ]}
+        catalog={catalog}
+        watchlists={watchlists}
+        activeWatchlistId="default"
+        onSelectWatchlist={onSelectWatchlist}
+        onToggleSymbolInWatchlist={onToggleSymbolInWatchlist}
+        onQuickCreateWatchlistWithSymbol={onQuickCreateMock}
+        onOpenWatchlistManager={onOpenWatchlistManager}
+        onOpenWatchlistStats={onOpenWatchlistStats}
+        activeSymbol="US500"
+        loading={false}
+        error={null}
+        onSelectSymbol={onSelectSymbolMock}
+      />
+    );
+    await user.keyboard("/");
+    await user.keyboard("{ArrowDown}");
     await user.click(screen.getByTestId("pin-toggle-XAUUSD"));
     expect(screen.getByRole("dialog", { name: /Assign XAUUSD to watchlists/i })).toBeInTheDocument();
+    await user.type(screen.getByTestId("star-popover-new-input"), "Swing{Enter}");
+    expect(onQuickCreateMock).toHaveBeenCalledWith("Swing", "XAUUSD");
+    expect(onSelectSymbolMock).not.toHaveBeenCalled();
+
     await user.click(screen.getByTestId("star-popover-item-metals"));
     expect(onToggleSymbolInWatchlist).toHaveBeenCalledWith("metals", "XAUUSD");
+    await user.keyboard("{Escape}");
 
-    // Switcher dropdown selects another watchlist
-    await user.selectOptions(screen.getByTestId("watchlist-selector"), "empty-wl");
+    // Switcher popover selects another watchlist
+    await user.click(screen.getByTestId("watchlist-selector"));
+    await user.click(screen.getByTestId("watchlist-option-empty-wl"));
     expect(onSelectWatchlist).toHaveBeenCalledWith("empty-wl");
 
-    // Manage button opens manager modal
+    // Manage button inside popover opens manager modal
+    await user.click(screen.getByTestId("watchlist-selector"));
     await user.click(screen.getByTestId("watchlist-manage-btn"));
     expect(onOpenWatchlistManager).toHaveBeenCalledWith("manage");
 
-    // Stats button opens Watchlist Strategy Stats view
+    // Stats button remains visible in Watchlists header and opens Watchlist Strategy Stats view
     await user.click(screen.getByTestId("watchlist-stats-btn"));
     expect(onOpenWatchlistStats).toHaveBeenCalledTimes(1);
 
-    // Empty custom watchlist displays custom empty state without Restore Core 5
+    // Empty custom watchlist displays custom empty state with Search CTA and without Restore Core 5
     rerender(
       <WatchlistRail
         instruments={[]}
@@ -624,8 +696,202 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
         onSelectSymbol={vi.fn()}
       />
     );
-    expect(screen.getByTestId("watchlist-tab-pinned")).toHaveTextContent("Ideas (0)");
+    expect(screen.getByTestId("watchlist-selector")).toHaveTextContent("Ideas");
+    expect(screen.getByTestId("watchlist-selector")).toHaveTextContent("(0)");
     expect(screen.getByTestId("watchlist-empty-state")).toHaveTextContent("Ideas is empty");
+    expect(screen.getByRole("button", { name: /Search assets to add/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Restore Core 5/i })).not.toBeInTheDocument();
+  });
+
+  it("supports universal signal filter on Watchlists, keyboard nav without eager fetch, Scoped + Everywhere search with Retry and remote actions, and constituent drill-down", async () => {
+    const user = userEvent.setup();
+    const onSelectSymbol = vi.fn();
+    const onStarSearchResult = vi.fn();
+    const onAddSearchResultToPortfolio = vi.fn();
+    const onSelectSearchResult = vi.fn();
+
+    let searchAttempts = 0;
+    const fetchMock = vi.fn(() => {
+      searchAttempts += 1;
+      if (searchAttempts === 1) {
+        return Promise.resolve(new Response("Upstream error", { status: 502 }));
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            query: "TSLA",
+            count: 1,
+            results: [
+              {
+                symbol: "TSLA",
+                name: "Tesla Inc.",
+                category: "Equity",
+                group: "stocks",
+                asset_class: "equity",
+                currency: "USD",
+                decimals: 2,
+                provider: "yahoo",
+                upstream_symbol: "TSLA",
+                curated: false,
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const catalog = [
+      {
+        symbol: "US500",
+        name: "S&P 500",
+        category: "US Equities",
+        group: "indices" as const,
+        asset_class: "equity_index" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "^GSPC",
+      },
+      {
+        symbol: "BTCUSD",
+        name: "Bitcoin",
+        category: "Crypto",
+        group: "crypto" as const,
+        asset_class: "crypto_spot" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "binance",
+        upstream_symbol: "BTCUSDT",
+      },
+      {
+        symbol: "AAPL",
+        name: "Apple Inc.",
+        category: "United States Equity",
+        group: "stocks" as const,
+        asset_class: "equity" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "AAPL",
+        indices: ["US500"],
+      },
+    ];
+
+    function DrillDownWrapper() {
+      const [tab, setTab] = useState<"pinned" | "stocks" | "portfolio" | "indices" | "commodities" | "etfs" | "crypto" | "crypto_etfs">("pinned");
+      const [idx, setIdx] = useState("US500");
+      return (
+        <WatchlistRail
+          instruments={[]}
+          catalog={catalog}
+          pinnedSymbols={["US500", "BTCUSD"]}
+          activeTab={tab}
+          onTabChange={setTab}
+          selectedStockIndex={idx}
+          onSelectStockIndex={setIdx}
+          onViewIndexStocks={(s) => {
+            setIdx(s);
+            setTab("stocks");
+          }}
+          activeSymbol="US500"
+          loading={false}
+          error={null}
+          onSelectSymbol={onSelectSymbol}
+          onSelectSearchResult={onSelectSearchResult}
+          onStarSearchResult={onStarSearchResult}
+          onAddSearchResultToPortfolio={onAddSearchResultToPortfolio}
+          strategyEnabled={true}
+          strategyEntries={{
+            US500: {
+              loading: false,
+              error: null,
+              status: {
+                strategyId: "norm200_1s",
+                code: "primed",
+                label: "PRIMED (< -1σ)",
+                lastClosedIsoDate: "2026-12-18",
+                latestNorm200: 0.95,
+                latestZScore: -1.2,
+                armed: true,
+                entryPendingNextOpen: false,
+                tp1PendingNextOpen: false,
+                openCohortCount: 0,
+                nextScheduledExitIsoDate: null,
+                nextScheduledExitKind: null,
+                openUnrealizedPnlDollars: 0,
+              },
+              simulation: null,
+              candlesData: null,
+            },
+            BTCUSD: {
+              loading: false,
+              error: null,
+              status: {
+                strategyId: "norm200_1s",
+                code: "flat",
+                label: "FLAT",
+                lastClosedIsoDate: "2026-12-18",
+                latestNorm200: 1.0,
+                latestZScore: 0.1,
+                armed: true,
+                entryPendingNextOpen: false,
+                tp1PendingNextOpen: false,
+                openCohortCount: 0,
+                nextScheduledExitIsoDate: null,
+                nextScheduledExitKind: null,
+                openUnrealizedPnlDollars: 0,
+              },
+              simulation: null,
+              candlesData: null,
+            },
+          }}
+        />
+      );
+    }
+
+    render(<DrillDownWrapper />);
+
+    // Universal signal filter works on Watchlists scope
+    expect(screen.getByTestId("watchlist-item-US500")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-item-BTCUSD")).toBeInTheDocument();
+    await user.click(screen.getByTestId("signal-filter-primed"));
+    expect(screen.getByTestId("watchlist-item-US500")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-item-BTCUSD")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("signal-filter-all"));
+
+    // "/" focuses search; ArrowDown moves focus without calling onSelectSymbol; Enter loads chart
+    await user.keyboard("/");
+    expect(screen.getByTestId("watchlist-search-input")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(onSelectSymbol).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(onSelectSymbol).toHaveBeenCalledWith("US500");
+
+    // In-sidebar drill-down from Watchlists -> US500 constituents -> Back to Pinned
+    await user.click(screen.getByTestId("view-stocks-US500"));
+    expect(screen.getByTestId("constituents-drilldown-header")).toHaveTextContent("Back to Pinned");
+    expect(screen.getByTestId("watchlist-item-AAPL")).toBeInTheDocument();
+    await user.click(screen.getByTestId("drilldown-back-btn"));
+    expect(screen.getByTestId("watchlist-item-BTCUSD")).toBeInTheDocument();
+
+    // Scoped + Everywhere search with remote error + inline Retry + quick actions
+    const input = screen.getByTestId("watchlist-search-input");
+    await user.type(input, "TSLA");
+    expect(screen.getByTestId("search-section-in-scope")).toHaveTextContent("In Pinned (0)");
+    await waitFor(() => {
+      expect(screen.getByTestId("live-search-error")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId("live-search-retry-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("live-search-item-TSLA")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId("live-search-star-TSLA"));
+    expect(onStarSearchResult).toHaveBeenCalledWith(expect.objectContaining({ symbol: "TSLA" }));
+    await user.click(screen.getByTestId("live-search-portfolio-TSLA"));
+    expect(onAddSearchResultToPortfolio).toHaveBeenCalledWith(expect.objectContaining({ symbol: "TSLA" }));
   });
 });
