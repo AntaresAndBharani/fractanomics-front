@@ -960,7 +960,7 @@ describe("App Trading Terminal", () => {
     // Watchlist shows strategy badge for loaded assets and isolated unavailable notice for failed ones
     await waitFor(() => {
       expect(screen.getByTestId("watchlist-strategy-US500")).toBeInTheDocument();
-      expect(screen.getByTestId("watchlist-strategy-US100")).toHaveTextContent("1D UNAVAILABLE");
+      expect(screen.getByTestId("watchlist-strategy-US100")).toHaveTextContent("1D N/A");
     });
 
     // Switching chart interval to 1W enters Drift state without discarding 1D simulation in StrategyPanel
@@ -1407,9 +1407,179 @@ describe("App Trading Terminal", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("watchlist-tab-pinned")).toHaveTextContent("Pinned (5)");
+      const selector = screen.getByTestId("watchlist-selector");
+      expect(selector).toHaveTextContent("Pinned");
+      expect(selector).toHaveTextContent("(5)");
     });
     expect(screen.getByTestId("watchlist-item-US500")).toBeInTheDocument();
     expect(screen.getByTestId("watchlist-item-BTCUSD")).toBeInTheDocument();
+  });
+
+  it("restores valid fractanomics.sidebar.state from localStorage and persists tab switches", async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    window.localStorage.setItem(
+      "fractanomics.sidebar.state",
+      JSON.stringify({ tab: "indices", stockIndex: "IBEX35" })
+    );
+
+    const catalogPayload = {
+      count: 6,
+      groups: ["indices", "commodities", "etfs", "crypto", "crypto_etfs"],
+      instruments: [
+        ...MARKETS_PAYLOAD.instruments.map((inst, idx) => ({
+          symbol: inst.symbol,
+          name: inst.name,
+          category: inst.category,
+          group: idx < 2 ? "indices" : idx < 4 ? "commodities" : "crypto",
+          asset_class:
+            idx < 2
+              ? "equity_index"
+              : idx < 4
+                ? "continuous_futures"
+                : "crypto_spot",
+          currency: "USD",
+          decimals: inst.decimals,
+          provider: inst.provider,
+          upstream_symbol: inst.upstream_symbol,
+          curated: true,
+        })),
+        {
+          symbol: "IBEX35",
+          name: "IBEX 35 Spain",
+          category: "Europe Equities",
+          group: "indices",
+          asset_class: "equity_index",
+          currency: "EUR",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "^IBEX",
+          curated: true,
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/markets/catalog") {
+        return Promise.resolve(
+          new Response(JSON.stringify(catalogPayload), { status: 200 })
+        );
+      }
+      if (url.startsWith("/api/v1/markets")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 })
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(makeCandlesPayload("US500", "1D")), {
+          status: 200,
+        })
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("watchlist-tab-indices")).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+    });
+    await user.click(screen.getByTestId("watchlist-tab-commodities"));
+    expect(
+      JSON.parse(window.localStorage.getItem("fractanomics.sidebar.state") ?? "{}")
+    ).toEqual({ tab: "commodities", stockIndex: "IBEX35" });
+    window.localStorage.clear();
+  });
+
+  it("reconciles stale stockIndex from localStorage to US500 and disables / shortcut when PortfolioMembershipDialog is open", async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    window.localStorage.setItem(
+      "fractanomics.sidebar.state",
+      JSON.stringify({ tab: "stocks", stockIndex: "DELETED_IDX" })
+    );
+
+    const catalogPayload = {
+      count: 3,
+      groups: ["indices", "stocks"],
+      instruments: [
+        {
+          symbol: "US500",
+          name: "S&P 500",
+          category: "Equity Index",
+          group: "indices",
+          asset_class: "equity_index",
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "^GSPC",
+          curated: true,
+        },
+        {
+          symbol: "AAPL",
+          name: "Apple Inc.",
+          category: "United States Equity",
+          group: "stocks",
+          asset_class: "equity",
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "AAPL",
+          indices: ["US500"],
+          curated: true,
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/markets/catalog") {
+        return Promise.resolve(
+          new Response(JSON.stringify(catalogPayload), { status: 200 })
+        );
+      }
+      if (url.includes("/candles")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              makeCandlesPayload("US500", "1D", { candles: makeStrategyBars() })
+            ),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.startsWith("/api/v1/markets")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 })
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify(
+            makeCandlesPayload("US500", "1D", { candles: makeStrategyBars() })
+          ),
+          { status: 200 }
+        )
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("stocks-index-select")).toHaveValue("US500");
+    });
+
+    // Open PortfolioMembershipDialog -> "/" must not steal focus to sidebar search
+    await user.click(screen.getByTestId("portfolio-toggle-AAPL"));
+    expect(screen.getByTestId("portfolio-membership-dialog")).toBeInTheDocument();
+    const searchInput = screen.getByTestId("watchlist-search-input");
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    await user.keyboard("/");
+    expect(searchInput).not.toHaveFocus();
+    window.localStorage.clear();
   });
 });
