@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
+import { useIsMobile } from "../hooks/useIsMobile";
 import { STRATEGIES } from "../strategies/registry";
 import {
   DEFAULT_NORM200_PARAMS,
@@ -173,11 +174,7 @@ export function StrategyToolbarControl({
   onOpenRulebook,
 }: StrategyToolbarControlProps) {
   const [open, setOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(max-width: 767px)").matches
-      : false
-  );
+  const isMobile = useIsMobile();
   const [coords, setCoords] = useState<{ top: number; left: number }>({
     top: 84,
     left: 24,
@@ -200,22 +197,6 @@ export function StrategyToolbarControl({
   onUpdateParamsRef.current = onUpdateParams;
 
   const activeStrategy = STRATEGIES.find((s) => s.id === strategyId) ?? null;
-
-  // Responsive breakpoint listener (<768px renders bottom sheet)
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-    const mql = window.matchMedia("(max-width: 767px)");
-    const update = () => setIsMobile(mql.matches);
-    update();
-    if (typeof mql.addEventListener === "function") {
-      mql.addEventListener("change", update);
-      return () => mql.removeEventListener("change", update);
-    }
-    mql.addListener?.(update);
-    return () => mql.removeListener?.(update);
-  }, []);
 
   // Sync draft when external params change or when popover opens
   useEffect(() => {
@@ -437,8 +418,8 @@ export function StrategyToolbarControl({
       }
       className={
         isMobile
-          ? "fixed inset-x-0 bottom-0 z-30 rounded-t-2xl border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] shadow-2xl max-h-[85dvh] overflow-y-auto p-4 pb-[max(16px,env(safe-area-inset-bottom))]"
-          : "z-30 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] shadow-2xl max-h-[min(640px,calc(100vh-24px))] overflow-y-auto p-3.5"
+          ? "fixed inset-x-0 bottom-0 z-40 rounded-t-2xl border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] shadow-2xl max-h-[85dvh] overflow-y-auto p-4 pb-[max(16px,env(safe-area-inset-bottom))]"
+          : "z-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] shadow-2xl max-h-[min(640px,calc(100vh-24px))] overflow-y-auto p-3.5"
       }
     >
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
@@ -453,7 +434,7 @@ export function StrategyToolbarControl({
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => closePopover(false)}
           aria-label="Close strategy configuration"
-          className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1 rounded-md flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           <X className="w-4 h-4" />
         </button>
@@ -881,7 +862,7 @@ export function StrategyToolbarControl({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${triggerClass}`}
+        className={`inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 px-3 md:px-2.5 py-1 rounded-lg md:rounded-md text-xs font-medium border transition-colors ${triggerClass}`}
       >
         {strategyId !== null ? (
           isDrifted ? (
@@ -905,7 +886,7 @@ export function StrategyToolbarControl({
               <div
                 aria-hidden="true"
                 onClick={() => closePopover(true)}
-                className="fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-[1px]"
+                className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[1px]"
               />
             )}
             {popoverBody}

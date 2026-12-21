@@ -235,7 +235,7 @@ export function BuyHoldProfitDetailModal({
               currency
             )
           }
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-colors"
+          className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 px-3 md:px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-colors"
         >
           <Download className="w-3.5 h-3.5" />
           <span>Export Lots CSV</span>
@@ -245,7 +245,7 @@ export function BuyHoldProfitDetailModal({
         type="button"
         data-testid="bhp-modal-open-rulebook"
         onClick={onOpenRulebook}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-xs font-medium text-cyan-700 dark:text-cyan-400 hover:border-cyan-500 transition-colors"
+        className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 px-3 md:px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-xs font-medium text-cyan-700 dark:text-cyan-400 hover:border-cyan-500 transition-colors"
       >
         <BookOpen className="w-3.5 h-3.5" />
         <span>Rulebook</span>

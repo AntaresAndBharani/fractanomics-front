@@ -10,6 +10,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useIsMobile } from "../hooks/useIsMobile";
 import type { CatalogInstrument, InstrumentSummary } from "../types/market";
 import {
   MAX_WATCHLISTS,
@@ -71,11 +72,7 @@ export function WatchlistManagerModal({
     text: string;
   } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(max-width: 767px)").matches
-      : false
-  );
+  const isMobile = useIsMobile();
 
   const createInputRef = useRef<HTMLInputElement | null>(null);
   const escapeDisabledRef = useRef(escapeDisabled);
@@ -103,21 +100,6 @@ export function WatchlistManagerModal({
     () => watchlists.find((w) => w.id === selectedId) ?? watchlists[0],
     [watchlists, selectedId]
   );
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return undefined;
-    }
-    const mql = window.matchMedia("(max-width: 767px)");
-    const update = () => setIsMobile(mql.matches);
-    update();
-    if (typeof mql.addEventListener === "function") {
-      mql.addEventListener("change", update);
-      return () => mql.removeEventListener("change", update);
-    }
-    mql.addListener?.(update);
-    return () => mql.removeListener?.(update);
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -195,7 +177,7 @@ export function WatchlistManagerModal({
   return createPortal(
     <div
       data-testid="watchlist-manager-backdrop"
-      className="fixed inset-0 z-30 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-[1px]"
+      className="fixed inset-0 z-40 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-[1px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -209,7 +191,7 @@ export function WatchlistManagerModal({
         data-testid="watchlist-manager-modal"
         className={`w-full md:max-w-3xl bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden ${
           isMobile
-            ? "rounded-t-2xl max-h-[92dvh]"
+            ? "rounded-t-2xl max-h-[92dvh] pb-[env(safe-area-inset-bottom)]"
             : "rounded-xl max-h-[88vh] mx-4"
         }`}
       >
@@ -232,7 +214,7 @@ export function WatchlistManagerModal({
             onClick={onClose}
             aria-label="Close watchlist manager"
             data-testid="watchlist-manager-close"
-            className="min-w-[36px] min-h-[36px] rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+            className="min-w-[44px] min-h-[44px] md:min-w-[36px] md:min-h-[36px] rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800"
           >
             <X className="w-4 h-4" />
           </button>

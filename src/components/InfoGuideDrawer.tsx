@@ -414,7 +414,7 @@ export function InfoGuideDrawer({
         aria-modal="true"
         aria-labelledby="info-guide-drawer-title"
         data-testid="info-guide-drawer"
-        className="fixed inset-y-0 right-0 z-[70] w-full sm:max-w-md bg-white dark:bg-[#131b2b] border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col"
+        className="fixed inset-y-0 right-0 z-[70] w-full sm:max-w-md bg-white dark:bg-[#131b2b] border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col pb-[env(safe-area-inset-bottom)]"
       >
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] flex items-center justify-between gap-2 shrink-0">
@@ -440,10 +440,10 @@ export function InfoGuideDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close trading guide"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 text-xs font-mono transition-colors shrink-0"
+            className="inline-flex items-center justify-center gap-1 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:px-2.5 sm:py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 text-xs font-mono transition-colors shrink-0"
           >
             <span className="hidden sm:inline">Esc</span>
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
           </button>
         </div>
 
@@ -466,7 +466,7 @@ export function InfoGuideDrawer({
                 aria-selected={active}
                 data-testid={`guide-tab-${tab.id}`}
                 onClick={() => onTabChange(tab.id)}
-                className={`px-3 py-2 border-b-2 font-medium transition-colors ${
+                className={`min-h-[44px] sm:min-h-0 px-3 py-2 border-b-2 font-medium transition-colors ${
                   active
                     ? "border-blue-600 text-slate-900 dark:text-slate-100"
                     : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
