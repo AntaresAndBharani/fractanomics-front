@@ -8,6 +8,7 @@ interface StdDevSelectorProps {
   compact?: boolean;
   dimmed?: boolean;
   label?: string;
+  mobileTouch?: boolean;
   onOpenInfo?: () => void;
   infoLabel?: string;
   infoTitle?: string;
@@ -21,6 +22,7 @@ export function StdDevSelector({
   compact = false,
   dimmed = false,
   label,
+  mobileTouch = false,
   onOpenInfo,
   infoLabel = "Explain Normalized Index and standard deviation bands",
   infoTitle = "Open Trading Guide & σ reference",
@@ -49,6 +51,8 @@ export function StdDevSelector({
   ];
 
   const padClass = compact ? "px-1.5 py-0.5" : "px-2 py-1";
+  const touchClass = mobileTouch ? "min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0" : "";
+  const infoSizeClass = mobileTouch ? "w-11 h-11 md:w-6 md:h-6" : "w-6 h-6";
 
   return (
     <div
@@ -77,7 +81,7 @@ export function StdDevSelector({
               aria-pressed={active}
               title={item.title}
               onClick={() => onChange(item.option)}
-              className={`${padClass} rounded-md text-xs font-mono font-medium transition-colors ${
+              className={`${padClass} ${touchClass} rounded-md text-xs font-mono font-medium transition-colors ${
                 active
                   ? "bg-blue-600 text-white"
                   : "text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
@@ -96,7 +100,7 @@ export function StdDevSelector({
           aria-label={infoLabel}
           title={infoTitle}
           data-testid={`${testIdPrefix}-info`}
-          className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 text-xs font-mono font-bold transition-colors shrink-0"
+          className={`inline-flex items-center justify-center ${infoSizeClass} rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 text-xs font-mono font-bold transition-colors shrink-0`}
         >
           ?
         </button>

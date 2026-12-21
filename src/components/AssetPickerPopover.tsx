@@ -302,25 +302,25 @@ export function AssetPickerPopover({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search symbol or name (e.g. IBEX, NATGAS, IBIT, SOL)..."
-            className="w-full pl-8 pr-8 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-500"
+            className="w-full min-h-[44px] md:min-h-0 pl-8 pr-11 md:pr-8 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-base md:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-500"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery("")}
               aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              className="absolute right-0 md:right-2 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-nowrap md:flex-wrap overflow-x-auto md:overflow-visible whitespace-nowrap md:whitespace-normal items-center gap-1.5 md:gap-1 pb-0.5 md:pb-0">
           <button
             type="button"
             onClick={() => setGroupFilter("all")}
-            className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+            className={`min-h-[44px] md:min-h-0 px-3 md:px-2 py-0.5 rounded text-xs md:text-[11px] font-medium border transition-colors shrink-0 ${
               groupFilter === "all"
                 ? "border-cyan-500 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300"
                 : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400"
@@ -333,7 +333,7 @@ export function AssetPickerPopover({
               key={group}
               type="button"
               onClick={() => setGroupFilter(group)}
-              className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+              className={`min-h-[44px] md:min-h-0 px-3 md:px-2 py-0.5 rounded text-xs md:text-[11px] font-medium border transition-colors shrink-0 ${
                 groupFilter === group
                   ? "border-cyan-500 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300"
                   : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400"
@@ -350,7 +350,7 @@ export function AssetPickerPopover({
             data-testid="picker-stocks-index-select"
             value={stockIndexFilter}
             onChange={(e) => setStockIndexFilter(e.target.value)}
-            className="w-full rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+            className="w-full min-h-[44px] md:min-h-0 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] px-2 py-1.5 text-base md:text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
           >
             <option value="ALL">All Curated Indices</option>
             {indexSelectGroups.map((grp) => (

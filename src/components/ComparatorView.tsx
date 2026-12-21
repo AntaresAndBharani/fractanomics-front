@@ -427,7 +427,7 @@ export function ComparatorView({
       (!marketsLoading && Boolean(marketsError) && instruments.length === 0));
 
   return (
-    <main className="max-w-[1680px] mx-auto p-4 space-y-4">
+    <main className="max-w-[1680px] mx-auto p-3 md:p-4 space-y-3 md:space-y-4">
       <ComparatorToolbar
         instruments={instruments}
         catalog={catalog}
@@ -460,11 +460,11 @@ export function ComparatorView({
         <div
           role="status"
           data-testid="comparator-partial-error"
-          className="rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+          className="rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950/30 px-3 md:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
         >
-          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-medium">
-            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>
+          <div className="flex items-start sm:items-center gap-2 text-amber-800 dark:text-amber-300 font-medium min-w-0 flex-1">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+            <span className="break-words min-w-0">
               Partial load:{" "}
               {nonBaseErrors
                 .map(([sym, msg]) => `${sym} (${msg})`)
@@ -475,7 +475,7 @@ export function ComparatorView({
           <button
             type="button"
             onClick={onRetryFailed}
-            className="px-2.5 py-1 rounded border border-amber-500 text-amber-800 dark:text-amber-300 font-medium hover:opacity-80"
+            className="min-h-[44px] md:min-h-0 px-3 md:px-2.5 py-1 rounded border border-amber-500 text-amber-800 dark:text-amber-300 font-medium hover:opacity-80 shrink-0"
           >
             Retry failed symbols
           </button>
@@ -483,7 +483,7 @@ export function ComparatorView({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="font-mono text-slate-800 dark:text-slate-200">
             Ratio = Norm(Asset, N) / Norm(Base, N)
           </span>
@@ -503,7 +503,7 @@ export function ComparatorView({
               type="button"
               onClick={() => onOpenGuide("playbook")}
               data-testid="comparator-formula-guide"
-              className="text-blue-600 dark:text-blue-400 hover:underline font-medium shrink-0"
+              className="min-h-[44px] md:min-h-0 inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline font-medium shrink-0"
             >
               How to read &amp; trade?
             </button>
@@ -515,7 +515,7 @@ export function ComparatorView({
         <section
           role="alert"
           data-testid="comparator-error"
-          className="bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl p-10 flex flex-col items-center justify-center text-center"
+          className="bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl p-6 sm:p-10 flex flex-col items-center justify-center text-center"
         >
           <div className="w-11 h-11 rounded-full bg-slate-100 dark:bg-slate-800 border border-rose-500 flex items-center justify-center text-rose-500 mb-3">
             <AlertCircle className="w-5 h-5" aria-hidden="true" />
@@ -523,7 +523,7 @@ export function ComparatorView({
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
             Unable to load Base asset history ({baseSymbol})
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mb-4 font-mono">
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mb-4 font-mono break-words">
             {baseError ?? marketsError ?? "Market data unavailable"}
           </p>
           <button
@@ -534,7 +534,7 @@ export function ComparatorView({
                 onRefreshAll();
               }
             }}
-            className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:opacity-90"
+            className="min-h-[44px] md:min-h-0 px-4 md:px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:opacity-90"
           >
             Retry Request
           </button>
