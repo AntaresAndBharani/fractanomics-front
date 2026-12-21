@@ -206,10 +206,10 @@ export function ComparatorToolbar({
       {/* Row 1: Base selector + color-coded asset toggle chips */}
       <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
         <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto sm:shrink-0">
             <label
               htmlFor="comparator-base-select"
-              className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+              className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0"
             >
               Base (1.000)
             </label>
@@ -218,7 +218,7 @@ export function ComparatorToolbar({
               aria-label="Base asset"
               value={baseSymbol}
               onChange={(e) => onBaseChange(e.target.value)}
-              className="max-w-[230px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="min-w-0 flex-1 sm:flex-initial max-w-full sm:max-w-[230px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               {baseGroups ? (
                 <>

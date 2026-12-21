@@ -30,6 +30,7 @@ interface SidebarScopeHeaderProps {
   lastMarketTab: WatchlistTab;
   escapeDisabled: boolean;
   isDrilledDown: boolean;
+  isSheet?: boolean;
 }
 
 export function SidebarScopeHeader({
@@ -47,6 +48,7 @@ export function SidebarScopeHeader({
   lastMarketTab,
   escapeDisabled,
   isDrilledDown,
+  isSheet = false,
 }: SidebarScopeHeaderProps) {
   const [watchlistMenuOpen, setWatchlistMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -93,6 +95,8 @@ export function SidebarScopeHeader({
   const activeSecondary = SECONDARY_MARKET_TABS.find((t) => t.id === activeTab);
   const pinnedLabel = activeWatchlist ? activeWatchlist.name : "Pinned";
   const pinnedCount = tabCounts.pinned ?? 0;
+  const tabPad = isSheet ? "min-h-[40px] py-2 px-1.5" : "py-1 px-1.5";
+  const subBarH = isSheet ? "h-11" : "h-8";
 
   return (
     <div className="space-y-1.5">
@@ -111,7 +115,7 @@ export function SidebarScopeHeader({
           aria-selected={scope === "watchlists" && !isDrilledDown}
           onClick={() => onTabChange("pinned")}
           title={`${pinnedLabel} (${pinnedCount})`}
-          className={`py-1 px-1.5 rounded-md font-medium transition-colors truncate ${
+          className={`${tabPad} rounded-md font-medium transition-colors truncate ${
             scope === "watchlists" && !isDrilledDown
               ? "bg-white dark:bg-[#131b2b] text-cyan-700 dark:text-cyan-300 shadow-sm"
               : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
@@ -127,7 +131,7 @@ export function SidebarScopeHeader({
             data-testid="watchlist-tab-portfolio"
             aria-selected={scope === "positions" && !isDrilledDown}
             onClick={() => onTabChange("portfolio")}
-            className={`py-1 px-1.5 rounded-md font-medium transition-colors truncate ${
+            className={`${tabPad} rounded-md font-medium transition-colors truncate ${
               scope === "positions" && !isDrilledDown
                 ? "bg-white dark:bg-[#131b2b] text-amber-700 dark:text-amber-300 shadow-sm"
                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
@@ -143,7 +147,7 @@ export function SidebarScopeHeader({
           data-testid="sidebar-scope-markets"
           aria-selected={scope === "markets" && !isDrilledDown}
           onClick={() => onTabChange(lastMarketTab)}
-          className={`py-1 px-1.5 rounded-md font-medium transition-colors truncate ${
+          className={`${tabPad} rounded-md font-medium transition-colors truncate ${
             scope === "markets" && !isDrilledDown
               ? "bg-white dark:bg-[#131b2b] text-cyan-700 dark:text-cyan-300 shadow-sm"
               : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
@@ -170,7 +174,7 @@ export function SidebarScopeHeader({
               aria-haspopup="menu"
               aria-expanded={watchlistMenuOpen}
               onClick={() => setWatchlistMenuOpen((prev) => !prev)}
-              className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] hover:border-cyan-500/60 flex items-center justify-between gap-1.5 text-xs transition-colors"
+              className={`flex-1 min-w-0 ${subBarH} px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] hover:border-cyan-500/60 flex items-center justify-between gap-1.5 text-xs transition-colors`}
             >
               <span className="flex items-center gap-1.5 min-w-0">
                 <Star
@@ -199,7 +203,7 @@ export function SidebarScopeHeader({
                 onClick={onOpenWatchlistStats}
                 title="Watchlist strategy stats"
                 aria-label="Watchlist strategy stats"
-                className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors ${
+                className={`${subBarH} px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors ${
                   watchlistStatsActive
                     ? "border-cyan-500 bg-cyan-600 text-white dark:bg-cyan-500 dark:text-slate-950 font-semibold"
                     : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-cyan-700 dark:text-cyan-400 hover:border-cyan-500"
@@ -215,7 +219,7 @@ export function SidebarScopeHeader({
                 role="menu"
                 aria-label="My watchlists"
                 data-testid="watchlist-switcher-popover"
-                className="absolute left-0 top-9 w-full z-30 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] shadow-2xl p-1.5 text-xs"
+                className={`absolute left-0 ${isSheet ? "top-12" : "top-9"} w-full z-30 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] shadow-2xl p-1.5 text-xs`}
               >
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   My Watchlists

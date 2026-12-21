@@ -450,7 +450,7 @@ export function WatchlistStrategyStatsView({
               aria-label="Select watchlist scope"
               value={scopeId === ALL_WATCHLISTS_SCOPE ? ALL_WATCHLISTS_SCOPE : (resolvedWatchlist?.id ?? "")}
               onChange={(e) => handleScopeChange(e.target.value)}
-              className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+              className="min-h-[36px] max-w-full min-w-0 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
             >
               {watchlists.map((wl) => (
                 <option key={wl.id} value={wl.id}>

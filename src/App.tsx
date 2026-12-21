@@ -15,6 +15,8 @@ import {
   type GuideLiveSnapshot,
 } from "./components/InfoGuideDrawer";
 import { MarketChart } from "./components/MarketChart";
+import { MobileBottomNav } from "./components/MobileBottomNav";
+import { MobileWatchlistSheet } from "./components/MobileWatchlistSheet";
 import { OhlcLegend } from "./components/OhlcLegend";
 import { PortfolioMembershipDialog } from "./components/PortfolioMembershipDialog";
 import { PortfolioPairModal } from "./components/PortfolioPairModal";
@@ -36,6 +38,7 @@ import { STOCK_PAGE_SIZE, buildConstituentsByIndex } from "./utils/stockIndices"
 import { useAppRoute } from "./hooks/useAppRoute";
 import { useCandleCache } from "./hooks/useCandleCache";
 import { useComparatorData } from "./hooks/useComparatorData";
+import { useIsMobile } from "./hooks/useIsMobile";
 import { useMarketData } from "./hooks/useMarketData";
 import {
   catalogToCustomInstrument,
@@ -74,7 +77,12 @@ import {
   computeComparatorData,
   getAssetColor,
 } from "./utils/comparator";
-import { epochSecondsToIsoDate, formatUtcTimeOnly } from "./utils/format";
+import {
+  epochSecondsToIsoDate,
+  formatPrice,
+  formatSignedPercent,
+  formatUtcTimeOnly,
+} from "./utils/format";
 import { computeIndicators, computeMaSpeedAverages } from "./utils/indicators";
 import {
   DEFAULT_STRATEGY_LAYER_VISIBILITY,
@@ -181,6 +189,14 @@ export function App() {
   const [stockPage, setStockPage] = useState(0);
   const [stockSignalFilter, setStockSignalFilter] =
     useState<StockSignalFilter>("all");
+  const isMobile = useIsMobile();
+  const [mobileWatchlistOpen, setMobileWatchlistOpen] = useState(false);
+
+  useEffect(() => {
+    if ((!isMobile || view !== "terminal") && mobileWatchlistOpen) {
+      setMobileWatchlistOpen(false);
+    }
+  }, [isMobile, view, mobileWatchlistOpen]);
   const [knownCatalog, setKnownCatalog] = useState<CatalogInstrument[]>([]);
 
   const constituentsByIndex = useMemo(
@@ -1142,6 +1158,7 @@ export function App() {
       membershipDialogSymbol !== null ||
       pairModalOpen ||
       watchlistManagerState.open ||
+      mobileWatchlistOpen ||
       (activeCohortId === null && !inspectedBar.pinned)
     ) {
       return;
@@ -1162,6 +1179,7 @@ export function App() {
     membershipDialogSymbol,
     pairModalOpen,
     watchlistManagerState.open,
+    mobileWatchlistOpen,
     activeCohortId,
     inspectedBar.pinned,
   ]);
@@ -1549,6 +1567,26 @@ export function App() {
     () => buildTerminalHref(terminalStrategy, terminalView),
     [terminalStrategy, terminalView]
   );
+  const terminalChartHref = useMemo(
+    () => buildTerminalHref(terminalStrategy, "chart"),
+    [terminalStrategy]
+  );
+  const portfolioHref = useMemo(
+    () => buildTerminalHref(terminalStrategy, "portfolio"),
+    [terminalStrategy]
+  );
+  const watchlistStatsHref = useMemo(
+    () => buildTerminalHref(terminalStrategy, "watchlist-stats"),
+    [terminalStrategy]
+  );
+
+  const mobilePriceLabel = activeInstrument
+    ? formatPrice(activeInstrument.price, decimals)
+    : undefined;
+  const mobileChangeLabel = activeInstrument
+    ? formatSignedPercent(activeInstrument.change_percent)
+    : undefined;
+  const mobileChangePositive = (activeInstrument?.change_percent ?? 0) >= 0;
 
   const dialogInstrument = useMemo(() => {
     if (!membershipDialogSymbol) return null;
@@ -1600,8 +1638,84 @@ export function App() {
     [membershipDialogSymbol, portfolioSync.document.intervals]
   );
 
+  const watchlistRailProps = {
+    instruments,
+    catalog,
+    quotesBySymbol,
+    pinnedSymbols: pinnedWatchlist.pinnedSymbols,
+    watchlists: pinnedWatchlist.watchlists,
+    activeWatchlistId: pinnedWatchlist.activeWatchlistId,
+    onSelectWatchlist: pinnedWatchlist.setActiveWatchlistId,
+    onToggleSymbolInWatchlist: handleToggleSymbolInWatchlist,
+    onQuickCreateWatchlistWithSymbol: handleQuickCreateWatchlistWithSymbol,
+    onOpenWatchlistManager: (mode: "manage" | "create" = "manage") =>
+      setWatchlistManagerState({ open: true, mode }),
+    watchlistStatsActive: terminalView === "watchlist-stats",
+    onOpenWatchlistStats: () => {
+      setTerminalView(
+        terminalView === "watchlist-stats" ? "chart" : "watchlist-stats"
+      );
+      setMobileWatchlistOpen(false);
+    },
+    escapeDisabled: Boolean(
+      membershipDialogSymbol ||
+        pairModalOpen ||
+        infoDrawerOpen ||
+        watchlistManagerState.open
+    ),
+    activeTab: watchlistTab,
+    onTabChange: setWatchlistTab,
+    onTogglePin: handleTogglePin,
+    onSelectSearchResult: (item: SearchResultItem) => {
+      handleWatchlistSearchSelect(item);
+      setMobileWatchlistOpen(false);
+    },
+    onStarSearchResult: handleStarSearchResult,
+    onAddSearchResultToPortfolio: handleAddSearchResultToPortfolio,
+    onRestoreCore5: handleRestoreCore5,
+    activeSymbol,
+    loading: marketsLoading,
+    error: marketsError,
+    strategyEnabled,
+    strategyEntries: watchlistStrategy.bySymbol,
+    strategyProgress: watchlistStrategy.progress,
+    selectedStockIndex,
+    onSelectStockIndex: (idx: string) => {
+      setSelectedStockIndex(idx);
+      setStockPage(0);
+      setStockSignalFilter("all");
+    },
+    stockPage,
+    onStockPageChange: setStockPage,
+    stockSignalFilter,
+    onStockSignalFilterChange: (f: StockSignalFilter) => {
+      setStockSignalFilter(f);
+      setStockPage(0);
+    },
+    onViewIndexStocks: handleViewIndexStocks,
+    portfolioAnalytics: portfolioSim.analytics,
+    portfolioViewActive: terminalView === "portfolio",
+    onTogglePortfolioView: () => {
+      setTerminalView(terminalView === "portfolio" ? "chart" : "portfolio");
+      setMobileWatchlistOpen(false);
+    },
+    onOpenMembershipDialog: (sym: string) => setMembershipDialogSymbol(sym),
+    onSelectSymbol: (sym: string) => {
+      setHoveredReadout(null);
+      clearCohortInspection();
+      setActiveSymbol(sym);
+      setMobileWatchlistOpen(false);
+      if (
+        terminalView === "portfolio" ||
+        terminalView === "watchlist-stats"
+      ) {
+        setTerminalView("chart");
+      }
+    },
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 transition-colors duration-150">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 transition-colors duration-150 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
       <Header
         theme={theme}
         onToggleTheme={toggleTheme}
@@ -1615,6 +1729,13 @@ export function App() {
         terminalHref={terminalHref}
         comparatorHref={comparatorHref}
         onOpenGuide={() => handleOpenGuide()}
+        mobileSymbol={view === "terminal" ? activeSymbol : undefined}
+        mobilePriceLabel={view === "terminal" ? mobilePriceLabel : undefined}
+        mobileChangeLabel={view === "terminal" ? mobileChangeLabel : undefined}
+        mobileChangePositive={mobileChangePositive}
+        onOpenWatchlistSheet={
+          view === "terminal" ? () => setMobileWatchlistOpen(true) : undefined
+        }
       />
 
       {isStale && <StaleBanner warning={staleWarning} onRetry={refresh} />}
@@ -1642,84 +1763,9 @@ export function App() {
           onOpenGuide={handleOpenGuide}
         />
       ) : (
-        <main className="max-w-7xl mx-auto p-4">
+        <main className="max-w-7xl mx-auto p-3 md:p-4">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            <WatchlistRail
-              instruments={instruments}
-              catalog={catalog}
-              quotesBySymbol={quotesBySymbol}
-              pinnedSymbols={pinnedWatchlist.pinnedSymbols}
-              watchlists={pinnedWatchlist.watchlists}
-              activeWatchlistId={pinnedWatchlist.activeWatchlistId}
-              onSelectWatchlist={pinnedWatchlist.setActiveWatchlistId}
-              onToggleSymbolInWatchlist={handleToggleSymbolInWatchlist}
-              onQuickCreateWatchlistWithSymbol={
-                handleQuickCreateWatchlistWithSymbol
-              }
-              onOpenWatchlistManager={(mode = "manage") =>
-                setWatchlistManagerState({ open: true, mode })
-              }
-              watchlistStatsActive={terminalView === "watchlist-stats"}
-              onOpenWatchlistStats={() =>
-                setTerminalView(
-                  terminalView === "watchlist-stats"
-                    ? "chart"
-                    : "watchlist-stats"
-                )
-              }
-              escapeDisabled={Boolean(
-                membershipDialogSymbol ||
-                  pairModalOpen ||
-                  infoDrawerOpen ||
-                  watchlistManagerState.open
-              )}
-              activeTab={watchlistTab}
-              onTabChange={setWatchlistTab}
-              onTogglePin={handleTogglePin}
-              onSelectSearchResult={handleWatchlistSearchSelect}
-              onStarSearchResult={handleStarSearchResult}
-              onAddSearchResultToPortfolio={handleAddSearchResultToPortfolio}
-              onRestoreCore5={handleRestoreCore5}
-              activeSymbol={activeSymbol}
-              loading={marketsLoading}
-              error={marketsError}
-              strategyEnabled={strategyEnabled}
-              strategyEntries={watchlistStrategy.bySymbol}
-              strategyProgress={watchlistStrategy.progress}
-              selectedStockIndex={selectedStockIndex}
-              onSelectStockIndex={(idx) => {
-                setSelectedStockIndex(idx);
-                setStockPage(0);
-                setStockSignalFilter("all");
-              }}
-              stockPage={stockPage}
-              onStockPageChange={setStockPage}
-              stockSignalFilter={stockSignalFilter}
-              onStockSignalFilterChange={(f) => {
-                setStockSignalFilter(f);
-                setStockPage(0);
-              }}
-              onViewIndexStocks={handleViewIndexStocks}
-              portfolioAnalytics={portfolioSim.analytics}
-              portfolioViewActive={terminalView === "portfolio"}
-              onTogglePortfolioView={() =>
-                setTerminalView(
-                  terminalView === "portfolio" ? "chart" : "portfolio"
-                )
-              }
-              onOpenMembershipDialog={(sym) => setMembershipDialogSymbol(sym)}
-              onSelectSymbol={(sym) => {
-                setHoveredReadout(null);
-                clearCohortInspection();
-                setActiveSymbol(sym);
-                if (
-                  terminalView === "portfolio" ||
-                  terminalView === "watchlist-stats"
-                ) {
-                  setTerminalView("chart");
-                }
-              }}
-            />
+            {!isMobile && <WatchlistRail {...watchlistRailProps} variant="sidebar" />}
 
             {terminalView === "portfolio" ? (
               <PortfolioWorkspaceView
@@ -1738,7 +1784,8 @@ export function App() {
                   membershipDialogSymbol ||
                     pairModalOpen ||
                     infoDrawerOpen ||
-                    watchlistManagerState.open
+                    watchlistManagerState.open ||
+                    mobileWatchlistOpen
                 )}
                 onBackToChart={() => setTerminalView("chart")}
                 onInspectSymbol={(sym) => {
@@ -2152,6 +2199,40 @@ export function App() {
         onClose={() => setInfoDrawerOpen(false)}
         snapshot={guideSnapshot}
       />
+
+      {isMobile && view === "terminal" && (
+        <MobileWatchlistSheet
+          open={mobileWatchlistOpen}
+          onClose={() => setMobileWatchlistOpen(false)}
+          escapeDisabled={Boolean(
+            membershipDialogSymbol ||
+              pairModalOpen ||
+              infoDrawerOpen ||
+              watchlistManagerState.open
+          )}
+        >
+          <WatchlistRail {...watchlistRailProps} variant="sheet" />
+        </MobileWatchlistSheet>
+      )}
+
+      {isMobile && (
+        <MobileBottomNav
+          activeView={view}
+          terminalView={terminalView}
+          terminalHref={terminalChartHref}
+          portfolioHref={portfolioHref}
+          comparatorHref={comparatorHref}
+          watchlistStatsHref={watchlistStatsHref}
+          onSelectTerminalPane={(mode) => {
+            setMobileWatchlistOpen(false);
+            setTerminalView(mode);
+          }}
+          onSelectComparator={() => {
+            setMobileWatchlistOpen(false);
+            setView("comparator", catalogSymbols);
+          }}
+        />
+      )}
     </div>
   );
 }

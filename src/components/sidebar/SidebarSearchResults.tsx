@@ -19,6 +19,7 @@ interface SidebarSearchResultsProps {
   onStarSearchResult?: (item: SearchResultItem) => void;
   onAddSearchResultToPortfolio?: (item: SearchResultItem) => void;
   renderRow: (row: WatchlistDisplayRow) => ReactNode;
+  isSheet?: boolean;
 }
 
 export function SidebarSearchResults({
@@ -37,9 +38,11 @@ export function SidebarSearchResults({
   onStarSearchResult,
   onAddSearchResultToPortfolio,
   renderRow,
+  isSheet = false,
 }: SidebarSearchResultsProps) {
   const showLiveSection = query.trim().length >= 2 && hasLiveSearch;
   const everywhereCount = everywhereTotalCount + liveExtraResults.length;
+  const actionBtnSize = isSheet ? "min-w-[44px] min-h-[44px]" : "w-7 h-7";
 
   return (
     <div className="flex flex-col divide-y divide-slate-200 dark:divide-slate-800">
@@ -107,7 +110,7 @@ export function SidebarSearchResults({
               type="button"
               data-testid="live-search-retry-btn"
               onClick={onRetryLiveSearch}
-              className="shrink-0 px-2 py-0.5 rounded border border-rose-500/50 text-rose-700 dark:text-rose-300 hover:bg-rose-500/15 inline-flex items-center gap-1 font-medium"
+              className="shrink-0 min-h-[36px] px-2.5 py-1 rounded border border-rose-500/50 text-rose-700 dark:text-rose-300 hover:bg-rose-500/15 inline-flex items-center gap-1 font-medium"
             >
               <RefreshCw className="w-3 h-3" />
               Retry
@@ -149,7 +152,7 @@ export function SidebarSearchResults({
                       title={`Add ${item.symbol} to watchlist`}
                       aria-label={`Add ${item.symbol} to watchlist`}
                       onClick={() => onStarSearchResult(item)}
-                      className="w-7 h-7 rounded-md border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/25 text-cyan-700 dark:text-cyan-300 flex items-center justify-center transition-colors"
+                      className={`${actionBtnSize} rounded-md border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/25 text-cyan-700 dark:text-cyan-300 flex items-center justify-center transition-colors`}
                     >
                       <Star className="w-3.5 h-3.5" />
                     </button>
@@ -161,7 +164,7 @@ export function SidebarSearchResults({
                       title={`Add ${item.symbol} to Portfolio`}
                       aria-label={`Add ${item.symbol} to Portfolio`}
                       onClick={() => onAddSearchResultToPortfolio(item)}
-                      className="relative w-7 h-7 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 flex items-center justify-center transition-colors"
+                      className={`relative ${actionBtnSize} rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 flex items-center justify-center transition-colors`}
                     >
                       <Briefcase className="w-3.5 h-3.5" />
                       <Plus

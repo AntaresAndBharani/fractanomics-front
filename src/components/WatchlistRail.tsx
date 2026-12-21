@@ -94,6 +94,7 @@ interface WatchlistRailProps {
   stockSignalFilter?: StockSignalFilter;
   onStockSignalFilterChange?: (filter: StockSignalFilter) => void;
   onViewIndexStocks?: (indexSymbol: string) => void;
+  variant?: "sidebar" | "sheet";
 }
 
 const MARKET_TAB_LABELS: Partial<Record<WatchlistTab, string>> = {
@@ -159,7 +160,9 @@ export function WatchlistRail({
   stockSignalFilter: controlledSignalFilter,
   onStockSignalFilterChange,
   onViewIndexStocks,
+  variant = "sidebar",
 }: WatchlistRailProps) {
+  const isSheet = variant === "sheet";
   const [internalTab, setInternalTab] = useState<WatchlistTab>("pinned");
   const [lastMarketTab, setLastMarketTab] = useState<WatchlistTab>("indices");
   const [internalStockIndex, setInternalStockIndex] = useState("US500");
@@ -624,6 +627,7 @@ export function WatchlistRail({
         setFilterText("");
         setFocusedSymbol(null);
       } else if (focusedSymbol) {
+        e.preventDefault();
         setFocusedSymbol(null);
       }
       return;
@@ -744,6 +748,7 @@ export function WatchlistRail({
         }}
         onOpenMembershipDialog={onOpenMembershipDialog}
         registerRowEl={registerRowEl}
+        isSheet={isSheet}
       />
     );
   };
@@ -751,13 +756,23 @@ export function WatchlistRail({
   return (
     <aside
       onKeyDown={handleRailKeyDown}
-      className="lg:col-span-3 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-visible min-w-0 flex flex-col"
+      className={
+        isSheet
+          ? "flex-1 min-h-0 bg-white dark:bg-[#131b2b] overflow-hidden min-w-0 flex flex-col"
+          : "lg:col-span-3 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-visible min-w-0 flex flex-col"
+      }
     >
       {/* STICKY HEADER */}
-      <div className="sticky top-0 z-10 bg-white dark:bg-[#131b2b] rounded-t-xl border-b border-slate-200 dark:border-slate-800">
+      <div
+        className={
+          isSheet
+            ? "shrink-0 z-10 bg-white dark:bg-[#131b2b] border-b border-slate-200 dark:border-slate-800"
+            : "sticky top-0 z-10 bg-white dark:bg-[#131b2b] rounded-t-xl border-b border-slate-200 dark:border-slate-800"
+        }
+      >
         {/* Zone A: Compact Portfolio Workspace Strip */}
         {showPortfolioControls && onTogglePortfolioView && (
-          <div className="rounded-t-xl overflow-hidden">
+          <div className={isSheet ? "overflow-hidden" : "rounded-t-xl overflow-hidden"}>
             <SidebarPortfolioStrip
               activePortfolioCount={activePortfolioCount}
               isMultiCurrencyPortfolio={isMultiCurrencyPortfolio}
@@ -788,6 +803,7 @@ export function WatchlistRail({
                 lastMarketTab={lastMarketTab}
                 escapeDisabled={escapeDisabled}
                 isDrilledDown={isDrilledDown}
+                isSheet={isSheet}
               />
 
               {isDrilledDown && drillDownOrigin && (
@@ -814,7 +830,9 @@ export function WatchlistRail({
                     setFocusedSymbol(null);
                   }}
                   placeholder="Filter or search Yahoo / Binance..."
-                  className="w-full h-8 pl-8 pr-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-500"
+                  className={`w-full ${
+                    isSheet ? "h-11 text-base pr-11" : "h-8 text-xs pr-7"
+                  } pl-8 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-500`}
                 />
                 {filterText ? (
                   <button
@@ -824,17 +842,21 @@ export function WatchlistRail({
                       setFilterText("");
                       setFocusedSymbol(null);
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    className={`absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex items-center justify-center ${
+                      isSheet ? "min-w-[40px] min-h-[40px]" : "p-1"
+                    }`}
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className={isSheet ? "w-4 h-4" : "w-3.5 h-3.5"} />
                   </button>
                 ) : (
-                  <kbd
-                    aria-hidden="true"
-                    className="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 px-1 rounded border border-slate-200 dark:border-slate-700 text-[10px] font-mono text-slate-400 dark:text-slate-500 leading-tight pointer-events-none"
-                  >
-                    /
-                  </kbd>
+                  !isSheet && (
+                    <kbd
+                      aria-hidden="true"
+                      className="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 px-1 rounded border border-slate-200 dark:border-slate-700 text-[10px] font-mono text-slate-400 dark:text-slate-500 leading-tight pointer-events-none"
+                    >
+                      /
+                    </kbd>
+                  )
                 )}
               </div>
 
@@ -845,7 +867,9 @@ export function WatchlistRail({
                   data-testid="stocks-index-select"
                   value={selectedStockIndex}
                   onChange={(e) => setSelectedStockIndex(e.target.value)}
-                  className="w-full h-8 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] px-2 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                  className={`w-full ${
+                    isSheet ? "h-11 text-base" : "h-8 text-xs"
+                  } rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] px-2 font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500`}
                 >
                   {indexSelectGroups.map((grp) => (
                     <optgroup key={grp.country} label={grp.country}>
@@ -914,12 +938,18 @@ export function WatchlistRail({
       {loading && allCatalogRows.length === 0 ? (
         <div
           data-testid="watchlist-loading"
-          className="flex lg:flex-col overflow-x-auto lg:overflow-x-visible divide-x lg:divide-x-0 lg:divide-y divide-slate-200 dark:divide-slate-800"
+          className={
+            isSheet
+              ? "flex-1 min-h-0 flex flex-col overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800"
+              : "flex lg:flex-col overflow-x-auto lg:overflow-x-visible divide-x lg:divide-x-0 lg:divide-y divide-slate-200 dark:divide-slate-800"
+          }
         >
           {Array.from({ length: 5 }).map((_, idx) => (
             <div
               key={idx}
-              className="p-3 min-w-[165px] lg:min-w-0 flex items-center justify-between gap-2 animate-pulse"
+              className={`p-3 ${
+                isSheet ? "w-full" : "min-w-[165px] lg:min-w-0"
+              } flex items-center justify-between gap-2 animate-pulse`}
             >
               <div className="space-y-1.5 flex-1">
                 <div className="h-3.5 w-16 rounded bg-slate-200 dark:bg-slate-800" />
@@ -940,7 +970,13 @@ export function WatchlistRail({
           <p>{error}</p>
         </div>
       ) : isSearching ? (
-        <div className="lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto thin-scrollbar rounded-b-xl overflow-hidden">
+        <div
+          className={
+            isSheet
+              ? "flex-1 min-h-0 overflow-y-auto thin-scrollbar"
+              : "lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto thin-scrollbar rounded-b-xl overflow-hidden"
+          }
+        >
           <SidebarSearchResults
             query={trimmedQuery}
             scopeLabel={activeScopeLabel}
@@ -976,6 +1012,7 @@ export function WatchlistRail({
                 : undefined
             }
             renderRow={renderAssetRow}
+            isSheet={isSheet}
           />
         </div>
       ) : visibleRows.length === 0 &&
@@ -1051,11 +1088,15 @@ export function WatchlistRail({
         </div>
       ) : (
         <div
-          className={`flex lg:flex-col overflow-x-auto lg:overflow-x-visible lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto thin-scrollbar divide-x lg:divide-x-0 lg:divide-y divide-slate-200 dark:divide-slate-800 ${
-            activeTab === "stocks" && !isSearching && totalUnpagedCount > STOCK_PAGE_SIZE
-              ? ""
-              : "rounded-b-xl"
-          }`}
+          className={
+            isSheet
+              ? "flex-1 min-h-0 flex flex-col overflow-y-auto thin-scrollbar divide-y divide-slate-200 dark:divide-slate-800"
+              : `flex lg:flex-col overflow-x-auto lg:overflow-x-visible lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto thin-scrollbar divide-x lg:divide-x-0 lg:divide-y divide-slate-200 dark:divide-slate-800 ${
+                  activeTab === "stocks" && !isSearching && totalUnpagedCount > STOCK_PAGE_SIZE
+                    ? ""
+                    : "rounded-b-xl"
+                }`
+          }
         >
           {visibleRows.map((row) => renderAssetRow(row))}
         </div>
@@ -1065,7 +1106,9 @@ export function WatchlistRail({
       {activeTab === "stocks" && !isSearching && totalUnpagedCount > STOCK_PAGE_SIZE && (
         <div
           data-testid="stocks-pagination"
-          className="px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#101725] rounded-b-xl flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums"
+          className={`shrink-0 px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#101725] ${
+            isSheet ? "" : "rounded-b-xl"
+          } flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums`}
         >
           <span className="text-slate-500 dark:text-slate-400">
             {stockRangeStart}&ndash;{stockRangeEnd} of {totalUnpagedCount}
@@ -1076,7 +1119,9 @@ export function WatchlistRail({
               disabled={clampedStockPage <= 0}
               onClick={() => setStockPage(Math.max(0, clampedStockPage - 1))}
               aria-label="Previous stocks page"
-              className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-0.5"
+              className={`${
+                isSheet ? "min-h-[40px] px-3" : "px-2 py-0.5"
+              } rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-0.5`}
             >
               <ChevronLeft className="w-3 h-3" />
               Prev
@@ -1088,7 +1133,9 @@ export function WatchlistRail({
                 setStockPage(Math.min(stockTotalPages - 1, clampedStockPage + 1))
               }
               aria-label="Next stocks page"
-              className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-0.5"
+              className={`${
+                isSheet ? "min-h-[40px] px-3" : "px-2 py-0.5"
+              } rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-0.5`}
             >
               Next
               <ChevronRight className="w-3 h-3" />
