@@ -400,4 +400,119 @@ describe("BuyHoldProfitDetailModal", () => {
     expect(rows[2].querySelectorAll("td")[2]).toHaveTextContent("N/A");
     expect(rows[2].querySelectorAll("td")[6]).toHaveTextContent("N/A");
   });
+
+  it("renders readable date subtitle, singular/plural wording, and tap/keyboard bars info toggle that resets on close", () => {
+    const closes = [100, 105];
+    const candles = makeDailyCandles("2025-01-01", closes);
+    const c1 = makeCohort("T1", 1, "2025-01-01", 100, 1000, 50, false);
+    const sim = makeSim([c1], candles, 0);
+
+    const { rerender } = render(
+      <BuyHoldProfitDetailModal
+        open={true}
+        symbol="AAPL"
+        currency="USD"
+        decimals={2}
+        assetClass="equity"
+        theme="dark"
+        params={{ ...DEFAULT_NORM200_PARAMS, feePct: 0 }}
+        simulation={sim}
+        candles1D={candles}
+        onClose={vi.fn()}
+        onFocusLot={vi.fn()}
+        onClearStartDate={vi.fn()}
+        onOpenRulebook={vi.fn()}
+      />
+    );
+
+    const modal = screen.getByTestId("bhp-detail-modal");
+    expect(modal).toHaveTextContent("Jan 1, 2025 → Jan 2, 2025");
+    expect(modal).toHaveTextContent("1 day");
+    expect(modal).not.toHaveTextContent("1 days");
+    expect(modal).toHaveTextContent("1 entry");
+    expect(modal).not.toHaveTextContent("1 entries");
+    expect(modal).not.toHaveTextContent("closed 1D bars");
+    expect(screen.queryByTestId("bhp-modal-bars-info-note")).not.toBeInTheDocument();
+
+    const toggle = screen.getByTestId("bhp-modal-bars-info-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAttribute("title", "2 closed daily bars evaluated");
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("bhp-modal-bars-info-note")).toHaveTextContent(
+      "2 closed daily bars evaluated"
+    );
+
+    // Close and reopen should reset bars info toggle back to collapsed
+    rerender(
+      <BuyHoldProfitDetailModal
+        open={false}
+        symbol="AAPL"
+        currency="USD"
+        decimals={2}
+        assetClass="equity"
+        theme="dark"
+        params={{ ...DEFAULT_NORM200_PARAMS, feePct: 0 }}
+        simulation={sim}
+        candles1D={candles}
+        onClose={vi.fn()}
+        onFocusLot={vi.fn()}
+        onClearStartDate={vi.fn()}
+        onOpenRulebook={vi.fn()}
+      />
+    );
+    rerender(
+      <BuyHoldProfitDetailModal
+        open={true}
+        symbol="AAPL"
+        currency="USD"
+        decimals={2}
+        assetClass="equity"
+        theme="dark"
+        params={{ ...DEFAULT_NORM200_PARAMS, feePct: 0 }}
+        simulation={sim}
+        candles1D={candles}
+        onClose={vi.fn()}
+        onFocusLot={vi.fn()}
+        onClearStartDate={vi.fn()}
+        onOpenRulebook={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("bhp-modal-bars-info-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    expect(screen.queryByTestId("bhp-modal-bars-info-note")).not.toBeInTheDocument();
+
+    // Collapse via second click after re-expanding
+    fireEvent.click(screen.getByTestId("bhp-modal-bars-info-toggle"));
+    expect(screen.getByTestId("bhp-modal-bars-info-note")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("bhp-modal-bars-info-toggle"));
+    expect(screen.queryByTestId("bhp-modal-bars-info-note")).not.toBeInTheDocument();
+  });
+
+  it("renders readable start date in empty-state subtitle", () => {
+    render(
+      <BuyHoldProfitDetailModal
+        open={true}
+        symbol="ETHUSD"
+        currency="USD"
+        decimals={2}
+        assetClass="crypto_spot"
+        theme="dark"
+        params={{ ...DEFAULT_NORM200_PARAMS, startDate: "2026-06-01" }}
+        simulation={makeSim([], [], 0)}
+        candles1D={[]}
+        onClose={vi.fn()}
+        onFocusLot={vi.fn()}
+        onClearStartDate={vi.fn()}
+        onOpenRulebook={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId("bhp-detail-modal")).toHaveTextContent(
+      "Closed 1D real OHLC simulation · Start date: Jun 1, 2026"
+    );
+  });
 });

@@ -43,6 +43,9 @@ describe("PR 4 Standardized Mobile Modals & Drawers", () => {
         open={true}
         titleId="test-kpi-title"
         title="Test KPI"
+        badges={<span>USD</span>}
+        subtitle="Aug 14, 2024 → Dec 18, 2026"
+        headerActions={<button type="button">Export</button>}
         testId="test-kpi-modal"
         onClose={onClose}
       >
@@ -55,6 +58,9 @@ describe("PR 4 Standardized Mobile Modals & Drawers", () => {
     expect(dialog.className).toContain("max-h-[92dvh]");
     expect(dialog.className).toContain("env(safe-area-inset-bottom)");
     expect(screen.getByTestId("test-kpi-modal-close").className).toContain("min-w-[44px]");
+    expect(dialog).toHaveTextContent("USD");
+    expect(dialog).toHaveTextContent("Aug 14, 2024 → Dec 18, 2026");
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
     expect(document.body.style.overflow).toBe("hidden");
 
     fireEvent.keyDown(window, { key: "Escape" });
