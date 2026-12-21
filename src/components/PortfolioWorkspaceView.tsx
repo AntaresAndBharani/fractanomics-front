@@ -547,7 +547,7 @@ export function PortfolioWorkspaceView({
                 </span>
               </div>
               <div
-                className={`mt-1 text-base sm:text-lg font-bold font-mono tabular-nums ${
+                className={`mt-1 text-base sm:text-lg font-bold font-mono tabular-nums truncate ${
                   kpis.totalNetPnlDollars >= 0
                     ? "text-emerald-600 dark:text-emerald-400"
                     : "text-rose-600 dark:text-rose-400"
@@ -555,7 +555,7 @@ export function PortfolioWorkspaceView({
               >
                 {formatSummaryMoney(kpis.totalNetPnlDollars, { signed: true })}
               </div>
-              <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+              <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                 Max DD {kpis.maxDrawdownPct.toFixed(1)}% • Fees{" "}
                 {formatSummaryMoney(kpis.totalFeesDollars)}
               </div>
