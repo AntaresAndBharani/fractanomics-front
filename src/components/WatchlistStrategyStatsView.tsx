@@ -997,6 +997,7 @@ export function WatchlistStrategyStatsView({
                     const rowActionProps = {
                       onClick: () => onInspectSymbol(row.symbol),
                       onKeyDown: (e: React.KeyboardEvent<HTMLTableRowElement>) => {
+                        if (e.target !== e.currentTarget) return;
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
                           onInspectSymbol(row.symbol);
@@ -1312,7 +1313,7 @@ export function WatchlistStrategyStatsView({
                     data-testid={`watchlist-stats-row-${row.symbol}`}
                     {...cardActionProps}
                     className={`p-3 space-y-2.5 cursor-pointer active:bg-slate-50 dark:active:bg-[#101725] focus:outline-none focus:bg-slate-50 dark:focus:bg-[#101725] ${
-                      checked ? "" : "opacity-55"
+                      checked ? "" : "opacity-50"
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">

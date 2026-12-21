@@ -268,4 +268,44 @@ describe("WatchlistStrategyStatsView", () => {
     expect(rows[0]).toHaveAttribute("data-testid", "watchlist-stats-row-AAA");
     expect(rows[1]).toHaveAttribute("data-testid", "watchlist-stats-row-ZZZ");
   });
+
+  it("toggles inclusion with Space on a focused row checkbox without jumping to the chart (desktop)", async () => {
+    const user = userEvent.setup();
+    const onInspectSymbol = vi.fn();
+
+    const cache = makeCache({
+      US500: makeCandles("US500", "USD", 260, 0.2),
+      US100: makeCandles("US100", "USD", 260, 0.1),
+    });
+
+    render(
+      <WatchlistStrategyStatsView
+        watchlists={WATCHLISTS}
+        activeWatchlistId="wl-usd"
+        onSelectWatchlist={vi.fn()}
+        strategyId="norm200_1s"
+        strategyEnabled={true}
+        params={DEFAULT_NORM200_PARAMS}
+        onUpdateStrategyParams={vi.fn()}
+        getMeta={(sym) => ({ symbol: sym, name: sym, currency: "USD", decimals: 2 })}
+        candleCache={cache}
+        refreshTick={0}
+        onBackToChart={vi.fn()}
+        onInspectSymbol={onInspectSymbol}
+      />
+    );
+
+    const toggle = screen.getByTestId("watchlist-stats-toggle-US500");
+    expect(toggle).toBeChecked();
+    toggle.focus();
+    await user.keyboard(" ");
+    expect(toggle).not.toBeChecked();
+    expect(onInspectSymbol).not.toHaveBeenCalled();
+
+    // Keyboard activation on the row itself still jumps to the chart
+    const row = screen.getByTestId("watchlist-stats-row-US500");
+    row.focus();
+    await user.keyboard("{Enter}");
+    expect(onInspectSymbol).toHaveBeenCalledWith("US500");
+  });
 });
