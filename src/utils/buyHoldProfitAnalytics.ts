@@ -119,6 +119,9 @@ export interface BuyHoldProfitAnalytics {
   // Trader Risk
   maxDrawdownPct: number | null;
   currentDrawdownPct: number | null;
+  historicalAvgDrawdownPct: number | null;
+  historicalDrawdownBars: number;
+  historicalStartIsoDate: string | null;
   maxDrawdownDollars: number | null;
   currentDrawdownDollars: number | null;
   maxDrawdownPctOfOutlay: number | null;
@@ -162,6 +165,89 @@ export function getAnnualizationBarsPerYear(assetClass: AssetClass): number {
   return assetClass === "crypto_spot" ? 365 : 252;
 }
 
+/**
+ * Computes arithmetic mean drawdown percentage across all supplied bars,
+ * including 0% peak bars. Returns null when the input is empty.
+ */
+export function computeMeanDrawdownPct(
+  points: readonly Pick<BuyHoldProfitDailyPoint, "drawdownPct">[]
+): number | null {
+  if (points.length === 0) return null;
+  let sum = 0;
+  let count = 0;
+  for (const pt of points) {
+    if (!Number.isFinite(pt.drawdownPct)) continue;
+    sum += pt.drawdownPct;
+    count++;
+  }
+  return count > 0 ? sum / count : null;
+}
+
+interface HistoricalAvgDrawdownResult {
+  avgDrawdownPct: number | null;
+  barCount: number;
+  startIsoDate: string | null;
+}
+
+/**
+ * Computes the asset's full-history close-price drawdown average vs. its running
+ * all-time high from the earliest loaded 1D candle through endIsoDate (inclusive),
+ * counting 0% peak bars. Returns null avgDrawdownPct when fewer than 2 valid bars exist.
+ */
+function computeHistoricalAvgDrawdown(
+  candles1D: readonly Candle[],
+  endIsoDate: string,
+  exitPrice: number
+): HistoricalAvgDrawdownResult {
+  const filtered = candles1D
+    .filter((c) => Number.isFinite(c.time) && Number.isFinite(c.close) && c.close > 0)
+    .map((candle) => ({ isoDate: epochSecondsToIsoDate(candle.time), candle }))
+    .filter((item) => (!endIsoDate || item.isoDate <= endIsoDate))
+    .sort((a, b) => a.candle.time - b.candle.time);
+
+  const validBars: Array<{ isoDate: string; candle: Candle }> = [];
+  const seenIso = new Set<string>();
+  for (const item of filtered) {
+    if (!seenIso.has(item.isoDate)) {
+      seenIso.add(item.isoDate);
+      validBars.push(item);
+    }
+  }
+
+  if (validBars.length < 2) {
+    return {
+      avgDrawdownPct: null,
+      barCount: validBars.length,
+      startIsoDate: validBars[0]?.isoDate ?? null,
+    };
+  }
+
+  let runningPeak = 0;
+  let sumDrawdownPct = 0;
+  for (let i = 0; i < validBars.length; i++) {
+    const { isoDate, candle } = validBars[i];
+    const barClose =
+      i === validBars.length - 1 &&
+      endIsoDate !== "" &&
+      isoDate === endIsoDate &&
+      Number.isFinite(exitPrice) &&
+      exitPrice > 0
+        ? exitPrice
+        : candle.close;
+    if (barClose > runningPeak) {
+      runningPeak = barClose;
+    }
+    const ddPct = runningPeak > 0 ? ((barClose - runningPeak) / runningPeak) * 100 : 0;
+    sumDrawdownPct += ddPct;
+  }
+
+  return {
+    avgDrawdownPct: sumDrawdownPct / validBars.length,
+    barCount: validBars.length,
+    startIsoDate: validBars[0].isoDate,
+  };
+}
+
 function emptyAnalytics(
   symbol: string,
   assetClass: AssetClass,
@@ -201,6 +287,9 @@ function emptyAnalytics(
     entryDiscountVsMeanPct: null,
     maxDrawdownPct: null,
     currentDrawdownPct: null,
+    historicalAvgDrawdownPct: null,
+    historicalDrawdownBars: 0,
+    historicalStartIsoDate: null,
     maxDrawdownDollars: null,
     currentDrawdownDollars: null,
     maxDrawdownPctOfOutlay: null,
@@ -783,6 +872,12 @@ export function computeBuyHoldProfitAnalytics({
     },
   ];
 
+  const historicalDrawdown = computeHistoricalAvgDrawdown(
+    candles1D,
+    endIsoDate,
+    exitPrice
+  );
+
   return {
     available: true,
     symbol: simulation.symbol,
@@ -817,6 +912,9 @@ export function computeBuyHoldProfitAnalytics({
     entryDiscountVsMeanPct,
     maxDrawdownPct: evaluatedBars > 0 ? maxDrawdownPct : null,
     currentDrawdownPct,
+    historicalAvgDrawdownPct: historicalDrawdown.avgDrawdownPct,
+    historicalDrawdownBars: historicalDrawdown.barCount,
+    historicalStartIsoDate: historicalDrawdown.startIsoDate,
     maxDrawdownDollars: evaluatedBars > 0 ? maxDrawdownDollars : null,
     currentDrawdownDollars,
     maxDrawdownPctOfOutlay,

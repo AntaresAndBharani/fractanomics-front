@@ -12,9 +12,10 @@ import {
   type Time,
 } from "lightweight-charts";
 import type { Interval, ThemeMode } from "../types/market";
-import type {
-  BuyHoldProfitDailyPoint,
-  BuyHoldProfitEntryMarker,
+import {
+  computeMeanDrawdownPct,
+  type BuyHoldProfitDailyPoint,
+  type BuyHoldProfitEntryMarker,
 } from "../utils/buyHoldProfitAnalytics";
 import { getBaseChartOptions, timeToIsoDate } from "../utils/chartOptions";
 import { formatMoneyInCurrency, isoDateToEpochSeconds } from "../utils/format";
@@ -110,6 +111,14 @@ interface BuyHoldProfitChartProps {
   entryMarkers: readonly BuyHoldProfitEntryMarker[];
   currency: string;
   theme: ThemeMode;
+  historicalAvgDrawdownPct?: number | null;
+  historicalDrawdownBars?: number;
+  historicalStartIsoDate?: string | null;
+}
+
+function formatDdPct(value: number): string {
+  const normalized = Math.abs(value) < 0.005 ? 0 : value;
+  return `${normalized.toFixed(2)}%`;
 }
 
 function resolveCutoffIso(lastIso: string, preset: ChartZoomPreset): string | null {
@@ -125,6 +134,9 @@ export function BuyHoldProfitChart({
   entryMarkers,
   currency,
   theme,
+  historicalAvgDrawdownPct = null,
+  historicalDrawdownBars = 0,
+  historicalStartIsoDate = null,
 }: BuyHoldProfitChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -134,6 +146,16 @@ export function BuyHoldProfitChart({
   const zeroLineRef = useRef<ReturnType<ISeriesApi<"Line">["createPriceLine"]> | null>(
     null
   );
+  const avgDdLineRef = useRef<
+    ReturnType<ISeriesApi<"Histogram">["createPriceLine"]> | null
+  >(null);
+  const histDdLineRef = useRef<
+    ReturnType<ISeriesApi<"Histogram">["createPriceLine"]> | null
+  >(null);
+  const ddBoundsRef = useRef<{ avgDd: number | null; histDd: number | null }>({
+    avgDd: null,
+    histDd: null,
+  });
   const dotsPrimitiveRef = useRef<EntryDotsPrimitive | null>(null);
   const intervalRef = useRef<Interval>("1D");
   const pointByIsoRef = useRef<Map<string, BuyHoldProfitDailyPoint>>(new Map());
@@ -160,6 +182,28 @@ export function BuyHoldProfitChart({
     }
     return map;
   }, [entryMarkers]);
+
+  const { rangeAvgDrawdownPct, rangeBarCount } = useMemo(() => {
+    if (dailySeries.length === 0) {
+      return { rangeAvgDrawdownPct: null, rangeBarCount: 0 };
+    }
+    if (zoom === "ALL") {
+      return {
+        rangeAvgDrawdownPct: computeMeanDrawdownPct(dailySeries),
+        rangeBarCount: dailySeries.length,
+      };
+    }
+    const lastIso = dailySeries[dailySeries.length - 1].isoDate;
+    const cutoff = resolveCutoffIso(lastIso, zoom);
+    const scoped = cutoff
+      ? dailySeries.filter((pt) => pt.isoDate >= cutoff)
+      : dailySeries;
+    const effective = scoped.length > 0 ? scoped : dailySeries;
+    return {
+      rangeAvgDrawdownPct: computeMeanDrawdownPct(effective),
+      rangeBarCount: effective.length,
+    };
+  }, [dailySeries, zoom]);
 
   const hasEnoughBars = dailySeries.length >= 2;
 
@@ -218,6 +262,21 @@ export function BuyHoldProfitChart({
         type: "custom",
         formatter: (v: number) => `${v.toFixed(1)}%`,
       },
+      autoscaleInfoProvider: (original: () => { priceRange: { minValue: number; maxValue: number }; margins?: { above: number; below: number } } | null) => {
+        const res = original();
+        if (!res) return res;
+        let { minValue, maxValue } = res.priceRange;
+        const { avgDd, histDd } = ddBoundsRef.current;
+        if (avgDd !== null && Number.isFinite(avgDd)) {
+          minValue = Math.min(minValue, avgDd);
+          maxValue = Math.max(maxValue, avgDd);
+        }
+        if (histDd !== null && Number.isFinite(histDd)) {
+          minValue = Math.min(minValue, histDd);
+          maxValue = Math.max(maxValue, histDd);
+        }
+        return { ...res, priceRange: { minValue, maxValue } };
+      },
     });
 
     const dotsPrimitive = new EntryDotsPrimitive(
@@ -261,6 +320,14 @@ export function BuyHoldProfitChart({
         primaryLine.removePriceLine?.(zeroLineRef.current);
         zeroLineRef.current = null;
       }
+      if (avgDdLineRef.current) {
+        ddHist.removePriceLine?.(avgDdLineRef.current);
+        avgDdLineRef.current = null;
+      }
+      if (histDdLineRef.current) {
+        ddHist.removePriceLine?.(histDdLineRef.current);
+        histDdLineRef.current = null;
+      }
       primaryLine.detachPrimitive?.(dotsPrimitive);
       chart.remove();
       chartRef.current = null;
@@ -283,6 +350,15 @@ export function BuyHoldProfitChart({
       primaryLine.removePriceLine?.(zeroLineRef.current);
       zeroLineRef.current = null;
     }
+    if (avgDdLineRef.current) {
+      ddHist.removePriceLine?.(avgDdLineRef.current);
+      avgDdLineRef.current = null;
+    }
+    if (histDdLineRef.current) {
+      ddHist.removePriceLine?.(histDdLineRef.current);
+      histDdLineRef.current = null;
+    }
+    ddBoundsRef.current = { avgDd: null, histDd: null };
 
     const isDark = theme === "dark";
     const lastPnl =
@@ -364,6 +440,18 @@ export function BuyHoldProfitChart({
         isDark ? "#0b0f17" : "#f8fafc"
       );
     } else {
+      const validAvgDd =
+        rangeAvgDrawdownPct !== null && Number.isFinite(rangeAvgDrawdownPct)
+          ? rangeAvgDrawdownPct
+          : null;
+      const validHistDd =
+        historicalAvgDrawdownPct !== null &&
+        historicalAvgDrawdownPct !== undefined &&
+        Number.isFinite(historicalAvgDrawdownPct)
+          ? historicalAvgDrawdownPct
+          : null;
+      ddBoundsRef.current = { avgDd: validAvgDd, histDd: validHistDd };
+
       primaryLine.applyOptions?.({ visible: false });
       costLine.applyOptions?.({ visible: false });
       ddHist.applyOptions?.({ visible: true });
@@ -385,6 +473,27 @@ export function BuyHoldProfitChart({
         }))
       );
       dots?.setPoints([], isDark ? "#38bdf8" : "#0284c7", isDark ? "#0b0f17" : "#f8fafc");
+
+      if (validAvgDd !== null) {
+        avgDdLineRef.current = ddHist.createPriceLine({
+          price: validAvgDd,
+          color: isDark ? "#f59e0b" : "#d97706",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: `Avg DD (${zoom})`,
+        });
+      }
+      if (validHistDd !== null) {
+        histDdLineRef.current = ddHist.createPriceLine({
+          price: validHistDd,
+          color: isDark ? "#38bdf8" : "#0284c7",
+          lineWidth: 1,
+          lineStyle: LineStyle.LargeDashed,
+          axisLabelVisible: true,
+          title: "Hist DD",
+        });
+      }
     }
 
     const timeScale = chart.timeScale();
@@ -402,7 +511,15 @@ export function BuyHoldProfitChart({
         timeScale.fitContent();
       }
     }
-  }, [dailySeries, entryMarkers, mode, zoom, theme]);
+  }, [
+    dailySeries,
+    entryMarkers,
+    mode,
+    zoom,
+    theme,
+    rangeAvgDrawdownPct,
+    historicalAvgDrawdownPct,
+  ]);
 
   if (!hasEnoughBars) {
     return (
@@ -514,17 +631,113 @@ export function BuyHoldProfitChart({
               </span>
             </div>
 
-            {activeMarkers.length > 0 && (
-              <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border border-cyan-500/30">
-                Entry:{" "}
-                {activeMarkers
-                  .map(
-                    (m) =>
-                      `${m.cohortId} (+${formatMoneyInCurrency(m.allocation, currency, { decimals: 0 })})`
-                  )
-                  .join(", ")}
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {mode === "drawdown_pct" && (
+                <div
+                  data-testid="bhp-chart-dd-averages"
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1"
+                >
+                  {rangeAvgDrawdownPct !== null &&
+                    Number.isFinite(rangeAvgDrawdownPct) && (
+                      <span
+                        data-testid="bhp-chart-avg-dd"
+                        className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400"
+                        title={`Mean TWR drawdown across the selected ${zoom} window (${rangeBarCount.toLocaleString("en-US")} bars, including 0% peak days)`}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="16"
+                          height="4"
+                          viewBox="0 0 16 4"
+                          className="shrink-0"
+                        >
+                          <line
+                            x1="0"
+                            y1="2"
+                            x2="16"
+                            y2="2"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeDasharray="3 2"
+                          />
+                        </svg>
+                        <span>
+                          Avg DD ({zoom}) {formatDdPct(rangeAvgDrawdownPct)}
+                        </span>
+                      </span>
+                    )}
+                  {historicalAvgDrawdownPct !== null &&
+                  historicalAvgDrawdownPct !== undefined &&
+                  Number.isFinite(historicalAvgDrawdownPct) ? (
+                    <span
+                      data-testid="bhp-chart-hist-dd"
+                      className="inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-400"
+                      title={
+                        historicalStartIsoDate && historicalDrawdownBars > 0
+                          ? `Full asset close drawdown average since ${historicalStartIsoDate} (${historicalDrawdownBars.toLocaleString("en-US")} bars, including 0% peak days)`
+                          : "Full asset close drawdown average across all loaded 1D history (including 0% peak days)"
+                      }
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="16"
+                        height="4"
+                        viewBox="0 0 16 4"
+                        className="shrink-0"
+                      >
+                        <line
+                          x1="0"
+                          y1="2"
+                          x2="16"
+                          y2="2"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeDasharray="6 3"
+                        />
+                      </svg>
+                      <span>Hist DD {formatDdPct(historicalAvgDrawdownPct)}</span>
+                    </span>
+                  ) : (
+                    <span
+                      data-testid="bhp-chart-hist-dd"
+                      className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400"
+                      title="Historical 1D close series unavailable (fewer than 2 valid bars)"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="16"
+                        height="4"
+                        viewBox="0 0 16 4"
+                        className="shrink-0"
+                      >
+                        <line
+                          x1="0"
+                          y1="2"
+                          x2="16"
+                          y2="2"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeDasharray="6 3"
+                        />
+                      </svg>
+                      <span>Hist DD —</span>
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {activeMarkers.length > 0 && (
+                <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border border-cyan-500/30">
+                  Entry:{" "}
+                  {activeMarkers
+                    .map(
+                      (m) =>
+                        `${m.cohortId} (+${formatMoneyInCurrency(m.allocation, currency, { decimals: 0 })})`
+                    )
+                    .join(", ")}
+                </span>
+              )}
+            </div>
           </div>
         )}
 

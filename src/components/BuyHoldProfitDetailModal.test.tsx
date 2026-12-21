@@ -7,23 +7,51 @@ import {
 } from "../strategies/types";
 import type { Candle } from "../types/market";
 import { isoDateToEpochSeconds } from "../utils/format";
+import { BuyHoldProfitChart } from "./BuyHoldProfitChart";
 import { BuyHoldProfitDetailModal } from "./BuyHoldProfitDetailModal";
 
 const mockFitContent = vi.fn();
 const mockSetVisibleRange = vi.fn();
 const mockSetData = vi.fn();
 const mockApplyOptions = vi.fn();
+const mockHistCreatePriceLine = vi.fn((opts: Record<string, unknown>) => ({
+  __kind: "hist",
+  ...opts,
+}));
+const mockHistRemovePriceLine = vi.fn();
+const mockLineCreatePriceLine = vi.fn((opts: Record<string, unknown>) => ({
+  __kind: "line",
+  ...opts,
+}));
+const mockLineRemovePriceLine = vi.fn();
+let capturedHistSeriesOptions: {
+  autoscaleInfoProvider?: (
+    original: () => { priceRange: { minValue: number; maxValue: number } } | null
+  ) => { priceRange: { minValue: number; maxValue: number } } | null;
+} | null = null;
 
 vi.mock("lightweight-charts", () => ({
   createChart: vi.fn(() => ({
-    addSeries: vi.fn(() => ({
-      setData: mockSetData,
-      applyOptions: mockApplyOptions,
-      createPriceLine: vi.fn(() => ({})),
-      removePriceLine: vi.fn(),
-      attachPrimitive: vi.fn(),
-      detachPrimitive: vi.fn(),
-    })),
+    addSeries: vi.fn((seriesType: string, opts?: Record<string, unknown>) => {
+      if (seriesType === "HistogramSeries") {
+        capturedHistSeriesOptions =
+          (opts as typeof capturedHistSeriesOptions) ?? null;
+      }
+      return {
+        setData: mockSetData,
+        applyOptions: mockApplyOptions,
+        createPriceLine:
+          seriesType === "HistogramSeries"
+            ? mockHistCreatePriceLine
+            : mockLineCreatePriceLine,
+        removePriceLine:
+          seriesType === "HistogramSeries"
+            ? mockHistRemovePriceLine
+            : mockLineRemovePriceLine,
+        attachPrimitive: vi.fn(),
+        detachPrimitive: vi.fn(),
+      };
+    }),
     subscribeCrosshairMove: vi.fn(),
     applyOptions: vi.fn(),
     timeScale: () => ({
@@ -514,5 +542,182 @@ describe("BuyHoldProfitDetailModal", () => {
     expect(screen.getByTestId("bhp-detail-modal")).toHaveTextContent(
       "Closed 1D real OHLC simulation · Start date: Jun 1, 2026"
     );
+  });
+
+  it("renders Avg DD and Hist DD lines in Drawdown % mode, updates Avg DD on zoom, and removes lines on mode switch", () => {
+    mockHistCreatePriceLine.mockClear();
+    mockHistRemovePriceLine.mockClear();
+
+    // 400 days of closes:
+    // Pre-entry (2024-01-01..2024-01-31, 31 days): starts at 200 then drops to 100 (-50% each day after day 0)
+    // Entry window (369 days starting 2024-02-01):
+    //   First 200 days: 100 (0% DD from 100 entry peak)
+    //   Remaining 169 days (within 6M window): drops to 80 (-20% DD from 100 peak)
+    const preEntryCloses = [200, ...Array(30).fill(100)];
+    const windowCloses = [
+      ...Array(200).fill(100),
+      ...Array(169).fill(80),
+    ];
+    const allCandles = makeDailyCandles("2024-01-01", [
+      ...preEntryCloses,
+      ...windowCloses,
+    ]);
+    const entryIso = "2024-02-01";
+    const c1 = makeCohort("T1", 1, entryIso, 100, 1000, -200);
+    const sim = makeSim([c1], allCandles.slice(preEntryCloses.length), 0);
+
+    // Expected Hist DD across all 400 bars:
+    // day 0: 200 (0%), 30 days @ 100 (-50%), 200 days @ 100 (-50%), 169 days @ 80 (-60%)
+    const expectedHistDd =
+      (0 + 230 * -50 + 169 * -60) / 400;
+    // Expected ALL zoom Avg DD across 369 window bars:
+    // 200 days @ 0%, 169 days @ -20%
+    const expectedAllAvgDd = (169 * -20) / 369;
+    // Last 182 days cutoff => 183 bars inclusive (allIso >= lastIso - 182d):
+    // 14 days @ 0%, 169 days @ -20%
+    const expected6MAvgDd = (169 * -20) / 183;
+
+    render(
+      <BuyHoldProfitDetailModal
+        open={true}
+        symbol="BTCUSD"
+        currency="USD"
+        decimals={2}
+        assetClass="crypto_spot"
+        theme="dark"
+        params={{ ...DEFAULT_NORM200_PARAMS, feePct: 0 }}
+        simulation={sim}
+        candles1D={allCandles}
+        onClose={vi.fn()}
+        onFocusLot={vi.fn()}
+        onClearStartDate={vi.fn()}
+        onOpenRulebook={vi.fn()}
+      />
+    );
+
+    // Not rendered in default Value vs. Cost Basis mode
+    expect(screen.queryByTestId("bhp-chart-dd-averages")).not.toBeInTheDocument();
+    expect(mockHistCreatePriceLine).not.toHaveBeenCalled();
+
+    // Switch to Drawdown % mode (default zoom = ALL)
+    fireEvent.click(screen.getByTestId("bhp-chart-mode-drawdown_pct"));
+    expect(screen.getByTestId("bhp-chart-dd-averages")).toBeInTheDocument();
+    expect(screen.getByTestId("bhp-chart-avg-dd")).toHaveTextContent(
+      `Avg DD (ALL) ${expectedAllAvgDd.toFixed(2)}%`
+    );
+    expect(screen.getByTestId("bhp-chart-hist-dd")).toHaveTextContent(
+      `Hist DD ${expectedHistDd.toFixed(2)}%`
+    );
+    expect(screen.getByTestId("bhp-chart-hist-dd")).toHaveAttribute(
+      "title",
+      expect.stringContaining("2024-01-01")
+    );
+
+    expect(mockHistCreatePriceLine).toHaveBeenCalledTimes(2);
+    const allAvgCall = mockHistCreatePriceLine.mock.calls.find(
+      ([opts]) => opts.title === "Avg DD (ALL)"
+    )?.[0];
+    const histCall = mockHistCreatePriceLine.mock.calls.find(
+      ([opts]) => opts.title === "Hist DD"
+    )?.[0];
+    expect(allAvgCall?.price).toBeCloseTo(expectedAllAvgDd, 6);
+    expect(allAvgCall?.lineStyle).toBe(2); // LineStyle.Dashed
+    expect(allAvgCall?.axisLabelVisible).toBe(true);
+    expect(histCall?.price).toBeCloseTo(expectedHistDd, 6);
+    expect(histCall?.lineStyle).toBe(3); // LineStyle.LargeDashed
+    expect(histCall?.axisLabelVisible).toBe(true);
+
+    // Verify autoscaleInfoProvider expands minValue so deeper Hist DD is never clipped off-screen
+    const expandedScale = capturedHistSeriesOptions?.autoscaleInfoProvider?.(() => ({
+      priceRange: { minValue: -20, maxValue: 0 },
+    }));
+    expect(expandedScale?.priceRange.minValue).toBeCloseTo(expectedHistDd, 6);
+    expect(expandedScale?.priceRange.maxValue).toBe(0);
+
+    // Switch zoom to 6M -> removes previous 2 lines, recreates Avg DD (6M) + unchanged Hist DD
+    mockHistCreatePriceLine.mockClear();
+    mockHistRemovePriceLine.mockClear();
+    fireEvent.click(screen.getByTestId("bhp-chart-zoom-6M"));
+
+    expect(mockHistRemovePriceLine).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("bhp-chart-avg-dd")).toHaveTextContent(
+      `Avg DD (6M) ${expected6MAvgDd.toFixed(2)}%`
+    );
+    expect(screen.getByTestId("bhp-chart-hist-dd")).toHaveTextContent(
+      `Hist DD ${expectedHistDd.toFixed(2)}%`
+    );
+    const sixMAvgCall = mockHistCreatePriceLine.mock.calls.find(
+      ([opts]) => opts.title === "Avg DD (6M)"
+    )?.[0];
+    const sixMHistCall = mockHistCreatePriceLine.mock.calls.find(
+      ([opts]) => opts.title === "Hist DD"
+    )?.[0];
+    expect(sixMAvgCall?.price).toBeCloseTo(expected6MAvgDd, 6);
+    expect(sixMHistCall?.price).toBeCloseTo(expectedHistDd, 6);
+
+    // Switch back to Unrealized PnL -> removes both drawdown lines and hides legend
+    mockHistCreatePriceLine.mockClear();
+    mockHistRemovePriceLine.mockClear();
+    fireEvent.click(screen.getByTestId("bhp-chart-mode-unrealized_pnl"));
+
+    expect(mockHistRemovePriceLine).toHaveBeenCalledTimes(2);
+    expect(mockHistCreatePriceLine).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("bhp-chart-dd-averages")).not.toBeInTheDocument();
+  });
+
+  it("renders Hist DD — fallback and omits Hist DD line when historicalAvgDrawdownPct is null", () => {
+    mockHistCreatePriceLine.mockClear();
+    mockHistRemovePriceLine.mockClear();
+    const t0 = isoDateToEpochSeconds("2025-01-01");
+    render(
+      <BuyHoldProfitChart
+        dailySeries={[
+          {
+            isoDate: "2025-01-01",
+            time: t0,
+            closePrice: 100,
+            marketValueDollars: 1000,
+            investedDollars: 1000,
+            entryFeesDollars: 0,
+            costBasisDollars: 1000,
+            netUnrealizedPnlDollars: 0,
+            dailyReturn: 0,
+            twrIndex: 1,
+            twrPct: 0,
+            drawdownPct: 0,
+            drawdownDollars: 0,
+            entriesCount: 1,
+          },
+          {
+            isoDate: "2025-01-02",
+            time: t0 + 86_400,
+            closePrice: 90,
+            marketValueDollars: 900,
+            investedDollars: 1000,
+            entryFeesDollars: 0,
+            costBasisDollars: 1000,
+            netUnrealizedPnlDollars: -100,
+            dailyReturn: -0.1,
+            twrIndex: 0.9,
+            twrPct: -10,
+            drawdownPct: -10,
+            drawdownDollars: -100,
+            entriesCount: 0,
+          },
+        ]}
+        entryMarkers={[]}
+        currency="USD"
+        theme="light"
+        historicalAvgDrawdownPct={null}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId("bhp-chart-mode-drawdown_pct"));
+    expect(screen.getByTestId("bhp-chart-avg-dd")).toHaveTextContent(
+      "Avg DD (ALL) -5.00%"
+    );
+    expect(screen.getByTestId("bhp-chart-hist-dd")).toHaveTextContent("Hist DD —");
+    expect(mockHistCreatePriceLine).toHaveBeenCalledTimes(1);
+    expect(mockHistCreatePriceLine.mock.calls[0][0].title).toBe("Avg DD (ALL)");
   });
 });

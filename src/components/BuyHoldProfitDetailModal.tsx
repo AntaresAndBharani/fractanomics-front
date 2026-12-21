@@ -763,6 +763,9 @@ export function BuyHoldProfitDetailModal({
               entryMarkers={analytics.entryMarkers}
               currency={currency}
               theme={theme}
+              historicalAvgDrawdownPct={analytics.historicalAvgDrawdownPct}
+              historicalDrawdownBars={analytics.historicalDrawdownBars}
+              historicalStartIsoDate={analytics.historicalStartIsoDate}
             />
           </section>
 
