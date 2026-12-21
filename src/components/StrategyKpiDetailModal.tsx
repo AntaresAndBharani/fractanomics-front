@@ -8,6 +8,7 @@ interface StrategyKpiDetailModalProps {
   open: boolean;
   titleId: string;
   title: ReactNode;
+  badges?: ReactNode;
   subtitle?: ReactNode;
   headerActions?: ReactNode;
   testId?: string;
@@ -20,6 +21,7 @@ export function StrategyKpiDetailModal({
   open,
   titleId,
   title,
+  badges,
   subtitle,
   headerActions,
   testId,
@@ -75,32 +77,45 @@ export function StrategyKpiDetailModal({
             : "rounded-xl max-h-[90vh] mx-4"
         }`}
       >
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#101725] flex flex-wrap items-start justify-between gap-3 shrink-0">
-          <div className="min-w-0 flex-1 space-y-1">
-            <h2
-              id={titleId}
-              className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2"
-            >
-              {title}
-            </h2>
-            {subtitle && (
-              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                {subtitle}
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {headerActions}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close detail modal"
-              data-testid={testId ? `${testId}-close` : undefined}
-              className="min-w-[44px] min-h-[44px] md:min-w-[36px] md:min-h-[36px] rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+        <div
+          className={`px-4 sm:px-5 py-3 md:py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#101725] grid grid-cols-[minmax(0,1fr)_auto] ${
+            headerActions
+              ? "md:grid-cols-[minmax(0,1fr)_auto_auto]"
+              : "md:grid-cols-[minmax(0,1fr)_auto]"
+          } items-start gap-x-2 md:gap-x-3 gap-y-2 md:gap-y-1.5 shrink-0`}
+        >
+          <h2
+            id={titleId}
+            className="col-start-1 row-start-1 min-w-0 text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 leading-snug pt-0.5 md:pt-0 flex flex-wrap items-center gap-2"
+          >
+            {title}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close detail modal"
+            data-testid={testId ? `${testId}-close` : undefined}
+            className={`col-start-2 row-start-1 ${
+              headerActions ? "md:col-start-3" : "md:col-start-2"
+            } md:row-start-1 md:row-span-3 md:self-start -mr-1.5 -mt-1.5 md:mr-0 md:mt-0 min-w-[44px] min-h-[44px] md:min-w-[36px] md:min-h-[36px] rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0`}
+          >
+            <X className="w-4 h-4" />
+          </button>
+          {badges && (
+            <div className="col-span-2 md:col-span-1 md:col-start-1 min-w-0 flex flex-wrap items-center gap-1.5">
+              {badges}
+            </div>
+          )}
+          {subtitle && (
+            <div className="col-span-2 md:col-span-1 md:col-start-1 min-w-0 text-xs text-slate-600 dark:text-slate-400 leading-snug">
+              {subtitle}
+            </div>
+          )}
+          {headerActions && (
+            <div className="col-span-2 md:col-span-1 md:col-start-2 md:row-start-1 md:row-span-3 md:self-start pt-0.5 md:pt-0 flex flex-wrap md:flex-nowrap items-center gap-2 shrink-0">
+              {headerActions}
+            </div>
+          )}
         </div>
 
         <div className="overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-5 flex-1">

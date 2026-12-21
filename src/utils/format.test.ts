@@ -3,6 +3,7 @@ import {
   epochSecondsToIsoDate,
   formatAllocationChip,
   formatHistorySpan,
+  formatIsoDateReadable,
   formatMoneyInCurrency,
   formatPrice,
   formatRatio,
@@ -112,5 +113,17 @@ describe("format utilities", () => {
     expect(formatAllocationChip(5000, "USD")).toBe("$5,000");
     expect(formatAllocationChip(5000, "EUR")).toBe("5,000 EUR");
     expect(formatAllocationChip(1000, "JPY")).toBe("1,000 JPY");
+  });
+
+  it("formats ISO dates as readable UTC-safe labels and passes through invalid input", () => {
+    expect(formatIsoDateReadable("2024-08-14")).toBe("Aug 14, 2024");
+    expect(formatIsoDateReadable(" 2026-06-01 ")).toBe("Jun 1, 2026");
+    expect(formatIsoDateReadable("2024-02-29")).toBe("Feb 29, 2024");
+    expect(formatIsoDateReadable("2025-02-31")).toBe("2025-02-31");
+    expect(formatIsoDateReadable("2025-13-01")).toBe("2025-13-01");
+    expect(formatIsoDateReadable("not-a-date")).toBe("not-a-date");
+    expect(formatIsoDateReadable("")).toBe("");
+    expect(formatIsoDateReadable(null)).toBe("");
+    expect(formatIsoDateReadable(undefined)).toBe("");
   });
 });

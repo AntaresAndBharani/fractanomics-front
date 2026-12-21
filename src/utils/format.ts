@@ -115,6 +115,24 @@ export function isoDateToEpochSeconds(isoDate: string): number {
   return Math.floor(Date.UTC(y, m - 1, d) / 1000);
 }
 
+export function formatIsoDateReadable(isoDate: string | null | undefined): string {
+  if (!isoDate) return "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return isoDate;
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  if (monthIdx < 0 || monthIdx > 11 || day < 1) {
+    return isoDate;
+  }
+  // Reject calendar-invalid dates (e.g. 2025-02-31) instead of rendering them.
+  const daysInMonth = new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
+  if (day > daysInMonth) {
+    return isoDate;
+  }
+  return `${MONTHS[monthIdx]} ${day}, ${year}`;
+}
+
 export function formatUtcTimestamp(epochSeconds: number, interval: Interval): string {
   const date = new Date(epochSeconds * 1000);
   const year = date.getUTCFullYear();

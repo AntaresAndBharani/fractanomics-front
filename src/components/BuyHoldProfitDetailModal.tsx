@@ -20,6 +20,7 @@ import {
 } from "../utils/buyHoldProfitAnalytics";
 import {
   formatAllocationChip,
+  formatIsoDateReadable,
   formatMoneyInCurrency,
   formatPrice,
   formatSignedPercent,
@@ -142,11 +143,13 @@ export function BuyHoldProfitDetailModal({
   const [filter, setFilter] = useState<LotFilter>("all");
   const [sortCol, setSortCol] = useState<LotSortCol>("date");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [showBarsInfo, setShowBarsInfo] = useState(false);
 
   useEffect(() => {
     setFilter("all");
     setSortCol("date");
     setSortDir("desc");
+    setShowBarsInfo(false);
   }, [symbol, open]);
 
   const analytics = useMemo(() => {
@@ -235,9 +238,9 @@ export function BuyHoldProfitDetailModal({
               currency
             )
           }
-          className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 px-3 md:px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-colors"
+          className="inline-flex items-center justify-center gap-1.5 flex-1 md:flex-none whitespace-nowrap min-h-[40px] md:min-h-0 px-3 md:px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-colors"
         >
-          <Download className="w-3.5 h-3.5" />
+          <Download className="w-3.5 h-3.5 shrink-0" />
           <span>Export Lots CSV</span>
         </button>
       )}
@@ -245,38 +248,86 @@ export function BuyHoldProfitDetailModal({
         type="button"
         data-testid="bhp-modal-open-rulebook"
         onClick={onOpenRulebook}
-        className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 px-3 md:px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-xs font-medium text-cyan-700 dark:text-cyan-400 hover:border-cyan-500 transition-colors"
+        className="inline-flex items-center justify-center gap-1.5 flex-1 md:flex-none whitespace-nowrap min-h-[40px] md:min-h-0 px-3 md:px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-xs font-medium text-cyan-700 dark:text-cyan-400 hover:border-cyan-500 transition-colors"
       >
-        <BookOpen className="w-3.5 h-3.5" />
+        <BookOpen className="w-3.5 h-3.5 shrink-0" />
         <span>Rulebook</span>
       </button>
     </>
   );
 
-  const titleNode = (
+  const badgesNode = (
     <>
-      <span>Buy &amp; Hold Profit — {symbol}</span>
-      <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300/70 dark:border-slate-700">
+      <span className="whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300/70 dark:border-slate-700">
         {currency}
       </span>
-      <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-cyan-50 dark:bg-cyan-950/50 text-cyan-800 dark:text-cyan-300 border border-cyan-500/30">
+      <span className="whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-mono bg-cyan-50 dark:bg-cyan-950/50 text-cyan-800 dark:text-cyan-300 border border-cyan-500/30">
         {annBadge}
       </span>
-      <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+      <span className="whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
         Rf = 0%
       </span>
     </>
   );
 
-  const subtitleNode = analytics.available
-    ? `${analytics.startIsoDate} → ${analytics.endIsoDate} (${analytics.holdingCalendarDays.toLocaleString("en-US")} cal days • ${analytics.evaluatedBars.toLocaleString("en-US")} closed 1D bars • ${analytics.entryCount} ${analytics.entryCount === 1 ? "entry" : "entries"})`
-    : `Closed 1D real OHLC simulation${params.startDate ? ` • Start Date filter: ${params.startDate}` : ""}`;
+  const dayLabel = analytics.holdingCalendarDays === 1 ? "day" : "days";
+  const entryLabel = analytics.entryCount === 1 ? "entry" : "entries";
+  const barLabel = analytics.evaluatedBars === 1 ? "bar" : "bars";
+  const barsDetailText = `${analytics.evaluatedBars.toLocaleString("en-US")} closed daily ${barLabel} evaluated`;
+
+  const subtitleNode = analytics.available ? (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-600 dark:text-slate-400 leading-snug">
+        <span>
+          {formatIsoDateReadable(analytics.startIsoDate)} →{" "}
+          {formatIsoDateReadable(analytics.endIsoDate)}
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>
+          {analytics.holdingCalendarDays.toLocaleString("en-US")} {dayLabel}
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>
+          {analytics.entryCount} {entryLabel}
+        </span>
+        <button
+          type="button"
+          data-testid="bhp-modal-bars-info-toggle"
+          aria-expanded={showBarsInfo}
+          aria-controls="bhp-modal-bars-info-note"
+          title={barsDetailText}
+          aria-label={barsDetailText}
+          onClick={() => setShowBarsInfo((prev) => !prev)}
+          className="inline-flex items-center justify-center p-1 -m-1 rounded text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-400 focus:text-cyan-600 dark:focus:text-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/60 transition-colors"
+        >
+          <Info className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      {showBarsInfo && (
+        <p
+          id="bhp-modal-bars-info-note"
+          data-testid="bhp-modal-bars-info-note"
+          className="inline-block text-[11px] text-slate-600 dark:text-slate-300 bg-slate-200/60 dark:bg-slate-800/80 border border-slate-300/60 dark:border-slate-700 rounded px-2 py-0.5"
+        >
+          {barsDetailText}
+        </p>
+      )}
+    </div>
+  ) : (
+    <span>
+      Closed 1D real OHLC simulation
+      {params.startDate
+        ? ` · Start date: ${formatIsoDateReadable(params.startDate)}`
+        : ""}
+    </span>
+  );
 
   return (
     <StrategyKpiDetailModal
       open={open}
       titleId="bhp-detail-modal-title"
-      title={titleNode}
+      title={`Buy & Hold Profit — ${symbol}`}
+      badges={badgesNode}
       subtitle={subtitleNode}
       headerActions={headerActions}
       testId="bhp-detail-modal"
