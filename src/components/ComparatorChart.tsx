@@ -753,18 +753,18 @@ export function ComparatorChart({
         aria-label={isMaximized ? `Norm ${period} fullscreen chart` : undefined}
         className={
           isMaximized
-            ? "fixed inset-0 sm:inset-4 z-50 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 sm:rounded-xl shadow-2xl overflow-hidden flex flex-col"
+            ? "fixed inset-0 sm:inset-4 z-50 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 sm:rounded-xl shadow-2xl overflow-hidden flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:pt-0 sm:pb-0"
             : "bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
         }
       >
         {/* Card Header */}
-        <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-            <span className="px-2 py-0.5 rounded text-xs font-mono font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100">
+        <div className="px-3 md:px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <span className="px-2 py-0.5 rounded text-xs font-mono font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 shrink-0">
               Norm {period}
             </span>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight truncate">
                 Normalized Index {period}{" "}
                 <span className="font-normal text-slate-500 dark:text-slate-400">
                   vs {baseSymbol}
@@ -776,7 +776,7 @@ export function ComparatorChart({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
               {loading ? "Loading…" : `${plottedSymbols.length} series`}
             </span>
@@ -794,7 +794,7 @@ export function ComparatorChart({
                   ? `Minimize Norm ${period} chart`
                   : `Maximize Norm ${period} chart`
               }
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 text-xs font-medium transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] sm:px-2.5 md:min-w-0 md:min-h-0 md:py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 text-xs font-medium transition-colors shrink-0"
             >
               {isMaximized ? (
                 <>
@@ -814,30 +814,30 @@ export function ComparatorChart({
         {/* Docked Per-Chart Legend */}
         <div
           data-testid={`comparator-legend-${period}`}
-          className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums shrink-0"
+          className="px-3 md:px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] flex flex-nowrap md:flex-wrap overflow-x-auto md:overflow-visible whitespace-nowrap md:whitespace-normal items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums shrink-0"
         >
           {loading ? (
-            <span className="text-slate-500 dark:text-slate-400">
+            <span className="text-slate-500 dark:text-slate-400 shrink-0 md:shrink">
               Loading Norm {period} ratios…
             </span>
           ) : showEmpty || !activeLegendIsoDate ? (
             <>
-              <span className="text-slate-500 dark:text-slate-400">
+              <span className="text-slate-500 dark:text-slate-400 shrink-0 md:shrink">
                 Base: {baseSymbol} = 1.000
               </span>
-              <span className="text-slate-500 dark:text-slate-400">
+              <span className="text-slate-500 dark:text-slate-400 shrink-0 md:shrink">
                 No active comparison series
               </span>
             </>
           ) : (
             <>
-              <span className="text-slate-500 dark:text-slate-400">
+              <span className="text-slate-500 dark:text-slate-400 shrink-0 md:shrink">
                 {formatUtcTimestamp(
                   isoDateToEpochSeconds(activeLegendIsoDate),
                   interval
                 )}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#101725] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100">
+              <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#101725] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 shrink-0 md:shrink">
                 {baseSymbol}{" "}
                 <span className="text-slate-500 dark:text-slate-400">1.000</span>
               </span>
@@ -865,7 +865,7 @@ export function ComparatorChart({
                 return (
                   <span
                     key={sym}
-                    className="inline-flex items-center gap-1.5"
+                    className="inline-flex items-center gap-1.5 shrink-0 md:shrink"
                   >
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
@@ -913,14 +913,14 @@ export function ComparatorChart({
         <div
           className={
             isMaximized
-              ? "relative w-full flex-1 min-h-[320px] bg-white dark:bg-[#131b2b]"
-              : "relative w-full h-[380px] sm:h-[480px] lg:h-[520px] bg-white dark:bg-[#131b2b]"
+              ? "relative w-full flex-1 min-h-[280px] bg-white dark:bg-[#131b2b]"
+              : "relative w-full h-[300px] sm:h-[480px] lg:h-[520px] bg-white dark:bg-[#131b2b]"
           }
         >
           <div
             ref={containerRef}
             data-testid={`comparator-canvas-${period}`}
-            className="w-full h-full"
+            className="w-full h-full touch-pan-y"
           />
 
           {loading && (
@@ -975,7 +975,7 @@ export function ComparatorChart({
                   <button
                     type="button"
                     onClick={onSelectAllAssets}
-                    className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:opacity-90"
+                    className="min-h-[44px] md:min-h-0 px-4 md:px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:opacity-90"
                   >
                     Select All Assets
                   </button>
@@ -994,7 +994,7 @@ export function ComparatorChart({
                     <button
                       type="button"
                       onClick={onSwitchDaily}
-                      className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:opacity-90"
+                      className="min-h-[44px] md:min-h-0 px-4 md:px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:opacity-90"
                     >
                       Switch to 1D
                     </button>
@@ -1013,7 +1013,7 @@ export function ComparatorChart({
                     <button
                       type="button"
                       onClick={onSwitchDaily}
-                      className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:opacity-90"
+                      className="min-h-[44px] md:min-h-0 px-4 md:px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:opacity-90"
                     >
                       Switch to 1D
                     </button>
@@ -1028,9 +1028,9 @@ export function ComparatorChart({
         {showPartialInsufficient && (
           <div
             data-testid={`comparator-insufficient-notice-${period}`}
-            className="px-4 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono shrink-0"
+            className="px-3 md:px-4 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono shrink-0"
           >
-            <span>
+            <span className="min-w-0 break-words">
               Skipped on {interval} (needs ≥{period} bars):{" "}
               {data.skippedInsufficient
                 .map((item) => `${item.symbol} (${item.bars} bars)`)
@@ -1040,7 +1040,7 @@ export function ComparatorChart({
               <button
                 type="button"
                 onClick={onSwitchDaily}
-                className="font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                className="min-h-[44px] md:min-h-0 inline-flex items-center font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline shrink-0"
               >
                 Switch to 1D
               </button>

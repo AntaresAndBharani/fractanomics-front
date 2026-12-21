@@ -201,24 +201,29 @@ export function ComparatorToolbar({
   return (
     <section
       aria-label="Asset comparator controls"
-      className="sticky top-0 z-20 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden"
+      className="md:sticky md:top-0 md:z-20 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden"
     >
-      {/* Row 1: Base selector + color-coded asset toggle chips */}
-      <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
-        <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
-          <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto sm:shrink-0">
+      {/* Row 1: Base selector + compact mobile toggle + color-coded asset toggle chips */}
+      <div
+        className={`px-3 md:px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 md:gap-3 ${
+          mobileControlsOpen ? "border-b" : "md:border-b"
+        } border-slate-200 dark:border-slate-800`}
+      >
+        <div className="flex flex-wrap items-center gap-2.5 md:gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-initial md:w-auto md:shrink-0">
             <label
               htmlFor="comparator-base-select"
               className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0"
             >
-              Base (1.000)
+              <span className="hidden sm:inline">Base (1.000)</span>
+              <span className="sm:hidden">Base</span>
             </label>
             <select
               id="comparator-base-select"
               aria-label="Base asset"
               value={baseSymbol}
               onChange={(e) => onBaseChange(e.target.value)}
-              className="min-w-0 flex-1 sm:flex-initial max-w-full sm:max-w-[230px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="min-w-0 flex-1 md:flex-initial max-w-full md:max-w-[230px] min-h-[44px] md:min-h-0 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 text-base md:text-xs font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               {baseGroups ? (
                 <>
@@ -264,10 +269,26 @@ export function ComparatorToolbar({
             </select>
           </div>
 
-          <div className="h-5 w-px bg-slate-200 dark:bg-slate-800 hidden sm:block" />
+          <button
+            type="button"
+            onClick={() => setMobileControlsOpen((open) => !open)}
+            aria-expanded={mobileControlsOpen}
+            className="md:hidden min-h-[44px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-xs font-medium text-slate-800 dark:text-slate-200 shrink-0"
+          >
+            <span>Controls ({selectedAssets.length})</span>
+            {mobileControlsOpen ? (
+              <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+          </button>
+
+          <div className="h-5 w-px bg-slate-200 dark:bg-slate-800 hidden md:block" />
 
           <div
-            className="flex flex-wrap items-center gap-1.5 min-w-0"
+            className={`${
+              mobileControlsOpen ? "flex" : "hidden"
+            } md:flex flex-wrap items-center gap-1.5 min-w-0 w-full md:w-auto`}
             role="group"
             aria-label="Compared assets"
           >
@@ -296,7 +317,7 @@ export function ComparatorToolbar({
                   }
                   onClick={() => onToggleAsset(sym)}
                   style={active ? { borderColor: color } : undefined}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition-colors ${
+                  className={`inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 px-3 md:px-2.5 py-1 rounded-md border text-xs font-medium transition-colors ${
                     active
                       ? "bg-slate-200/80 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                       : "border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 opacity-70 hover:opacity-100"
@@ -324,7 +345,7 @@ export function ComparatorToolbar({
                 type="button"
                 data-testid="comparator-add-asset"
                 onClick={() => setPickerOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-dashed border-cyan-500/70 bg-cyan-50/60 dark:bg-cyan-950/30 text-cyan-800 dark:text-cyan-200 hover:bg-cyan-100/70 dark:hover:bg-cyan-900/40 text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1 min-h-[44px] md:min-h-0 px-3 md:px-2.5 py-1 rounded-md border border-dashed border-cyan-500/70 bg-cyan-50/60 dark:bg-cyan-950/30 text-cyan-800 dark:text-cyan-200 hover:bg-cyan-100/70 dark:hover:bg-cyan-900/40 text-xs font-medium transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Add Asset</span>
@@ -336,7 +357,7 @@ export function ComparatorToolbar({
               onClick={onSelectAllAssets}
               disabled={defaultResetCovered}
               aria-label="Select all compared assets"
-              className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-medium transition-colors"
+              className="min-h-[44px] md:min-h-0 px-3 md:px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-medium transition-colors"
             >
               {isExpandedUniverse ? "Core 5" : "All"}
             </button>
@@ -345,19 +366,19 @@ export function ComparatorToolbar({
               onClick={onClearAssets}
               disabled={selectedAssets.length === 0}
               aria-label="Clear compared assets"
-              className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-medium transition-colors"
+              className="min-h-[44px] md:min-h-0 px-3 md:px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-45 text-xs font-medium transition-colors"
             >
               Clear
             </button>
 
             {isExpandedUniverse && onApplyPreset && (
-              <div className="flex flex-wrap items-center gap-1 ml-1">
+              <div className="flex flex-wrap items-center gap-1.5 md:gap-1 min-w-0 md:ml-1 w-full md:w-auto">
                 {COMPARATOR_PRESETS.filter((p) => p.id !== "core5").map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
                     onClick={() => onApplyPreset(preset)}
-                    className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-600 dark:text-slate-300 hover:border-cyan-500 text-[11px] font-medium transition-colors"
+                    className="min-h-[44px] md:min-h-0 px-3 md:px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-600 dark:text-slate-300 hover:border-cyan-500 text-xs md:text-[11px] font-medium transition-colors"
                   >
                     {preset.label}
                   </button>
@@ -380,10 +401,10 @@ export function ComparatorToolbar({
                             .slice(0, MAX_COMPARATOR_ASSETS),
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-cyan-500/40 bg-cyan-50/70 dark:bg-cyan-950/35 text-cyan-800 dark:text-cyan-200 hover:border-cyan-500 text-[11px] font-medium transition-colors"
+                      className="inline-flex items-center gap-1 min-h-[44px] md:min-h-0 max-w-full px-3 md:px-2 py-1 rounded-md border border-cyan-500/40 bg-cyan-50/70 dark:bg-cyan-950/35 text-cyan-800 dark:text-cyan-200 hover:border-cyan-500 text-xs md:text-[11px] font-medium transition-colors"
                     >
-                      <Star className="w-2.5 h-2.5" fill="currentColor" />
-                      <span>{wl.name}</span>
+                      <Star className="w-2.5 h-2.5 shrink-0" fill="currentColor" />
+                      <span className="truncate max-w-[160px]">{wl.name}</span>
                     </button>
                   ))}
               </div>
@@ -407,29 +428,15 @@ export function ComparatorToolbar({
             }
           }}
         />
-
-        <button
-          type="button"
-          onClick={() => setMobileControlsOpen((open) => !open)}
-          aria-expanded={mobileControlsOpen}
-          className="sm:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-xs font-medium text-slate-800 dark:text-slate-200"
-        >
-          <span>Controls</span>
-          {mobileControlsOpen ? (
-            <ChevronUp className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" />
-          )}
-        </button>
       </div>
 
       {/* Row 2: Timeframes, Quick Zoom Presets, Lin/Log Scale, Sync Toggle */}
       <div
         className={`${
           mobileControlsOpen ? "flex" : "hidden"
-        } sm:flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-slate-50 dark:bg-[#101725]`}
+        } md:flex flex-wrap items-center justify-between gap-3 px-3 md:px-4 py-2.5 bg-slate-50 dark:bg-[#101725]`}
       >
-        <div className="flex items-center gap-2 min-w-0 overflow-x-auto whitespace-nowrap">
+        <div className="flex items-center gap-2 min-w-0 max-w-full overflow-x-auto whitespace-nowrap">
           <span className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
             Interval
           </span>
@@ -446,7 +453,7 @@ export function ComparatorToolbar({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onIntervalChange(tf)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-mono font-medium transition-colors ${
+                  className={`min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 px-2.5 py-1 rounded-md text-xs font-mono font-medium transition-colors ${
                     active
                       ? "bg-blue-600 text-white"
                       : "text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
@@ -459,13 +466,13 @@ export function ComparatorToolbar({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
+          <div className="flex items-center gap-1.5 min-w-0 max-w-full overflow-x-auto">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
               Zoom
             </span>
             <div
-              className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] p-0.5"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] p-0.5 shrink-0"
               role="group"
               aria-label="Quick zoom range"
             >
@@ -478,7 +485,7 @@ export function ComparatorToolbar({
                     aria-label={`Zoom ${PRESET_LABELS[preset]}`}
                     aria-pressed={active}
                     onClick={() => onSelectZoomPreset(preset)}
-                    className={`px-2 py-1 rounded-md text-xs font-mono font-medium transition-colors ${
+                    className={`min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 px-2 py-1 rounded-md text-xs font-mono font-medium transition-colors ${
                       active
                         ? "bg-blue-600 text-white"
                         : "text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
@@ -494,18 +501,21 @@ export function ComparatorToolbar({
           {onStdDevChange && (
             <>
               <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 hidden md:block" />
-              <StdDevSelector
-                value={stdDev}
-                onChange={onStdDevChange}
-                groupLabel="Comparator standard deviation"
-                testIdPrefix="comparator-sd"
-                label="Std Dev"
-                onOpenInfo={
-                  onOpenGuide ? () => onOpenGuide("comparator") : undefined
-                }
-                infoLabel="Explain Comparator and standard deviation bands"
-                infoTitle="Explain Comparator & ±σ bands"
-              />
+              <div className="min-w-0 max-w-full overflow-x-auto">
+                <StdDevSelector
+                  value={stdDev}
+                  onChange={onStdDevChange}
+                  groupLabel="Comparator standard deviation"
+                  testIdPrefix="comparator-sd"
+                  label="Std Dev"
+                  mobileTouch
+                  onOpenInfo={
+                    onOpenGuide ? () => onOpenGuide("comparator") : undefined
+                  }
+                  infoLabel="Explain Comparator and standard deviation bands"
+                  infoTitle="Explain Comparator & ±σ bands"
+                />
+              </div>
             </>
           )}
 
@@ -529,7 +539,7 @@ export function ComparatorToolbar({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onScaleChange(opt.id)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                  className={`min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                     active
                       ? "bg-blue-600 text-white"
                       : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
@@ -546,7 +556,7 @@ export function ComparatorToolbar({
             aria-pressed={syncEnabled}
             aria-label="Synchronize charts"
             onClick={onToggleSync}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 px-3 md:px-2.5 py-1 rounded-md border text-xs font-medium transition-colors ${
               syncEnabled
                 ? "bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border-blue-500"
                 : "border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b0f17] text-slate-500 dark:text-slate-400"
