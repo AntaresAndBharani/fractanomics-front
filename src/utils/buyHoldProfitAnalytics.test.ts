@@ -8,6 +8,7 @@ import type { Candle } from "../types/market";
 import { isoDateToEpochSeconds } from "./format";
 import {
   computeBuyHoldProfitAnalytics,
+  computeMeanDrawdownPct,
   solveXirrPct,
 } from "./buyHoldProfitAnalytics";
 
@@ -464,5 +465,140 @@ describe("buyHoldProfitAnalytics", () => {
     const benchRow = resNoBench.headToHead.find((r) => r.id === "buy_hold_bench")!;
     expect(benchRow.currentValueDollars).toBeNull();
     expect(benchRow.deltaVsStrategyDollars).toBeNull();
+  });
+
+  it("computes mean drawdown including 0% peak bars", () => {
+    expect(computeMeanDrawdownPct([])).toBeNull();
+    expect(
+      computeMeanDrawdownPct([
+        { drawdownPct: 0 },
+        { drawdownPct: -10 },
+        { drawdownPct: -20 },
+        { drawdownPct: 0 },
+      ])
+    ).toBeCloseTo(-7.5, 8);
+    expect(
+      computeMeanDrawdownPct([
+        { drawdownPct: Number.NaN },
+        { drawdownPct: -6 },
+        { drawdownPct: 0 },
+      ])
+    ).toBeCloseTo(-3, 8);
+    expect(computeMeanDrawdownPct([{ drawdownPct: Number.NaN }])).toBeNull();
+  });
+
+  it("computes historicalAvgDrawdownPct over full pre-entry candle history", () => {
+    // Asset history starts BEFORE first entry (2025-01-01):
+    // 2025-01-01: 200 (dd 0%)
+    // 2025-01-02: 100 (dd -50%)
+    // 2025-01-03: 150 (dd -25%)  <-- first entry here!
+    // 2025-01-04: 150 (dd -25%)
+    const candles = makeDailyCandles("2025-01-01", [200, 100, 150, 150]);
+    const c1 = makeCohort({
+      id: "T1",
+      cohortNumber: 1,
+      entryIsoDate: "2025-01-03",
+      entryPrice: 150,
+      entryAllocation: 1000,
+    });
+    const sim = makeSimulation([c1], candles.slice(2), 0, "BTCUSD");
+    const res = computeBuyHoldProfitAnalytics({
+      simulation: sim,
+      params: { ...DEFAULT_NORM200_PARAMS, feePct: 0 },
+      candles1D: candles,
+      assetClass: "crypto_spot",
+    });
+
+    // Window DD starts at entry: [0%, 0%] => mean 0%
+    expect(computeMeanDrawdownPct(res.dailySeries)).toBeCloseTo(0, 8);
+    // Full asset history DD: [0%, -50%, -25%, -25%] => mean -25%
+    expect(res.historicalStartIsoDate).toBe("2025-01-01");
+    expect(res.historicalDrawdownBars).toBe(4);
+    expect(res.historicalAvgDrawdownPct).toBeCloseTo(-25, 8);
+  });
+
+  it("returns 0 historicalAvgDrawdownPct for strictly rising closes", () => {
+    const candles = makeDailyCandles("2025-01-01", [100, 110, 120, 130]);
+    const c1 = makeCohort({
+      id: "T1",
+      cohortNumber: 1,
+      entryIsoDate: "2025-01-01",
+      entryPrice: 100,
+      entryAllocation: 1000,
+    });
+    const sim = makeSimulation([c1], candles, 0, "BTCUSD");
+    const res = computeBuyHoldProfitAnalytics({
+      simulation: sim,
+      params: { ...DEFAULT_NORM200_PARAMS, feePct: 0 },
+      candles1D: candles,
+      assetClass: "crypto_spot",
+    });
+    expect(res.historicalAvgDrawdownPct).toBe(0);
+    expect(res.historicalDrawdownBars).toBe(4);
+  });
+
+  it("filters invalid closes, duplicates, and unclosed bars after endIsoDate for historical drawdown", () => {
+    const t0 = isoDateToEpochSeconds("2025-01-01");
+    const baseCandles: Candle[] = [
+      // Duplicate invalid close on day 0 should be skipped in favor of valid close 100
+      { time: t0, open: 0, high: 0, low: 0, close: 0, volume: 0 },
+      { time: t0 + 1, open: 100, high: 100, low: 100, close: 100, volume: 10 },
+      // Duplicate valid close on day 1 keeps first (80)
+      { time: t0 + 86_400, open: 80, high: 80, low: 80, close: 80, volume: 10 },
+      { time: t0 + 86_400 + 10, open: 50, high: 50, low: 50, close: 50, volume: 10 },
+      // NaN close ignored
+      { time: t0 + 2 * 86_400, open: 90, high: 90, low: 90, close: Number.NaN, volume: 10 },
+      // Valid bar on endIsoDate (2025-01-04) — will use exitPrice 100
+      { time: t0 + 3 * 86_400, open: 90, high: 90, low: 90, close: 90, volume: 10 },
+    ];
+    // Unclosed bar after endIsoDate (2025-01-05) with huge crash must be ignored
+    const candlesWithUnclosed: Candle[] = [
+      ...baseCandles,
+      { time: t0 + 4 * 86_400, open: 10, high: 10, low: 10, close: 10, volume: 1 },
+    ];
+    const closedWindow = [
+      { time: t0 + 86_400, open: 80, high: 80, low: 80, close: 80, volume: 10 },
+      { time: t0 + 3 * 86_400, open: 100, high: 100, low: 100, close: 100, volume: 10 },
+    ];
+    const c1 = makeCohort({
+      id: "T1",
+      cohortNumber: 1,
+      entryIsoDate: "2025-01-02",
+      entryPrice: 80,
+      entryAllocation: 800,
+    });
+    const sim = makeSimulation([c1], closedWindow, 0, "BTCUSD");
+    const res = computeBuyHoldProfitAnalytics({
+      simulation: sim,
+      params: { ...DEFAULT_NORM200_PARAMS, feePct: 0 },
+      candles1D: candlesWithUnclosed,
+      assetClass: "crypto_spot",
+    });
+
+    // Valid deduped bars <= 2025-01-04: [100 (0%), 80 (-20%), exitPrice=100 (0%)] => mean -6.6667%
+    expect(res.historicalStartIsoDate).toBe("2025-01-01");
+    expect(res.historicalDrawdownBars).toBe(3);
+    expect(res.historicalAvgDrawdownPct).toBeCloseTo(-20 / 3, 6);
+  });
+
+  it("returns null historicalAvgDrawdownPct when fewer than 2 valid historical candles exist", () => {
+    const candles = makeDailyCandles("2025-01-01", [100]);
+    const c1 = makeCohort({
+      id: "T1",
+      cohortNumber: 1,
+      entryIsoDate: "2025-01-01",
+      entryPrice: 100,
+      entryAllocation: 1000,
+    });
+    const sim = makeSimulation([c1], candles, 0, "BTCUSD");
+    const res = computeBuyHoldProfitAnalytics({
+      simulation: sim,
+      params: { ...DEFAULT_NORM200_PARAMS, feePct: 0 },
+      candles1D: candles,
+      assetClass: "crypto_spot",
+    });
+    expect(res.historicalAvgDrawdownPct).toBeNull();
+    expect(res.historicalDrawdownBars).toBe(1);
+    expect(res.historicalStartIsoDate).toBe("2025-01-01");
   });
 });
