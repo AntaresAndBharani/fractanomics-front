@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Loader2, Plus, Search, Sparkles, X } from "lucide-react";
 import { searchMarkets } from "../api/client";
+import { useIsMobile } from "../hooks/useIsMobile";
 import type {
   CatalogGroup,
   CatalogInstrument,
@@ -64,11 +65,7 @@ export function AssetPickerPopover({
   const [remoteResults, setRemoteResults] = useState<SearchResultItem[]>([]);
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(max-width: 767px)").matches
-      : false
-  );
+  const isMobile = useIsMobile();
   const [coords, setCoords] = useState<{ top: number; left: number }>({
     top: 96,
     left: 24,
@@ -82,21 +79,6 @@ export function AssetPickerPopover({
   const selectedSet = useMemo(() => new Set(selectedSymbols), [selectedSymbols]);
   const excludedSet = useMemo(() => new Set(excludedSymbols), [excludedSymbols]);
   const atLimit = selectedSymbols.length >= maxSelected;
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return undefined;
-    }
-    const mql = window.matchMedia("(max-width: 767px)");
-    const update = () => setIsMobile(mql.matches);
-    update();
-    if (typeof mql.addEventListener === "function") {
-      mql.addEventListener("change", update);
-      return () => mql.removeEventListener("change", update);
-    }
-    mql.addListener?.(update);
-    return () => mql.removeListener?.(update);
-  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -285,8 +267,8 @@ export function AssetPickerPopover({
       }
       className={
         isMobile
-          ? "fixed inset-x-0 bottom-0 z-30 rounded-t-2xl border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] shadow-2xl max-h-[82vh] flex flex-col"
-          : "z-30 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] shadow-2xl max-h-[72vh] flex flex-col overflow-hidden"
+          ? "fixed inset-x-0 bottom-0 z-40 rounded-t-2xl border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] shadow-2xl max-h-[85dvh] pb-[env(safe-area-inset-bottom)] flex flex-col"
+          : "z-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] shadow-2xl max-h-[72vh] flex flex-col overflow-hidden"
       }
     >
       <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
@@ -303,7 +285,7 @@ export function AssetPickerPopover({
           type="button"
           onClick={onClose}
           aria-label="Close asset picker"
-          className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1.5 rounded-md flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           <X className="w-4 h-4" />
         </button>
@@ -547,7 +529,7 @@ export function AssetPickerPopover({
 
   return createPortal(
     isMobile ? (
-      <div className="fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-[1px]">
+      <div className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[1px]">
         {content}
       </div>
     ) : (

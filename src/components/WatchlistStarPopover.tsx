@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Plus, Settings2, X } from "lucide-react";
+import { useIsMobile } from "../hooks/useIsMobile";
 import {
   MAX_WATCHLISTS,
   MAX_WATCHLIST_NAME_LENGTH,
@@ -38,32 +39,13 @@ export function WatchlistStarPopover({
     top: 96,
     left: 24,
   });
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(max-width: 767px)").matches
-      : false
-  );
+  const isMobile = useIsMobile();
 
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const escapeDisabledRef = useRef(escapeDisabled);
   escapeDisabledRef.current = escapeDisabled;
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return undefined;
-    }
-    const mql = window.matchMedia("(max-width: 767px)");
-    const update = () => setIsMobile(mql.matches);
-    update();
-    if (typeof mql.addEventListener === "function") {
-      mql.addEventListener("change", update);
-      return () => mql.removeEventListener("change", update);
-    }
-    mql.addListener?.(update);
-    return () => mql.removeListener?.(update);
-  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -149,9 +131,9 @@ export function WatchlistStarPopover({
               width: "280px",
             }
       }
-      className={`z-30 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-700/90 shadow-2xl flex flex-col overflow-hidden ${
+      className={`z-40 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-700/90 shadow-2xl flex flex-col overflow-hidden ${
         isMobile
-          ? "w-full rounded-t-2xl max-h-[82vh] p-4 pb-6 gap-3"
+          ? "w-full rounded-t-2xl max-h-[85dvh] p-4 pb-[max(24px,env(safe-area-inset-bottom))] gap-3"
           : "rounded-xl max-h-[380px] p-3 gap-2.5"
       }`}
     >
@@ -163,7 +145,7 @@ export function WatchlistStarPopover({
           type="button"
           onClick={onClose}
           aria-label="Close watchlist picker"
-          className="p-1 rounded text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+          className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1 rounded flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -280,7 +262,7 @@ export function WatchlistStarPopover({
   if (isMobile) {
     return createPortal(
       <div
-        className="fixed inset-0 z-30 flex items-end justify-center bg-slate-950/60 backdrop-blur-[1px]"
+        className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/60 backdrop-blur-[1px]"
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {
             onClose();

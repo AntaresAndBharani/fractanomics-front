@@ -8,6 +8,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useIsMobile } from "../hooks/useIsMobile";
 import {
   DEFAULT_NORM200_PARAMS,
   NORM200_PARAM_LIMITS,
@@ -83,12 +84,7 @@ export function PortfolioMembershipDialog({
 }: PortfolioMembershipDialogProps) {
   const mode: "add" | "manage" = activeInterval ? "manage" : "add";
   const todayIso = getUtcTodayIsoDate();
-
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(max-width: 767px)").matches
-      : false
-  );
+  const isMobile = useIsMobile();
 
   const [allocationStr, setAllocationStr] = useState(
     String(DEFAULT_NORM200_PARAMS.allocation)
@@ -106,21 +102,6 @@ export function PortfolioMembershipDialog({
   const [submittingAction, setSubmittingAction] = useState<
     "add" | "save" | "close" | "delete" | null
   >(null);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-    const mql = window.matchMedia("(max-width: 767px)");
-    const update = () => setIsMobile(mql.matches);
-    update();
-    if (typeof mql.addEventListener === "function") {
-      mql.addEventListener("change", update);
-      return () => mql.removeEventListener("change", update);
-    }
-    mql.addListener?.(update);
-    return () => mql.removeListener?.(update);
-  }, []);
 
   // Re-initialize form strictly on open or symbol/interval switch
   useEffect(() => {
@@ -467,7 +448,7 @@ export function PortfolioMembershipDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-30 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-[1px]"
+      className="fixed inset-0 z-40 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-[1px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !busy) {
           onClose();
@@ -479,8 +460,10 @@ export function PortfolioMembershipDialog({
         aria-modal="true"
         aria-labelledby="portfolio-membership-dialog-title"
         data-testid="portfolio-membership-dialog"
-        className={`w-full md:max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-700 shadow-2xl ${
-          isMobile ? "rounded-t-2xl p-4 pb-6" : "rounded-xl p-5 mx-4"
+        className={`w-full md:max-w-lg overflow-y-auto bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-700 shadow-2xl ${
+          isMobile
+            ? "rounded-t-2xl max-h-[92dvh] p-4 pb-[max(24px,env(safe-area-inset-bottom))]"
+            : "rounded-xl max-h-[90vh] p-5 mx-4"
         }`}
       >
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
@@ -510,7 +493,7 @@ export function PortfolioMembershipDialog({
             onClick={onClose}
             disabled={busy}
             aria-label="Close membership dialog"
-            className="min-w-[36px] min-h-[36px] rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-w-[44px] min-h-[44px] md:min-w-[36px] md:min-h-[36px] rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="w-4 h-4" />
           </button>

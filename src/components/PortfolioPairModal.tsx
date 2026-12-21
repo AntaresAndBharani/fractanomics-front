@@ -15,6 +15,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { useIsMobile } from "../hooks/useIsMobile";
 import type { PortfolioDocument, PortfolioSyncStatus } from "../types/portfolio";
 import type { PortfolioMutationResult } from "../hooks/usePortfolioSync";
 import { downloadPortfolioBackupJson, parsePortfolioBackupJson } from "../utils/portfolioCsv";
@@ -54,11 +55,7 @@ export function PortfolioPairModal({
   onRestoreBackup,
   onDisconnectDevice,
 }: PortfolioPairModalProps) {
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(max-width: 767px)").matches
-      : false
-  );
+  const isMobile = useIsMobile();
   const [revealKey, setRevealKey] = useState(false);
   const [copiedMode, setCopiedMode] = useState<"key" | "link" | null>(null);
   const [connectInput, setConnectInput] = useState("");
@@ -78,21 +75,6 @@ export function PortfolioPairModal({
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-    const mql = window.matchMedia("(max-width: 767px)");
-    const update = () => setIsMobile(mql.matches);
-    update();
-    if (typeof mql.addEventListener === "function") {
-      mql.addEventListener("change", update);
-      return () => mql.removeEventListener("change", update);
-    }
-    mql.addListener?.(update);
-    return () => mql.removeListener?.(update);
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -257,7 +239,7 @@ export function PortfolioPairModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-30 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-[1px]"
+      className="fixed inset-0 z-40 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-[1px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -268,10 +250,10 @@ export function PortfolioPairModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="portfolio-pair-modal-title"
-        className={`w-full md:max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-700 shadow-2xl ${
+        className={`w-full md:max-w-lg overflow-y-auto bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-700 shadow-2xl ${
           isMobile
-            ? "rounded-t-2xl p-4 pb-6"
-            : "rounded-xl p-5 mx-4"
+            ? "rounded-t-2xl max-h-[92dvh] p-4 pb-[max(24px,env(safe-area-inset-bottom))]"
+            : "rounded-xl max-h-[90vh] p-5 mx-4"
         }`}
       >
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
@@ -294,7 +276,7 @@ export function PortfolioPairModal({
             type="button"
             onClick={onClose}
             aria-label="Close device pairing modal"
-            className="min-w-[36px] min-h-[36px] rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-w-[44px] min-h-[44px] md:min-w-[36px] md:min-h-[36px] rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="w-4 h-4" />
           </button>
