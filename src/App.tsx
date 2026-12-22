@@ -1433,8 +1433,6 @@ export function App() {
             statusLabel: activeStrategySimulation.status.label,
             latestZScore: activeStrategySimulation.status.latestZScore,
             openCohortCount: activeStrategySimulation.status.openCohortCount,
-            nextScheduledExitIsoDate:
-              activeStrategySimulation.status.nextScheduledExitIsoDate,
           }
         : null;
 

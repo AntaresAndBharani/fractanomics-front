@@ -12,7 +12,6 @@ import {
 } from "lightweight-charts";
 import type {
   ExecutionLegType,
-  ScheduledExitProjection,
   StrategyChartEvent,
   StrategyNormCrossover,
   TradeCohort,
@@ -26,20 +25,17 @@ type CanvasTarget2D = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 export interface StrategyLayerVisibility {
   showMarkers: boolean;
   showSlLines: boolean;
-  showGuides: boolean;
 }
 
 export const DEFAULT_STRATEGY_LAYER_VISIBILITY: StrategyLayerVisibility = {
   showMarkers: true,
   showSlLines: true,
-  showGuides: true,
 };
 
 export interface StrategyPricePrimitiveOptions {
   enabled: boolean;
   cohorts: readonly TradeCohort[];
   events: readonly StrategyChartEvent[];
-  scheduledProjections: readonly ScheduledExitProjection[];
   candles: readonly Candle[];
   isoDateByTime: ReadonlyMap<number, Time>;
   lastClosedIsoDate: string | null;
@@ -55,18 +51,13 @@ export interface StrategyNormPrimitiveOptions {
   theme: ThemeMode;
 }
 
-const DAY_SECONDS = 86_400;
-
 interface StrategyPalette {
   entry: string;
-  tp1: string;
-  tp23: string;
+  tp: string;
   slInitial: string;
-  slBe: string;
   timeStop: string;
   clusterBg: string;
   clusterText: string;
-  guideLine: string;
   pillBg: string;
   pillText: string;
   pillBorder: string;
@@ -77,14 +68,11 @@ function getPalette(theme: ThemeMode): StrategyPalette {
   if (theme === "dark") {
     return {
       entry: "#06b6d4",
-      tp1: "#10b981",
-      tp23: "#34d399",
+      tp: "#10b981",
       slInitial: "#f43f5e",
-      slBe: "#38bdf8",
       timeStop: "#f59e0b",
       clusterBg: "#4f46e5",
       clusterText: "#f8fafc",
-      guideLine: "rgba(56, 189, 248, 0.55)",
       pillBg: "rgba(15, 23, 42, 0.9)",
       pillText: "#e2e8f0",
       pillBorder: "rgba(148, 163, 184, 0.45)",
@@ -93,14 +81,11 @@ function getPalette(theme: ThemeMode): StrategyPalette {
   }
   return {
     entry: "#0e7490",
-    tp1: "#047857",
-    tp23: "#059669",
+    tp: "#047857",
     slInitial: "#e11d48",
-    slBe: "#0284c7",
     timeStop: "#b45309",
     clusterBg: "#4338ca",
     clusterText: "#ffffff",
-    guideLine: "rgba(2, 132, 199, 0.55)",
     pillBg: "rgba(255, 255, 255, 0.94)",
     pillText: "#0f172a",
     pillBorder: "rgba(100, 116, 139, 0.45)",
@@ -112,16 +97,10 @@ function kindShortLabel(kind: ExecutionLegType): string {
   switch (kind) {
     case "entry":
       return "IN";
-    case "tp1":
-      return "TP1";
-    case "tp2":
-      return "TP2";
-    case "tp3":
-      return "TP3";
+    case "tp":
+      return "EXIT";
     case "sl_initial":
       return "SL";
-    case "sl_breakeven":
-      return "BE";
     case "time_stop":
       return "TS";
     case "portfolio_exit":
@@ -133,15 +112,10 @@ function kindColor(kind: ExecutionLegType, palette: StrategyPalette): string {
   switch (kind) {
     case "entry":
       return palette.entry;
-    case "tp1":
-      return palette.tp1;
-    case "tp2":
-    case "tp3":
-      return palette.tp23;
+    case "tp":
+      return palette.tp;
     case "sl_initial":
       return palette.slInitial;
-    case "sl_breakeven":
-      return palette.slBe;
     case "time_stop":
     case "portfolio_exit":
       return palette.timeStop;
@@ -195,7 +169,7 @@ function drawGeometricGlyph(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-  } else if (kind === "tp1") {
+  } else if (kind === "tp") {
     // Diamond
     ctx.beginPath();
     ctx.moveTo(cx, cy - size);
@@ -203,12 +177,6 @@ function drawGeometricGlyph(
     ctx.lineTo(cx, cy + size);
     ctx.lineTo(cx - size * 0.9, cy);
     ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (kind === "tp2" || kind === "tp3") {
-    // Circle with crisp ring
-    ctx.beginPath();
-    ctx.arc(cx, cy, size * 0.72, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else if (kind === "sl_initial") {
@@ -234,19 +202,8 @@ function drawGeometricGlyph(
     ctx.moveTo(cx + arm, cy - arm);
     ctx.lineTo(cx - arm, cy + arm);
     ctx.stroke();
-  } else if (kind === "sl_breakeven") {
-    // Shield shape
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + size);
-    ctx.lineTo(cx + size * 0.82, cy + size * 0.15);
-    ctx.lineTo(cx + size * 0.82, cy - size * 0.75);
-    ctx.lineTo(cx - size * 0.82, cy - size * 0.75);
-    ctx.lineTo(cx - size * 0.82, cy + size * 0.15);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
   } else {
-    // Time-stop rounded square
+    // Time-stop / portfolio-exit rounded square
     drawRoundedRect(ctx, cx - size * 0.75, cy - size * 0.75, size * 1.5, size * 1.5, 2.5);
     ctx.fill();
     ctx.stroke();
@@ -292,9 +249,6 @@ class StrategyPriceBottomRenderer implements IPrimitivePaneRenderer {
       const timeScale = chart.timeScale();
       const palette = getPalette(options.theme);
       const hasFocus = options.activeCohortId !== null;
-      const lastCandle = options.candles[options.candles.length - 1];
-      const lastTime = options.isoDateByTime.get(lastCandle.time);
-      const lastX = lastTime !== undefined ? timeScale.timeToCoordinate(lastTime) : null;
 
       ctx.save();
       ctx.beginPath();
@@ -326,7 +280,7 @@ class StrategyPriceBottomRenderer implements IPrimitivePaneRenderer {
         }
       }
 
-      // 2. SL Step-Lines Layer (Initial SL -> Breakeven SL)
+      // 2. SL Lines Layer (Initial SL dashed rose)
       if (options.layers.showSlLines) {
         const sortedCohorts = [...options.cohorts].sort(
           (a, b) =>
@@ -379,141 +333,16 @@ class StrategyPriceBottomRenderer implements IPrimitivePaneRenderer {
           ctx.lineWidth = isFocused ? 2.25 : 1.25;
 
           const yInitialSl = series.priceToCoordinate(cohort.initialStopPrice);
-          const yEntryBe = series.priceToCoordinate(cohort.entryPrice);
-
-          const tp1ChartTime =
-            cohort.tp1Time !== null ? options.isoDateByTime.get(cohort.tp1Time) : undefined;
-          const xTp1 =
-            tp1ChartTime !== undefined ? timeScale.timeToCoordinate(tp1ChartTime) : null;
-
-          const phase1EndX =
-            cohort.tp1Time === null
-              ? endX
-              : xTp1 !== null
-                ? xTp1
-                : cohort.tp1IsoDate && cohort.tp1IsoDate < (visibleFromIso ?? "")
-                  ? -1
-                  : endX;
-
-          // Segment A: Initial SL (dashed rose) from entry to TP1 or exit
-          if (
-            yInitialSl !== null &&
-            Number.isFinite(yInitialSl) &&
-            phase1EndX >= startX
-          ) {
+          if (yInitialSl !== null && Number.isFinite(yInitialSl) && endX >= startX) {
             ctx.save();
             ctx.strokeStyle = palette.slInitial;
             ctx.setLineDash([4, 4]);
             ctx.beginPath();
             ctx.moveTo(Math.max(0, startX), yInitialSl);
-            ctx.lineTo(Math.min(width, phase1EndX), yInitialSl);
+            ctx.lineTo(Math.min(width, endX), yInitialSl);
             ctx.stroke();
             ctx.restore();
           }
-
-          // Segment B: Breakeven transition + dotted sky ray from TP1 to exit / right edge
-          if (
-            cohort.tp1Time !== null &&
-            yEntryBe !== null &&
-            Number.isFinite(yEntryBe)
-          ) {
-            const beStartX =
-              xTp1 !== null
-                ? xTp1
-                : cohort.tp1IsoDate && cohort.tp1IsoDate < (visibleFromIso ?? "")
-                  ? 0
-                  : null;
-            if (beStartX !== null && endX >= beStartX) {
-              if (
-                xTp1 !== null &&
-                xTp1 >= 0 &&
-                xTp1 <= width &&
-                yInitialSl !== null &&
-                Number.isFinite(yInitialSl)
-              ) {
-                ctx.save();
-                ctx.strokeStyle = palette.slBe;
-                ctx.setLineDash([2, 2]);
-                ctx.beginPath();
-                ctx.moveTo(xTp1, yInitialSl);
-                ctx.lineTo(xTp1, yEntryBe);
-                ctx.stroke();
-                ctx.restore();
-              }
-
-              ctx.save();
-              ctx.strokeStyle = palette.slBe;
-              ctx.setLineDash([2, 3]);
-              ctx.beginPath();
-              ctx.moveTo(Math.max(0, beStartX), yEntryBe);
-              ctx.lineTo(Math.min(width, endX), yEntryBe);
-              ctx.stroke();
-              ctx.restore();
-            }
-          }
-        }
-      }
-
-      // 3. Scheduled Future +7d / +14d Vertical Guides
-      if (options.layers.showGuides && options.scheduledProjections.length > 0) {
-        if (!hasFocus && (lastX === null || lastX < -40 || lastX > width + 40)) {
-          // Do not pin right-edge future guides while zoomed into past historical decades or far future
-        } else {
-        const lastPrevCandle =
-          options.candles.length >= 2 ? options.candles[options.candles.length - 2] : null;
-        const lastPrevTime = lastPrevCandle
-          ? options.isoDateByTime.get(lastPrevCandle.time)
-          : undefined;
-        const prevX =
-          lastPrevTime !== undefined ? timeScale.timeToCoordinate(lastPrevTime) : null;
-        const estBarSpacing =
-          lastX !== null && prevX !== null && lastX > prevX ? lastX - prevX : 8;
-
-        for (const proj of options.scheduledProjections) {
-          const isFocused = options.activeCohortId === proj.cohortId;
-          if (hasFocus && !isFocused) {
-            continue;
-          }
-          const projChartTime = options.isoDateByTime.get(proj.targetTime);
-          let xProj: number | null =
-            projChartTime !== undefined ? timeScale.timeToCoordinate(projChartTime) : null;
-          if (xProj === null && lastX !== null) {
-            const daysAhead = Math.max(1, (proj.targetTime - lastCandle.time) / DAY_SECONDS);
-            xProj = lastX + daysAhead * estBarSpacing;
-          }
-          if (xProj === null) continue;
-          const clampedX = Math.min(width - 28, Math.max(24, xProj));
-
-          ctx.save();
-          ctx.globalAlpha = isFocused ? 0.95 : 0.72;
-          ctx.strokeStyle = palette.guideLine;
-          ctx.lineWidth = isFocused ? 1.5 : 1;
-          ctx.setLineDash([3, 3]);
-          ctx.beginPath();
-          ctx.moveTo(clampedX, 18);
-          ctx.lineTo(clampedX, height - 4);
-          ctx.stroke();
-          ctx.restore();
-
-          // Guide label pill near top
-          const tag = `${proj.cohortId} ${proj.kind.toUpperCase()} (${proj.targetIsoDate.slice(5)})`;
-          ctx.save();
-          ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-          const metrics = ctx.measureText(tag);
-          const pillW = Math.ceil(metrics.width) + 10;
-          const pillX = Math.min(width - pillW - 4, Math.max(4, clampedX - pillW / 2));
-          drawRoundedRect(ctx, pillX, 6, pillW, 16, 4);
-          ctx.fillStyle = palette.pillBg;
-          ctx.fill();
-          ctx.strokeStyle = palette.pillBorder;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-          ctx.fillStyle = palette.pillText;
-          ctx.textBaseline = "middle";
-          ctx.textAlign = "left";
-          ctx.fillText(tag, pillX + 5, 14);
-          ctx.restore();
-        }
         }
       }
 
@@ -616,8 +445,7 @@ class StrategyPriceTopRenderer implements IPrimitivePaneRenderer {
             ctx.globalAlpha = hasFocus ? (isFocused ? 1 : 0.18) : 1;
 
             const isBelow = evt.kind === "entry";
-            const isExactStop =
-              evt.kind === "sl_initial" || evt.kind === "sl_breakeven";
+            const isExactStop = evt.kind === "sl_initial";
             const anchorPrice = isExactStop
               ? evt.price
               : isBelow
@@ -826,8 +654,8 @@ class StrategyNormRenderer implements IPrimitivePaneRenderer {
           continue;
         }
         const color =
-          cross.kind === "cross_up_lower_1s" ? palette.entry : palette.tp1;
-        const isTrigger = cross.triggeredEntry || cross.triggeredTp1;
+          cross.kind === "cross_up_lower_1s" ? palette.entry : palette.tp;
+        const isTrigger = cross.triggeredEntry || cross.triggeredExit;
 
         ctx.beginPath();
         ctx.arc(x, y, isTrigger ? 4.5 : 3.5, 0, Math.PI * 2);

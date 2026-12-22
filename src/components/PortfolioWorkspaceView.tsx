@@ -66,29 +66,17 @@ function formatCohortStatusBadge(status: string): {
   className: string;
 } {
   switch (status) {
-    case "open_pre_tp1":
+    case "open":
       return {
-        label: "OPEN • PRE-TP1",
-        className:
-          "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
-      };
-    case "open_post_tp1":
-      return {
-        label: "OPEN • POST-TP1",
+        label: "OPEN",
         className:
           "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30",
       };
-    case "closed_full_tp":
+    case "closed_tp":
       return {
-        label: "CLOSED • FULL TP",
+        label: "CLOSED • TP EXIT",
         className:
           "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
-      };
-    case "closed_breakeven":
-      return {
-        label: "CLOSED • BE STOP",
-        className:
-          "bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700",
       };
     case "closed_time_stop":
       return {
@@ -836,13 +824,11 @@ export function PortfolioWorkspaceView({
                                                     )}
                                                   </div>
                                                   <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                                                    Rem {oc.cohort.remainingPct}% • SL Phase{" "}
-                                                    {oc.cohort.stopPhase.toUpperCase()} (
+                                                    Initial SL{" "}
                                                     {formatPrice(
                                                       oc.cohort.activeStopPrice,
                                                       decimals
                                                     )}
-                                                    )
                                                   </div>
                                                 </div>
                                                 <div className="text-right font-mono tabular-nums">
@@ -982,10 +968,8 @@ export function PortfolioWorkspaceView({
                                           {oc.cohort.id} • {oc.cohort.entryIsoDate}
                                         </div>
                                         <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                                          @ {formatPrice(oc.cohort.entryPrice, decimals)} • Rem{" "}
-                                          {oc.cohort.remainingPct}% • SL{" "}
-                                          {oc.cohort.stopPhase.toUpperCase()} (
-                                          {formatPrice(oc.cohort.activeStopPrice, decimals)})
+                                          @ {formatPrice(oc.cohort.entryPrice, decimals)} • Initial SL{" "}
+                                          {formatPrice(oc.cohort.activeStopPrice, decimals)}
                                         </div>
                                       </div>
                                       <div className="text-right font-mono tabular-nums shrink-0">

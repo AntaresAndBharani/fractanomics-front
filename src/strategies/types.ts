@@ -43,21 +43,16 @@ export const NORM200_PARAM_LIMITS = {
 } as const;
 
 export type CohortStatus =
-  | "open_pre_tp1"
-  | "open_post_tp1"
-  | "closed_full_tp"
-  | "closed_breakeven"
+  | "open"
+  | "closed_tp"
   | "closed_sl"
   | "closed_time_stop"
   | "closed_portfolio_exit";
 
 export type ExecutionLegType =
   | "entry"
-  | "tp1"
-  | "tp2"
-  | "tp3"
+  | "tp"
   | "sl_initial"
-  | "sl_breakeven"
   | "time_stop"
   | "portfolio_exit";
 
@@ -103,20 +98,9 @@ export interface TradeCohort {
   remainingPct: number;
   initialStopPrice: number;
   activeStopPrice: number;
-  stopPhase: "initial" | "breakeven" | "closed";
+  stopPhase: "initial" | "closed";
   overlappingCountAtEntry: number;
   overlapsAnyOther: boolean;
-  tp1Time: number | null;
-  tp1IsoDate: string | null;
-  tp1BarIndex: number | null;
-  tp2TargetTime: number | null;
-  tp2TargetIsoDate: string | null;
-  tp2Time: number | null;
-  tp2IsoDate: string | null;
-  tp3TargetTime: number | null;
-  tp3TargetIsoDate: string | null;
-  tp3Time: number | null;
-  tp3IsoDate: string | null;
   exitTime: number | null;
   exitIsoDate: string | null;
   exitBarIndex: number | null;
@@ -145,21 +129,13 @@ export interface StrategyChartEvent {
 }
 
 export interface StrategyNormCrossover {
-  kind: "cross_up_lower_1s" | "cross_up_upper_1s";
+  kind: "cross_up_lower_1s" | "cross_down_upper_1s";
   time: number;
   isoDate: string;
   value: number;
   zScore: number;
   triggeredEntry: boolean;
-  triggeredTp1: boolean;
-}
-
-export interface ScheduledExitProjection {
-  cohortId: string;
-  kind: "tp2" | "tp3";
-  targetTime: number;
-  targetIsoDate: string;
-  pctOfInitial: number;
+  triggeredExit: boolean;
 }
 
 export interface BuyHoldBenchmark {
@@ -195,8 +171,7 @@ export interface StrategyKpis {
   openCohorts: number;
   closedCohorts: number;
   overlappingCohorts: number;
-  fullTpCount: number;
-  breakevenStopCount: number;
+  tpExitCount: number;
   timeStopCount: number;
   initialSlCount: number;
   profitableClosedCount: number;
@@ -240,11 +215,10 @@ export interface AssetStrategyStatus {
   latestZScore: number | null;
   armed: boolean;
   awaitingSpeed?: boolean;
+  awaitingExitSpeed?: boolean;
   entryPendingNextOpen: boolean;
-  tp1PendingNextOpen: boolean;
+  exitPendingNextOpen: boolean;
   openCohortCount: number;
-  nextScheduledExitIsoDate: string | null;
-  nextScheduledExitKind: "tp2" | "tp3" | null;
   openUnrealizedPnlDollars: number;
 }
 
@@ -270,7 +244,6 @@ export interface StrategySimulationResult {
   cohorts: TradeCohort[];
   events: StrategyChartEvent[];
   normCrossovers: StrategyNormCrossover[];
-  scheduledProjections: ScheduledExitProjection[];
   kpis: StrategyKpis;
   status: AssetStrategyStatus;
   dailySeries?: StrategyDailyPoint[];

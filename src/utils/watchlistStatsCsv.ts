@@ -108,7 +108,7 @@ export function buildWatchlistStatsCsv({
       "GLOBAL",
       "win_rate_pct",
       globalStats.winRatePct,
-      `${globalStats.fullTpCount}W ${globalStats.breakevenStopCount}BE ${globalStats.timeStopCount}TS ${globalStats.initialSlCount}SL`,
+      `${globalStats.tpExitCount}TP ${globalStats.timeStopCount}TS ${globalStats.initialSlCount}SL`,
     ])
   );
   lines.push(

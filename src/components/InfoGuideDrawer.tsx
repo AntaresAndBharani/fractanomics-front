@@ -46,7 +46,6 @@ export interface TerminalStrategySnapshot {
   statusLabel: string;
   latestZScore: number | null;
   openCohortCount: number;
-  nextScheduledExitIsoDate: string | null;
 }
 
 export interface TerminalLiveSnapshot {
@@ -293,9 +292,6 @@ function LiveSnapshotCard({ snapshot }: { snapshot: GuideLiveSnapshot }) {
               </span>
               <span className="font-mono text-slate-700 dark:text-slate-200">
                 {snapshot.strategy.statusLabel}
-                {snapshot.strategy.nextScheduledExitIsoDate
-                  ? ` • Exit ${snapshot.strategy.nextScheduledExitIsoDate}`
-                  : ""}
               </span>
             </div>
           )}
@@ -751,7 +747,7 @@ export function InfoGuideDrawer({
           {activeTab === "strategy" && (
             <section data-testid="guide-strategy-rulebook" className="space-y-2.5">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Norm200 ±1σ Staged Mean Reversion — Strategy Rulebook
+                Norm200 ±1σ Mean Reversion — Strategy Rulebook
               </h3>
 
               <div className="p-2.5 rounded-lg border border-cyan-500/40 bg-cyan-50/50 dark:bg-cyan-950/25 space-y-1">
@@ -762,14 +758,14 @@ export function InfoGuideDrawer({
                   All backtests and live statuses evaluate strictly on{" "}
                   <strong>closed daily (1D UTC) real OHLC bars</strong> — never
                   Heikin Ashi candles and never unclosed intraday bars. Entries and
-                  +1σ first targets trigger at bar close{" "}
+                  mirror exits trigger at bar close{" "}
                   <span className="font-mono">i</span> (or confirmation bar{" "}
                   <span className="font-mono">k</span>) and execute at{" "}
                   <span className="font-mono">Open[k+1]</span>. Live statuses surface{" "}
                   <span className="font-mono">WAIT SPEED200</span>,{" "}
-                  <span className="font-mono">OPEN ×N • WAIT SPEED</span>,{" "}
-                  <span className="font-mono">ENTRY NEXT OPEN</span>, and{" "}
-                  <span className="font-mono">TP1 NEXT OPEN</span>.
+                  <span className="font-mono">ENTRY NEXT OPEN</span>,{" "}
+                  <span className="font-mono">OPEN ×N • WAIT EXIT SPD</span>, and{" "}
+                  <span className="font-mono">OPEN ×N • EXIT NEXT OPEN</span>.
                 </p>
               </div>
 
@@ -808,9 +804,9 @@ export function InfoGuideDrawer({
                     closing <span className="font-mono">&lt; +1.0σ</span> cancels the
                     setup. Confirming while still{" "}
                     <span className="font-mono">≥ +1.0σ</span> remains valid (cohort
-                    opens pre-TP1 and waits for a future{" "}
-                    <span className="font-mono">&lt; +1.0σ</span> dip then{" "}
-                    <span className="font-mono">+1.0σ</span> cross-up).
+                    opens and exits on a future{" "}
+                    <span className="font-mono">+1.0σ</span> cross-down confirmed by{" "}
+                    <span className="font-mono">Speed200 &lt; Avg20</span>).
                   </li>
                   <li>
                     <strong>Re-Arm &amp; Overlap:</strong>{" "}
@@ -824,25 +820,40 @@ export function InfoGuideDrawer({
                 </ul>
               </div>
 
-              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-1">
+              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b0f17] space-y-1.5">
                 <div className="font-semibold text-slate-900 dark:text-slate-100">
-                  3. Staged Exits (50% / 25% / 25%) &amp; Weekend Calendar Roll
+                  3. Symmetric 100% Mirror Exit (+1.0σ Cross-Down + Speed200 &lt; Avg20)
                 </div>
+                <p>
+                  While one or more cohorts are open, exiting applies the exact mirror
+                  of entry: any downward cross of{" "}
+                  <span className="font-mono">+1.0σ</span> (
+                  <span className="font-mono">z[i−1] &gt; +1</span> and{" "}
+                  <span className="font-mono">z[i] ≤ +1</span>, no{" "}
+                  <span className="font-mono">+reArmDepth</span> prerequisite) confirmed
+                  by{" "}
+                  <strong>
+                    <span className="font-mono">Speed200 &lt; SMA(Speed200, 20)</span>
+                  </strong>{" "}
+                  closes <strong>100% of all open cohorts</strong> at{" "}
+                  <span className="font-mono">Open[k+1]</span>. If{" "}
+                  <span className="font-mono">Speed200 ≥ Avg20</span> on the cross-down
+                  bar, the exit enters{" "}
+                  <span className="font-mono">WAIT EXIT SPD</span>.
+                </p>
                 <ul className="list-disc pl-4 space-y-1">
                   <li>
-                    <strong>TP1 (50%):</strong> Triggers on upward{" "}
-                    <span className="font-mono">+1.0σ</span> cross; fills at next{" "}
-                    <span className="font-mono">Open</span> and promotes the cohort
-                    stop to breakeven (<span className="font-mono">entryPrice</span>)
-                    effective on the following daily bar.
+                    <strong>&gt; +1.0σ Invalidation:</strong> Closing back above{" "}
+                    <span className="font-mono">+1.0σ</span> before{" "}
+                    <span className="font-mono">Speed200 &lt; Avg20</span> cancels the
+                    pending exit setup (cohorts stay open).
                   </li>
                   <li>
-                    <strong>TP2 (25%) &amp; TP3 (25%):</strong> Execute at daily{" "}
-                    <span className="font-mono">Close</span> on the first closed bar
-                    at or after <span className="font-mono">TP1 + 7</span> and{" "}
-                    <span className="font-mono">+14</span> calendar days. On 5-day
-                    markets, weekend/holiday targets automatically roll forward to
-                    the next trading session.
+                    <strong>−1.0σ → &gt; −1.0σ Invalidation:</strong> Touching{" "}
+                    <span className="font-mono">≤ −1.0σ</span> before{" "}
+                    <span className="font-mono">Speed200 &lt; Avg20</span> and then
+                    closing <span className="font-mono">&gt; −1.0σ</span> cancels the
+                    pending exit setup.
                   </li>
                 </ul>
               </div>
@@ -853,13 +864,13 @@ export function InfoGuideDrawer({
                 </div>
                 <p>
                   Initial Stop Loss (<span className="font-mono">slPct</span>, default
-                  50% below entry) and post-TP1 breakeven stops execute intrabar on{" "}
+                  50% below entry) executes intrabar on{" "}
                   <span className="font-mono">Low ≤ stop</span> at{" "}
                   <span className="font-mono">min(Open, stop)</span> to model
-                  overnight gaps. <strong>SL always beats TP</strong> when both occur
-                  on the same daily bar. If TP1 has not triggered after{" "}
-                  <span className="font-mono">timeStopBars</span> (default 252
-                  trading bars), the remaining cohort exits at{" "}
+                  overnight gaps. <strong>SL always beats the mirror exit</strong> when
+                  both occur on the same daily bar. If the mirror exit has not triggered
+                  after <span className="font-mono">timeStopBars</span> (default 252
+                  trading bars), the cohort closes 100% at{" "}
                   <span className="font-mono">Open[i+1]</span>.
                 </p>
               </div>

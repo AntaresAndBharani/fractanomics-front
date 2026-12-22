@@ -14,7 +14,7 @@ function makeSampleCohort(
   return {
     id: `#T${num}`,
     cohortNumber: num,
-    status: "closed_full_tp",
+    status: "closed_tp",
     entrySignalTime: 1700000000 + num * 86400,
     entrySignalIsoDate: "2025-01-10",
     entrySignalBarIndex: 210 + num * 5,
@@ -27,21 +27,10 @@ function makeSampleCohort(
     remainingQty: 0,
     remainingPct: 0,
     initialStopPrice: 50,
-    activeStopPrice: 100,
+    activeStopPrice: 50,
     stopPhase: "closed",
     overlappingCountAtEntry: 1,
     overlapsAnyOther: false,
-    tp1Time: 1700300000,
-    tp1IsoDate: "2025-01-14",
-    tp1BarIndex: 214 + num * 5,
-    tp2TargetTime: 1700904800,
-    tp2TargetIsoDate: "2025-01-21",
-    tp2Time: 1700904800,
-    tp2IsoDate: "2025-01-21",
-    tp3TargetTime: 1701509600,
-    tp3TargetIsoDate: "2025-01-28",
-    tp3Time: 1701509600,
-    tp3IsoDate: "2025-01-28",
     exitTime: 1701509600,
     exitIsoDate: "2025-01-28",
     exitBarIndex: 224 + num * 5,
@@ -76,26 +65,26 @@ function makeSampleCohort(
         note: "Filled Next Open",
       },
       {
-        id: `#T${num}-tp1`,
-        type: "tp1",
+        id: `#T${num}-tp`,
+        type: "tp",
         status: "executed",
-        label: "TP1 50%",
-        triggerReason: "Norm200 z crossed above +1.0σ",
+        label: "TP EXIT (100%)",
+        triggerReason: "+1σ Cross Down + Speed200 < Avg20",
         signalTime: 1700213600,
         signalIsoDate: "2025-01-13",
         targetTime: null,
         targetIsoDate: null,
         execTime: 1700300000,
         execIsoDate: "2025-01-14",
-        price: 112,
-        qty: 5,
-        pctOfInitial: 50,
+        price: 115,
+        qty: 10,
+        pctOfInitial: 100,
         feeDollars: 0,
-        grossPnlDollars: 60,
-        netPnlDollars: 60,
-        returnPct: 12,
+        grossPnlDollars: 150,
+        netPnlDollars: 150,
+        returnPct: 15,
         barFlags: [],
-        note: "SL moved to breakeven",
+        note: "Filled at Open[i+1]; 100% mirror exit",
       },
     ],
     ...overrides,
@@ -110,10 +99,10 @@ function makeSimulation(
     flaggedReasons: ["roll_suspect"],
   });
   const c2 = makeSampleCohort(2, {
-    status: "open_post_tp1",
-    stopPhase: "breakeven",
-    remainingPct: 50,
-    remainingQty: 5,
+    status: "open",
+    stopPhase: "initial",
+    remainingPct: 100,
+    remainingQty: 10,
     exitTime: null,
     exitIsoDate: null,
     exitBarIndex: null,
@@ -133,14 +122,12 @@ function makeSimulation(
     cohorts: [c1, c2],
     events: [],
     normCrossovers: [],
-    scheduledProjections: [],
     kpis: {
       totalCohorts: 2,
       openCohorts: 1,
       closedCohorts: 1,
       overlappingCohorts: 1,
-      fullTpCount: 1,
-      breakevenStopCount: 0,
+      tpExitCount: 1,
       timeStopCount: 0,
       initialSlCount: 0,
       profitableClosedCount: 1,
@@ -192,16 +179,14 @@ function makeSimulation(
     status: {
       strategyId: "norm200_1s",
       code: "open",
-      label: "OPEN ×1 • TP2 2025-01-21",
+      label: "OPEN ×1",
       lastClosedIsoDate: "2025-12-10",
       latestNorm200: 1.02,
       latestZScore: 0.35,
       armed: true,
       entryPendingNextOpen: false,
-      tp1PendingNextOpen: false,
+      exitPendingNextOpen: false,
       openCohortCount: 1,
-      nextScheduledExitIsoDate: "2025-01-21",
-      nextScheduledExitKind: "tp2",
       openUnrealizedPnlDollars: 90,
     },
     ...overrides,
@@ -242,6 +227,8 @@ describe("StrategyPanel", () => {
     expect(kpis).toHaveTextContent("+$400.00");
     expect(kpis).toHaveTextContent("Peak ×2 ($2,000)");
     expect(kpis).toHaveTextContent("∞");
+    expect(kpis).toHaveTextContent("1TP • 0TS • 0SL");
+    expect(kpis.textContent).not.toContain("BE");
 
     const ddTile = screen.getByTestId("strategy-kpi-drawdown");
     expect(ddTile).toHaveTextContent("-$45.00");
@@ -270,7 +257,7 @@ describe("StrategyPanel", () => {
     fireEvent.click(expandBtn);
     const legsRow = screen.getByTestId("ledger-legs-#T1");
     expect(within(legsRow).getByText("Entry 100%")).toBeInTheDocument();
-    expect(within(legsRow).getByText("SL moved to breakeven")).toBeInTheDocument();
+    expect(within(legsRow).getByText("Filled at Open[i+1]; 100% mirror exit")).toBeInTheDocument();
 
     // Row click selects & pans chart
     fireEvent.click(screen.getByTestId("ledger-row-#T2"));
@@ -351,8 +338,6 @@ describe("StrategyPanel", () => {
             label: "WAIT SPEED200",
             awaitingSpeed: true,
             openCohortCount: 0,
-            nextScheduledExitIsoDate: null,
-            nextScheduledExitKind: null,
           },
         })}
       />

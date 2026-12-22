@@ -58,8 +58,7 @@ export interface WatchlistGlobalStats {
   totalCohorts: number;
   closedCohorts: number;
   openCohorts: number;
-  fullTpCount: number;
-  breakevenStopCount: number;
+  tpExitCount: number;
   timeStopCount: number;
   initialSlCount: number;
   profitableClosedCount: number;
@@ -97,7 +96,7 @@ function computeMedian(values: readonly number[]): number {
 }
 
 function isOpenCohortStatus(status: string): boolean {
-  return status === "open_pre_tp1" || status === "open_post_tp1";
+  return status === "open";
 }
 
 /**
@@ -190,8 +189,7 @@ export function aggregateWatchlistStats(
   let totalCohorts = 0;
   let closedCohorts = 0;
   let openCohorts = 0;
-  let fullTpCount = 0;
-  let breakevenStopCount = 0;
+  let tpExitCount = 0;
   let timeStopCount = 0;
   let initialSlCount = 0;
   let profitableClosedCount = 0;
@@ -221,8 +219,7 @@ export function aggregateWatchlistStats(
     totalCohorts += k.totalCohorts;
     closedCohorts += k.closedCohorts;
     openCohorts += k.openCohorts;
-    fullTpCount += k.fullTpCount;
-    breakevenStopCount += k.breakevenStopCount;
+    tpExitCount += k.tpExitCount;
     timeStopCount += k.timeStopCount;
     initialSlCount += k.initialSlCount;
     profitableClosedCount += k.profitableClosedCount;
@@ -351,8 +348,7 @@ export function aggregateWatchlistStats(
     totalCohorts,
     closedCohorts,
     openCohorts,
-    fullTpCount,
-    breakevenStopCount,
+    tpExitCount,
     timeStopCount,
     initialSlCount,
     profitableClosedCount,

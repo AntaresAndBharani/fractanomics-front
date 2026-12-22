@@ -19,3 +19,8 @@ logs/
 Thumbs.db
 .vscode/
 .idea/
+
+# PR review artifacts (never commit)
+pr_meta.json
+pr_diff.txt
+pr_review_output.json
