@@ -322,8 +322,8 @@ export function useWatchlistStatsSimulation({
         scannedCount += 1;
         cacheSource = mergeCacheSource(cacheSource, "memory");
         recordCachedAt(Date.now());
-        strategyCache.putSummaryMemoryAndPersist(sym, strategyId, paramsKey, summary);
-        void strategyCache.putCandle(candleHit);
+        // `candleCache` entries expire by refreshTick only (no wall-clock TTL), so never
+        // stamp them as fresh into the persistent strategy cache.
       } else {
         initial[sym] = makeLoadingSummary(meta);
         unresolved.push(sym);
@@ -578,6 +578,7 @@ export function useWatchlistStatsSimulation({
           if (!sym) break;
           const meta = getMetaRef.current(sym);
           try {
+            const ramHit = !localRefreshed && candleCache.get(sym, "1D", refreshTick) !== null;
             const res = localRefreshed
               ? await fetchCandles(sym, "1D", controller.signal)
               : await candleCache.fetch(
@@ -600,8 +601,10 @@ export function useWatchlistStatsSimulation({
             cacheSource = mergeCacheSource(cacheSource, "network");
             const tsNow = Date.now();
             recordCachedAt(tsNow);
-            strategyCache.putSummaryMemoryAndPersist(sym, strategyId, paramsKey, summary, tsNow);
-            void strategyCache.putCandle(res, tsNow);
+            if (!ramHit) {
+              strategyCache.putSummaryMemoryAndPersist(sym, strategyId, paramsKey, summary, tsNow);
+              void strategyCache.putCandle(res, tsNow);
+            }
           } catch (err) {
             if (isAbortError(err) || controller.signal.aborted) return;
             errorCountRef.current += 1;

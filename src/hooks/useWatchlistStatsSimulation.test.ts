@@ -13,6 +13,7 @@ vi.mock("../api/client", async () => {
 
 import { compactCandleTuples, fetchCandles } from "../api/client";
 import {
+  buildStrategyParamsKey,
   createStrategyCache,
   type CachedCandleRecord,
   type CachedSummaryRecord,
@@ -62,10 +63,13 @@ function makeMockCache(
   } as unknown as SharedCandleCache;
 }
 
-function makeMemoryStorage(): StrategyCacheStorage {
+function makeMemoryStorage(): StrategyCacheStorage & {
+  candles: Map<string, CachedCandleRecord>;
+} {
   const summaries = new Map<string, CachedSummaryRecord>();
   const candles = new Map<string, CachedCandleRecord>();
   return {
+    candles,
     async getSummaries(keys) {
       const out = new Map<string, CachedSummaryRecord>();
       for (const k of keys) {
@@ -203,7 +207,8 @@ describe("useWatchlistStatsSimulation", () => {
   it("uses cached 1D candles immediately without calling fetch", () => {
     const fetchMock = vi.fn<SharedCandleCache["fetch"]>();
     const cache = makeMockCache(fetchMock, (sym) => makeCandlesResponse(sym, 260));
-    const localStrategyCache = createStrategyCache({ storage: makeMemoryStorage() });
+    const storage = makeMemoryStorage();
+    const localStrategyCache = createStrategyCache({ storage });
 
     const { result } = renderHook(() =>
       useWatchlistStatsSimulation({
@@ -227,6 +232,11 @@ describe("useWatchlistStatsSimulation", () => {
     });
     expect(result.current.orderedSummaries).toHaveLength(2);
     expect(result.current.orderedSummaries[0].dailySeries.length).toBeGreaterThan(0);
+ 
+    // candleCache has no wall-clock TTL, so RAM hits must never be stamped fresh in strategyCache.
+    const paramsKey = buildStrategyParamsKey(DEFAULT_NORM200_PARAMS);
+    expect(localStrategyCache.getMemorySummary("US500", "norm200_1s", paramsKey)).toBeNull();
+    expect(storage.candles.size).toBe(0);
   });
 
   it("downloads a curated bundle once, recomputes on param tweak with 0 fetches, and supports surgical refreshScope", async () => {

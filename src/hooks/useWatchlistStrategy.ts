@@ -168,8 +168,8 @@ export function useWatchlistStrategy({
           simulation: keepFull ? sim : null,
           candlesData: keepFull ? hit : null,
         };
-        strategyCache.putMemoryStatus(sym, strategyId, paramsKey, sim.status);
-        void strategyCache.putCandle(hit);
+        // `candleCache` entries expire by refreshTick only (no wall-clock TTL), so never
+        // stamp them as fresh into the persistent strategy cache.
         scannedCount += 1;
         continue;
       }
@@ -278,7 +278,8 @@ export function useWatchlistStrategy({
           const persisted = await strategyCache.getPersistedSummariesBatch(
             summaryCandidates,
             strategyId,
-            paramsKey
+            paramsKey,
+            { retainSummaries: false }
           );
           if (controller.signal.aborted) return;
           if (persisted.size > 0) {
@@ -397,6 +398,7 @@ export function useWatchlistStrategy({
           if (!sym) break;
           const keepFull = sym === activeSymbolRef.current;
           try {
+            const ramHit = candleCache.get(sym, "1D", refreshTick) !== null;
             const res = await candleCache.fetch(
               sym,
               "1D",
@@ -414,9 +416,11 @@ export function useWatchlistStrategy({
               simulation: keepFull ? sim : null,
               candlesData: keepFull ? res : null,
             };
-            const tsNow = Date.now();
-            strategyCache.putMemoryStatus(sym, strategyId, paramsKey, sim.status, tsNow);
-            void strategyCache.putCandle(res, tsNow);
+            if (!ramHit) {
+              const tsNow = Date.now();
+              strategyCache.putMemoryStatus(sym, strategyId, paramsKey, sim.status, tsNow);
+              void strategyCache.putCandle(res, tsNow);
+            }
           } catch (err) {
             if (isAbortError(err) || controller.signal.aborted) return;
             errorCount += 1;
@@ -496,7 +500,6 @@ export function useWatchlistStrategy({
           candlesData: hit,
         },
       });
-      strategyCache.putMemoryStatus(sym, strategyId, paramsKey, sim.status);
       return () => controller.abort();
     }
 
@@ -511,6 +514,7 @@ export function useWatchlistStrategy({
           : new Map<string, { response: CandlesResponse; cachedAtMs: number }>();
         if (controller.signal.aborted) return;
         const cachedEntry = cachedMap.get(sym.toUpperCase());
+        const ramHit = !cachedEntry && candleCache.get(sym, "1D", refreshTick) !== null;
         const res =
           cachedEntry?.response ??
           (await candleCache.fetch(sym, "1D", refreshTick, controller.signal, {
@@ -518,7 +522,9 @@ export function useWatchlistStrategy({
           }));
         if (controller.signal.aborted) return;
         const tsNow = cachedEntry?.cachedAtMs ?? Date.now();
-        if (!cachedEntry) {
+        // RAM `candleCache` hits have no wall-clock freshness guarantee; only persist real downloads.
+        const persistable = !!cachedEntry || !ramHit;
+        if (!cachedEntry && persistable) {
           void strategyCache.putCandle(res, tsNow);
         }
         const sim = strategy.simulate(res.candles, params, { symbol: sym });
@@ -532,7 +538,9 @@ export function useWatchlistStrategy({
             candlesData: res,
           },
         });
-        strategyCache.putMemoryStatus(sym, strategyId, paramsKey, sim.status, tsNow);
+        if (persistable) {
+          strategyCache.putMemoryStatus(sym, strategyId, paramsKey, sim.status, tsNow);
+        }
       } catch (err) {
         if (isAbortError(err) || controller.signal.aborted) return;
         setActiveFull({

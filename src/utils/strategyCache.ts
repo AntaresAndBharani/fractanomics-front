@@ -530,10 +530,14 @@ export class StrategyCacheManager {
   async getPersistedSummariesBatch(
     symbols: readonly string[],
     strategyId: StrategyId,
-    paramsKey: string
+    paramsKey: string,
+    options?: { retainSummaries?: boolean }
   ): Promise<Map<string, CachedSummaryRecord>> {
     const out = new Map<string, CachedSummaryRecord>();
     if (symbols.length === 0) return out;
+    // Sidebar callers pass `retainSummaries: false` so heavy `dailySeries` summaries are not
+    // promoted into the 600-entry summary LRU (only the lightweight status LRU is warmed).
+    const retainSummaries = options?.retainSummaries ?? true;
     const expectedVer = STRATEGY_CACHE_VERSION[strategyId] ?? 1;
     const keys = symbols.map((sym) => buildSummaryCacheKey(sym, strategyId, paramsKey));
     const records = await this.storage.getSummaries(keys);
@@ -547,7 +551,19 @@ export class StrategyCacheManager {
         continue;
       }
       const touched = { ...record, accessedAt: nowMs };
-      this.setMemoryLru(touched);
+      if (retainSummaries) {
+        this.setMemoryLru(touched);
+      } else if (record.summary.status) {
+        this.setMemoryStatusLru({
+          key: record.key,
+          symbol: record.symbol,
+          strategyId: record.strategyId,
+          strategyVersion: record.strategyVersion,
+          cachedAt: record.cachedAt,
+          accessedAt: nowMs,
+          status: record.summary.status,
+        });
+      }
       out.set(record.symbol.toUpperCase(), touched);
     }
     return out;

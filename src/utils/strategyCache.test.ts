@@ -118,6 +118,44 @@ describe("strategyCache", () => {
     expect(expanded[1].close).toBe(12);
   });
 
+  it("promotes only lightweight statuses (not heavy summaries) when retainSummaries is false", async () => {
+    const nowMs = Date.UTC(2026, 11, 22, 8, 0, 0);
+    const storage = makeMemoryStorage();
+    const cache = createStrategyCache({ storage, now: () => nowMs });
+    const paramsKey = buildStrategyParamsKey(DEFAULT_NORM200_PARAMS);
+    const key = buildSummaryCacheKey("AAPL", "norm200_1s", paramsKey);
+    storage.summaries.set(key, {
+      key,
+      symbol: "AAPL",
+      strategyId: "norm200_1s",
+      strategyVersion: 1,
+      cachedAt: nowMs,
+      accessedAt: nowMs,
+      summary: makeSummary("AAPL", {
+        status: {
+          strategyId: "norm200_1s",
+          code: "flat",
+          label: "Flat",
+          lastClosedIsoDate: null,
+          latestNorm200: null,
+          latestZScore: null,
+          armed: false,
+          entryPendingNextOpen: false,
+          exitPendingNextOpen: false,
+          openCohortCount: 0,
+          openUnrealizedPnlDollars: 0,
+        },
+      }),
+    });
+
+    const hits = await cache.getPersistedSummariesBatch(["AAPL"], "norm200_1s", paramsKey, {
+      retainSummaries: false,
+    });
+    expect(hits.size).toBe(1);
+    expect(cache.getMemorySummary("AAPL", "norm200_1s", paramsKey)).toBeNull();
+    expect(cache.getMemoryStatus("AAPL", "norm200_1s", paramsKey)).not.toBeNull();
+  });
+
   it("enforces UTC sync-window freshness rules matching backend", () => {
     const afterCutoff = Date.UTC(2026, 11, 22, 10, 0, 0);
     expect(isCacheTimestampFresh(Date.UTC(2026, 11, 22, 2, 0, 0), afterCutoff)).toBe(true);
