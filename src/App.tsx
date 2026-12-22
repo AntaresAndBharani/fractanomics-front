@@ -856,6 +856,39 @@ export function App() {
     selectedStockIndex,
   ]);
 
+  const watchlistStrategyBundleScopes = useMemo<string[]>(() => {
+    if (watchlistTab === "stocks") {
+      const clean = selectedStockIndex.trim().toUpperCase();
+      return clean ? [`index:${clean}`] : [];
+    }
+    if (watchlistTab === "pinned") {
+      const activeWl = pinnedWatchlist.activeWatchlist;
+      if (!activeWl?.rules?.length) return [];
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const rule of activeWl.rules) {
+        const cleanIdx = rule.indexId.trim().toUpperCase();
+        if (!cleanIdx) continue;
+        const scope = `index:${cleanIdx}`;
+        if (!seen.has(scope)) {
+          seen.add(scope);
+          out.push(scope);
+        }
+      }
+      return out;
+    }
+    if (
+      watchlistTab === "indices" ||
+      watchlistTab === "crypto" ||
+      watchlistTab === "commodities" ||
+      watchlistTab === "etfs" ||
+      watchlistTab === "crypto_etfs"
+    ) {
+      return [`tab:${watchlistTab}`];
+    }
+    return [];
+  }, [watchlistTab, selectedStockIndex, pinnedWatchlist.activeWatchlist]);
+
   const watchlistStrategy = useWatchlistStrategy({
     enabled: view === "terminal" && strategyEnabled,
     strategyId: terminalStrategy.strategyId,
@@ -864,6 +897,7 @@ export function App() {
     activeSymbol,
     refreshTick,
     candleCache,
+    bundleScopes: watchlistStrategyBundleScopes,
   });
 
   useEffect(() => {

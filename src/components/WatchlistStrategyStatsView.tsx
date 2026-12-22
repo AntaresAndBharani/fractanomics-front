@@ -331,10 +331,43 @@ export function WatchlistStrategyStatsView({
     resolvedWatchlist,
   ]);
 
+  const bundleScopes = useMemo<string[]>(() => {
+    if (isMarketScope) {
+      return [scopeId];
+    }
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const targetWatchlists =
+      scopeId === ALL_WATCHLISTS_SCOPE
+        ? watchlists
+        : resolvedWatchlist
+          ? [resolvedWatchlist]
+          : [];
+    for (const wl of targetWatchlists) {
+      for (const rule of wl.rules ?? []) {
+        const cleanIdx = rule.indexId.trim().toUpperCase();
+        if (!cleanIdx) continue;
+        const scope = `index:${cleanIdx}`;
+        if (!seen.has(scope)) {
+          seen.add(scope);
+          out.push(scope);
+        }
+      }
+    }
+    return out;
+  }, [isMarketScope, scopeId, watchlists, resolvedWatchlist]);
+
   const strategyDef = getStrategyById(strategyId);
   const strategyLabel = strategyDef?.shortName ?? "Norm200 ±1σ";
 
-  const { orderedSummaries, progress, retryFailed } = useWatchlistStatsSimulation({
+  const {
+    orderedSummaries,
+    progress,
+    scanStage,
+    cacheMeta,
+    retryFailed,
+    refreshScope,
+  } = useWatchlistStatsSimulation({
     enabled: true,
     strategyId,
     params,
@@ -342,6 +375,7 @@ export function WatchlistStrategyStatsView({
     getMeta,
     refreshTick,
     candleCache,
+    bundleScopes,
   });
 
   const hydratedSummaries = useMemo(() => {
@@ -785,6 +819,65 @@ export function WatchlistStrategyStatsView({
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Export CSV</span>
             </button>
+
+            {scopeSymbols.length > 0 && !progress.scanning && (
+              <div
+                data-testid="watchlist-stats-cache-pill"
+                className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-mono"
+              >
+                {cacheMeta.source !== "none" && cacheMeta.asOfUtcDate && (
+                  <span
+                    title={
+                      cacheMeta.bundleFallback
+                        ? "Loaded via per-symbol fallback because the market bundle endpoint was unavailable."
+                        : cacheMeta.source === "memory"
+                          ? "Instant hit from session memory cache (auto-refreshes after daily 02:00 UTC sync)."
+                          : cacheMeta.source === "indexeddb"
+                            ? "Loaded from browser IndexedDB cache (persists across reloads until 02:00 UTC sync)."
+                            : "Freshly downloaded and cached locally for instant repeat visits."
+                    }
+                    className={`px-2 py-1 inline-flex items-center gap-1.5 ${
+                      cacheMeta.bundleFallback
+                        ? "text-amber-700 dark:text-amber-300"
+                        : cacheMeta.source === "memory" || cacheMeta.source === "indexeddb"
+                          ? "text-emerald-700 dark:text-emerald-300"
+                          : "text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        cacheMeta.bundleFallback
+                          ? "bg-amber-500"
+                          : cacheMeta.source === "memory" || cacheMeta.source === "indexeddb"
+                            ? "bg-emerald-500"
+                            : "bg-cyan-500"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {cacheMeta.source === "memory" || cacheMeta.source === "indexeddb"
+                        ? `Cached · ${cacheMeta.asOfUtcDate}`
+                        : `Synced · ${cacheMeta.asOfUtcDate}`}
+                    </span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  data-testid="watchlist-stats-refresh-btn"
+                  aria-label="Refresh active market stats"
+                  title="Clear cache and recalculate only this active market/watchlist (other cached markets are preserved)"
+                  onClick={refreshScope}
+                  className={`min-h-[44px] md:min-h-[32px] px-2.5 py-1 text-slate-700 dark:text-slate-200 hover:text-cyan-700 dark:hover:text-cyan-300 inline-flex items-center gap-1 transition-colors ${
+                    cacheMeta.source !== "none" && cacheMeta.asOfUtcDate
+                      ? "border-l border-slate-200 dark:border-slate-700"
+                      : ""
+                  }`}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline font-sans font-medium">Refresh</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -799,9 +892,13 @@ export function WatchlistStrategyStatsView({
             <span className="inline-flex items-center gap-1.5 font-medium text-cyan-800 dark:text-cyan-300 min-w-0">
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
               <span>
-                {isMarketScope
-                  ? "Scanning market strategy history…"
-                  : "Scanning watchlist strategy history…"}
+                {scanStage === "downloading_bundle"
+                  ? "Downloading market candle bundle…"
+                  : scanStage === "recomputing"
+                    ? "Recomputing stats from cached candles…"
+                    : isMarketScope
+                      ? "Scanning market strategy history…"
+                      : "Scanning watchlist strategy history…"}
               </span>
             </span>
             <span className="font-mono tabular-nums text-cyan-700 dark:text-cyan-300 shrink-0">
