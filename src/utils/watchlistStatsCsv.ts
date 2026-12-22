@@ -9,6 +9,7 @@ import {
 
 export interface WatchlistStatsCsvInput {
   scopeLabel: string;
+  scopeKind?: "watchlist" | "market";
   strategyId: StrategyId;
   strategyLabel: string;
   params: Norm200StrategyParams;
@@ -42,13 +43,20 @@ const ASSET_HEADERS = [
   "note",
 ] as const;
 
-export function buildWatchlistStatsCsvFilename(scopeLabel: string): string {
-  const safeScope = scopeLabel
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "") || "watchlist";
-  return `watchlist_strategy_stats_${safeScope}.csv`;
+export function buildWatchlistStatsCsvFilename(
+  scopeLabel: string,
+  scopeKind: "watchlist" | "market" = "watchlist"
+): string {
+  const prefix =
+    scopeKind === "market" ? "market_strategy_stats" : "watchlist_strategy_stats";
+  const fallback = scopeKind === "market" ? "market" : "watchlist";
+  const safeScope =
+    scopeLabel
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "") || fallback;
+  return `${prefix}_${safeScope}.csv`;
 }
 
 export function buildWatchlistStatsCsv({
@@ -215,7 +223,7 @@ export function downloadWatchlistStatsCsv(input: WatchlistStatsCsvInput): void {
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = objectUrl;
-  link.download = buildWatchlistStatsCsvFilename(input.scopeLabel);
+  link.download = buildWatchlistStatsCsvFilename(input.scopeLabel, input.scopeKind);
   link.style.display = "none";
   document.body.appendChild(link);
   link.click();

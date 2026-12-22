@@ -10,12 +10,18 @@ import {
 } from "./watchlistStatsEngine";
 
 describe("watchlistStatsCsv", () => {
-  it("builds sanitized filenames", () => {
+  it("builds sanitized filenames for watchlists and markets", () => {
     expect(buildWatchlistStatsCsvFilename("Global (5)")).toBe(
       "watchlist_strategy_stats_global_5.csv"
     );
     expect(buildWatchlistStatsCsvFilename("!!!")).toBe(
       "watchlist_strategy_stats_watchlist.csv"
+    );
+    expect(buildWatchlistStatsCsvFilename("US500 · S&P 500 (503)", "market")).toBe(
+      "market_strategy_stats_us500_s_p_500_503.csv"
+    );
+    expect(buildWatchlistStatsCsvFilename("!!!", "market")).toBe(
+      "market_strategy_stats_market.csv"
     );
   });
 

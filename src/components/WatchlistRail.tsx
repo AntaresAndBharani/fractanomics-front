@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  BarChart3,
   ChevronLeft,
   ChevronRight,
   Search,
@@ -52,8 +53,10 @@ import type {
 import {
   STOCK_PAGE_SIZE,
   buildConstituentsByIndex,
-  buildStockIndexDirectoryItems,
+  buildMarketDirectoryItems,
   formatIndexDisplayLabel,
+  getActiveMarketScopeId,
+  isMarketScopeId,
   type MarketDirectoryItem,
 } from "../utils/stockIndices";
 import {
@@ -98,7 +101,10 @@ interface WatchlistRailProps {
   onVisibleSymbolsChange?: (symbols: string[]) => void;
   onOpenWatchlistManager?: (initialMode?: "manage" | "create") => void;
   watchlistStatsActive?: boolean;
+  activeStatsScope?: string | null;
   onOpenWatchlistStats?: () => void;
+  onOpenMarketStats?: (marketScopeId: string) => void;
+  onMarketSelectionChange?: (marketScopeId: string) => void;
   escapeDisabled?: boolean;
   activeTab?: WatchlistTab;
   onTabChange?: (tab: WatchlistTab) => void;
@@ -173,7 +179,10 @@ export function WatchlistRail({
   onVisibleSymbolsChange,
   onOpenWatchlistManager,
   watchlistStatsActive = false,
+  activeStatsScope = null,
   onOpenWatchlistStats,
+  onOpenMarketStats,
+  onMarketSelectionChange,
   escapeDisabled = false,
   activeTab: controlledTab,
   onTabChange,
@@ -380,7 +389,22 @@ export function WatchlistRail({
     const targetTab = drillDownOrigin.tab;
     setDrillDownOrigin(null);
     setActiveTab(targetTab);
-  }, [drillDownOrigin, setActiveTab]);
+    if (
+      tabToScope(targetTab) === "markets" &&
+      isMarketScopeId(activeStatsScope)
+    ) {
+      const nextMarketScope = getActiveMarketScopeId(targetTab, selectedStockIndex);
+      if (nextMarketScope) {
+        onMarketSelectionChange?.(nextMarketScope);
+      }
+    }
+  }, [
+    drillDownOrigin,
+    setActiveTab,
+    activeStatsScope,
+    selectedStockIndex,
+    onMarketSelectionChange,
+  ]);
 
   // Global "/" shortcut to focus search & Escape to clear search
   useEffect(() => {
@@ -550,52 +574,10 @@ export function WatchlistRail({
     return map;
   }, [constituentsByIndex]);
 
-  const marketDirectoryItems = useMemo<MarketDirectoryItem[]>(() => {
-    const stockItems = buildStockIndexDirectoryItems(constituentsByIndex);
-    const assetClassItems: MarketDirectoryItem[] = [
-      {
-        id: "tab:indices",
-        section: "asset_classes",
-        shortCode: "Indices",
-        label: "Global Indices",
-        fullLabel: "Indices · Global Benchmarks",
-        count: tabCounts.indices ?? 0,
-      },
-      {
-        id: "tab:crypto",
-        section: "asset_classes",
-        shortCode: "Crypto",
-        label: "Crypto",
-        fullLabel: "Crypto · Spot Pairs",
-        count: tabCounts.crypto ?? 0,
-      },
-      {
-        id: "tab:commodities",
-        section: "asset_classes",
-        shortCode: "Commodities",
-        label: "Commodities",
-        fullLabel: "Commodities · Futures",
-        count: tabCounts.commodities ?? 0,
-      },
-      {
-        id: "tab:etfs",
-        section: "asset_classes",
-        shortCode: "ETFs",
-        label: "ETFs",
-        fullLabel: "ETFs · Index & Sector",
-        count: tabCounts.etfs ?? 0,
-      },
-      {
-        id: "tab:crypto_etfs",
-        section: "asset_classes",
-        shortCode: "Crypto ETFs",
-        label: "Crypto ETFs",
-        fullLabel: "Crypto ETFs · Spot ETPs",
-        count: tabCounts.crypto_etfs ?? 0,
-      },
-    ];
-    return [...stockItems, ...assetClassItems];
-  }, [constituentsByIndex, tabCounts]);
+  const marketDirectoryItems = useMemo<MarketDirectoryItem[]>(
+    () => buildMarketDirectoryItems(constituentsByIndex, tabCounts),
+    [constituentsByIndex, tabCounts]
+  );
 
   const selectedDirectoryId =
     activeTab === "stocks" ? `index:${selectedStockIndex.toUpperCase()}` : `tab:${activeTab}`;
@@ -638,12 +620,14 @@ export function WatchlistRail({
         if (activeTab !== "stocks") {
           setActiveTab("stocks");
         }
+        onMarketSelectionChange?.(item.id);
         return;
       }
       const tab = item.id.replace("tab:", "") as WatchlistTab;
       setActiveTab(tab);
+      onMarketSelectionChange?.(item.id);
     },
-    [setSelectedStockIndex, activeTab, setActiveTab]
+    [setSelectedStockIndex, activeTab, setActiveTab, onMarketSelectionChange]
   );
 
   // Base un-filtered rows for the active scope (drives universal signal counts & scoped search)
@@ -1080,7 +1064,7 @@ export function WatchlistRail({
                 activeWatchlist={activeWatchlist}
                 onSelectWatchlist={onSelectWatchlist}
                 onOpenWatchlistManager={onOpenWatchlistManager}
-                watchlistStatsActive={watchlistStatsActive}
+                watchlistStatsActive={watchlistStatsActive && !isMarketScopeId(activeStatsScope)}
                 onOpenWatchlistStats={onOpenWatchlistStats}
                 lastMarketTab={lastMarketTab}
                 escapeDisabled={escapeDisabled}
@@ -1111,14 +1095,43 @@ export function WatchlistRail({
                   />
                 )}
 
-              {/* Grouped Market Directory Combobox + Untruncated Quick Chips */}
+              {/* Grouped Market Directory Combobox + Stats Button + Untruncated Quick Chips */}
               {tabToScope(activeTab) === "markets" && !isDrilledDown && (
                 <div className="space-y-1.5">
-                  <MarketDirectoryCombobox
-                    items={marketDirectoryItems}
-                    selectedId={selectedDirectoryId}
-                    onSelect={handleSelectDirectoryItem}
-                  />
+                  <div
+                    data-testid="market-switcher-bar"
+                    className="flex items-center gap-1.5"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <MarketDirectoryCombobox
+                        items={marketDirectoryItems}
+                        selectedId={selectedDirectoryId}
+                        onSelect={handleSelectDirectoryItem}
+                      />
+                    </div>
+                    {onOpenMarketStats && (
+                      <button
+                        type="button"
+                        data-testid="market-stats-btn"
+                        aria-pressed={
+                          watchlistStatsActive && activeStatsScope === selectedDirectoryId
+                        }
+                        onClick={() => onOpenMarketStats(selectedDirectoryId)}
+                        title="Market strategy stats"
+                        aria-label="Market strategy stats"
+                        className={`${
+                          isSheet ? "h-11" : "min-h-[34px] h-[34px]"
+                        } px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors ${
+                          watchlistStatsActive && activeStatsScope === selectedDirectoryId
+                            ? "border-cyan-500 bg-cyan-600 text-white dark:bg-cyan-500 dark:text-slate-950 font-semibold"
+                            : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-cyan-700 dark:text-cyan-400 hover:border-cyan-500"
+                        }`}
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Stats</span>
+                      </button>
+                    )}
+                  </div>
                   <QuickMarketChipStrip
                     items={quickMarketChips}
                     selectedId={selectedDirectoryId}
@@ -1158,12 +1171,44 @@ export function WatchlistRail({
                 )}
 
               {isDrilledDown && drillDownOrigin && (
-                <SidebarConstituentsHeader
-                  originLabel={drillDownOrigin.label}
-                  indexName={selectedIndexMeta.name}
-                  count={selectedIndexMeta.count}
-                  onBack={handleDrillDownBack}
-                />
+                <div
+                  data-testid="constituents-header-row"
+                  className="flex items-center gap-1.5"
+                >
+                  <SidebarConstituentsHeader
+                    originLabel={drillDownOrigin.label}
+                    indexName={selectedIndexMeta.name}
+                    count={selectedIndexMeta.count}
+                    onBack={handleDrillDownBack}
+                    className="flex-1 min-w-0"
+                  />
+                  {onOpenMarketStats && (
+                    <button
+                      type="button"
+                      data-testid="constituents-stats-btn"
+                      aria-pressed={
+                        watchlistStatsActive &&
+                        activeStatsScope === `index:${selectedStockIndex.toUpperCase()}`
+                      }
+                      onClick={() =>
+                        onOpenMarketStats(`index:${selectedStockIndex.toUpperCase()}`)
+                      }
+                      title="Index constituents strategy stats"
+                      aria-label="Index constituents strategy stats"
+                      className={`${
+                        isSheet ? "h-11" : "h-8"
+                      } px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors ${
+                        watchlistStatsActive &&
+                        activeStatsScope === `index:${selectedStockIndex.toUpperCase()}`
+                          ? "border-cyan-500 bg-cyan-600 text-white dark:bg-cyan-500 dark:text-slate-950 font-semibold"
+                          : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-cyan-700 dark:text-cyan-400 hover:border-cyan-500"
+                      }`}
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Stats</span>
+                    </button>
+                  )}
+                </div>
               )}
 
               {/* Zone C: Universal Search Input */}

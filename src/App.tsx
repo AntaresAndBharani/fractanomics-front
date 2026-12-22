@@ -35,7 +35,15 @@ import {
 import { WatchlistManagerModal } from "./components/WatchlistManagerModal";
 import { WatchlistStrategyStatsView } from "./components/WatchlistStrategyStatsView";
 import { UndoToast, type UndoToastState } from "./components/UndoToast";
-import { STOCK_PAGE_SIZE, buildConstituentsByIndex } from "./utils/stockIndices";
+import {
+  STOCK_PAGE_SIZE,
+  buildConstituentsByIndex,
+  buildMarketDirectoryItems,
+  countMarketGroups,
+  getActiveMarketScopeId,
+  isMarketScopeId,
+  resolveMarketScopeSymbols,
+} from "./utils/stockIndices";
 import { resolveAllWatchlists } from "./utils/watchlistRules";
 import type { WatchlistRuleMode } from "./types/portfolio";
 import { useAppRoute } from "./hooks/useAppRoute";
@@ -130,10 +138,12 @@ export function App() {
   const {
     view,
     terminalView,
+    statsScope,
     comparator,
     terminalStrategy,
     setView,
     setTerminalView,
+    setStatsScope,
     updateComparator,
     updateTerminalStrategy,
   } = useAppRoute();
@@ -221,12 +231,19 @@ export function App() {
     }
   }, [constituentsByIndex, selectedStockIndex]);
 
-  const handleViewIndexStocks = useCallback((indexSymbol: string) => {
-    setSelectedStockIndex(indexSymbol.toUpperCase());
-    setStockPage(0);
-    setStockSignalFilter("all");
-    setWatchlistTab("stocks");
-  }, []);
+  const handleViewIndexStocks = useCallback(
+    (indexSymbol: string) => {
+      const upper = indexSymbol.toUpperCase();
+      setSelectedStockIndex(upper);
+      setStockPage(0);
+      setStockSignalFilter("all");
+      setWatchlistTab("stocks");
+      if (terminalView === "watchlist-stats") {
+        setStatsScope(`index:${upper}`);
+      }
+    },
+    [terminalView, setStatsScope]
+  );
 
   const customCatalogInstruments = useMemo(
     () => pinnedWatchlist.customInstruments.map(customToCatalogInstrument),
@@ -1646,13 +1663,69 @@ export function App() {
         ? "h-[440px] sm:h-[600px]"
         : "h-[340px] sm:h-[440px]";
 
+  const marketGroupCounts = useMemo(
+    () => countMarketGroups(catalog, instruments),
+    [catalog, instruments]
+  );
+
+  const marketDirectoryItems = useMemo(
+    () => buildMarketDirectoryItems(constituentsByIndex, marketGroupCounts),
+    [constituentsByIndex, marketGroupCounts]
+  );
+
+  const resolveMarketSymbols = useCallback(
+    (marketScopeId: string) =>
+      resolveMarketScopeSymbols(
+        marketScopeId,
+        catalog,
+        constituentsByIndex,
+        instruments
+      ),
+    [catalog, constituentsByIndex, instruments]
+  );
+
+  const contextMarketScope = useMemo(
+    () => getActiveMarketScopeId(watchlistTab, selectedStockIndex),
+    [watchlistTab, selectedStockIndex]
+  );
+
+  const handleOpenWatchlistStats = useCallback(() => {
+    if (terminalView === "watchlist-stats" && !isMarketScopeId(statsScope)) {
+      setTerminalView("chart", { statsScope: null });
+    } else {
+      setTerminalView("watchlist-stats", { statsScope: null });
+    }
+    setMobileWatchlistOpen(false);
+  }, [terminalView, statsScope, setTerminalView]);
+
+  const handleOpenMarketStats = useCallback(
+    (marketScopeId: string) => {
+      if (terminalView === "watchlist-stats" && statsScope === marketScopeId) {
+        setTerminalView("chart", { statsScope: null });
+      } else {
+        setTerminalView("watchlist-stats", { statsScope: marketScopeId });
+      }
+      setMobileWatchlistOpen(false);
+    },
+    [terminalView, statsScope, setTerminalView]
+  );
+
+  const handleMarketSelectionChange = useCallback(
+    (marketScopeId: string) => {
+      if (terminalView === "watchlist-stats") {
+        setStatsScope(marketScopeId);
+      }
+    },
+    [terminalView, setStatsScope]
+  );
+
   const comparatorHref = useMemo(
     () => buildLocationHref("comparator", comparator, catalogSymbols),
     [comparator, catalogSymbols]
   );
   const terminalHref = useMemo(
-    () => buildTerminalHref(terminalStrategy, terminalView),
-    [terminalStrategy, terminalView]
+    () => buildTerminalHref(terminalStrategy, terminalView, statsScope),
+    [terminalStrategy, terminalView, statsScope]
   );
   const terminalChartHref = useMemo(
     () => buildTerminalHref(terminalStrategy, "chart"),
@@ -1663,8 +1736,14 @@ export function App() {
     [terminalStrategy]
   );
   const watchlistStatsHref = useMemo(
-    () => buildTerminalHref(terminalStrategy, "watchlist-stats"),
-    [terminalStrategy]
+    () =>
+      buildTerminalHref(
+        terminalStrategy,
+        "watchlist-stats",
+        contextMarketScope ??
+          (terminalView === "watchlist-stats" ? statsScope : null)
+      ),
+    [terminalStrategy, contextMarketScope, terminalView, statsScope]
   );
 
   const mobilePriceLabel = activeInstrument
@@ -1747,12 +1826,10 @@ export function App() {
     onOpenWatchlistManager: (mode: "manage" | "create" = "manage") =>
       setWatchlistManagerState({ open: true, mode }),
     watchlistStatsActive: terminalView === "watchlist-stats",
-    onOpenWatchlistStats: () => {
-      setTerminalView(
-        terminalView === "watchlist-stats" ? "chart" : "watchlist-stats"
-      );
-      setMobileWatchlistOpen(false);
-    },
+    activeStatsScope: terminalView === "watchlist-stats" ? statsScope : null,
+    onOpenWatchlistStats: handleOpenWatchlistStats,
+    onOpenMarketStats: handleOpenMarketStats,
+    onMarketSelectionChange: handleMarketSelectionChange,
     escapeDisabled: Boolean(
       membershipDialogSymbol ||
         pairModalOpen ||
@@ -1908,6 +1985,16 @@ export function App() {
                 resolvedSymbolsByWatchlistId={resolvedSymbolsByWatchlistId}
                 activeWatchlistId={pinnedWatchlist.activeWatchlistId}
                 onSelectWatchlist={pinnedWatchlist.setActiveWatchlistId}
+                marketDirectoryItems={marketDirectoryItems}
+                resolveMarketSymbols={resolveMarketSymbols}
+                activeStatsScope={statsScope}
+                onSelectStatsScope={(nextScope) => {
+                  setStatsScope(
+                    isMarketScopeId(nextScope) || nextScope === "__all__"
+                      ? nextScope
+                      : null
+                  );
+                }}
                 strategyId={terminalStrategy.strategyId ?? DEFAULT_STRATEGY_ID}
                 strategyEnabled={strategyEnabled}
                 params={strategyParams}
@@ -2324,6 +2411,12 @@ export function App() {
           watchlistStatsHref={watchlistStatsHref}
           onSelectTerminalPane={(mode) => {
             setMobileWatchlistOpen(false);
+            if (mode === "watchlist-stats") {
+              setTerminalView("watchlist-stats", {
+                statsScope: contextMarketScope,
+              });
+              return;
+            }
             setTerminalView(mode);
           }}
           onSelectComparator={() => {

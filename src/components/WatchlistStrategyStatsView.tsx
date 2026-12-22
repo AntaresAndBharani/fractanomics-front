@@ -34,6 +34,11 @@ import {
 import { downloadWatchlistStatsCsv } from "../utils/watchlistStatsCsv";
 import { isValidIsoCalendarDate } from "../utils/portfolioEngine";
 import {
+  formatIndexDisplayLabel,
+  isMarketScopeId,
+  type MarketDirectoryItem,
+} from "../utils/stockIndices";
+import {
   aggregateWatchlistStats,
   getAssetVsBuyHoldDelta,
   isEligibleSummary,
@@ -43,6 +48,7 @@ import {
 
 const ALL_WATCHLISTS_SCOPE = "__all__";
 const STATS_VIRTUALIZE_THRESHOLD = 50;
+const MOBILE_CARDS_PAGE_SIZE = 50;
 
 export type WatchlistStatsSortKey =
   | "symbol"
@@ -72,6 +78,10 @@ export interface WatchlistStrategyStatsViewProps {
   resolvedSymbolsByWatchlistId?: ReadonlyMap<string, readonly string[]>;
   activeWatchlistId: string;
   onSelectWatchlist: (id: string) => void;
+  marketDirectoryItems?: readonly MarketDirectoryItem[];
+  resolveMarketSymbols?: (marketScopeId: string) => readonly string[];
+  activeStatsScope?: string | null;
+  onSelectStatsScope?: (scopeId: string) => void;
   strategyId: StrategyId;
   strategyEnabled: boolean;
   params: Norm200StrategyParams;
@@ -154,6 +164,10 @@ export function WatchlistStrategyStatsView({
   resolvedSymbolsByWatchlistId,
   activeWatchlistId,
   onSelectWatchlist,
+  marketDirectoryItems,
+  resolveMarketSymbols,
+  activeStatsScope = null,
+  onSelectStatsScope,
   strategyId,
   strategyEnabled,
   params,
@@ -167,23 +181,43 @@ export function WatchlistStrategyStatsView({
 }: WatchlistStrategyStatsViewProps) {
   const isMobile = useIsMobile();
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
-  const [scopeId, setScopeId] = useState<string>(activeWatchlistId);
+  const [scopeId, setScopeId] = useState<string>(
+    activeStatsScope ?? activeWatchlistId
+  );
+  const prevActiveStatsScopeRef = useRef<string | null | undefined>(activeStatsScope);
   const [excludedSymbols, setExcludedSymbols] = useState<Set<string>>(
     () => new Set()
   );
   const [sortKey, setSortKey] = useState<WatchlistStatsSortKey>("netPnl");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [filterText, setFilterText] = useState("");
+  const [mobileVisibleCount, setMobileVisibleCount] = useState(
+    MOBILE_CARDS_PAGE_SIZE
+  );
   const [editingStartDate, setEditingStartDate] = useState(false);
   const [startDateDraft, setStartDateDraft] = useState(params.startDate ?? "");
   const [editingAlloc, setEditingAlloc] = useState(false);
   const [allocDraft, setAllocDraft] = useState(String(params.allocation));
 
   useEffect(() => {
+    const hadExplicitScope =
+      prevActiveStatsScopeRef.current !== null &&
+      prevActiveStatsScopeRef.current !== undefined;
+    prevActiveStatsScopeRef.current = activeStatsScope;
+    if (activeStatsScope) {
+      setScopeId(activeStatsScope);
+      return;
+    }
+    if (hadExplicitScope) {
+      setScopeId(activeWatchlistId);
+      return;
+    }
     setScopeId((prev) =>
-      prev === ALL_WATCHLISTS_SCOPE ? prev : activeWatchlistId
+      prev === ALL_WATCHLISTS_SCOPE || isMarketScopeId(prev)
+        ? prev
+        : activeWatchlistId
     );
-  }, [activeWatchlistId]);
+  }, [activeStatsScope, activeWatchlistId]);
 
   useEffect(() => {
     setStartDateDraft(params.startDate ?? "");
@@ -196,6 +230,10 @@ export function WatchlistStrategyStatsView({
   useEffect(() => {
     setExcludedSymbols(new Set());
   }, [scopeId]);
+
+  useEffect(() => {
+    setMobileVisibleCount(MOBILE_CARDS_PAGE_SIZE);
+  }, [scopeId, filterText, sortKey, sortDir]);
 
   const allUniqueSymbols = useMemo(() => {
     const seen = new Set<string>();
@@ -213,33 +251,85 @@ export function WatchlistStrategyStatsView({
     return out;
   }, [watchlists, resolvedSymbolsByWatchlistId]);
 
+  const isMarketScope = isMarketScopeId(scopeId);
+
+  const assetClassOptions = useMemo(
+    () =>
+      (marketDirectoryItems ?? []).filter((m) => m.section === "asset_classes"),
+    [marketDirectoryItems]
+  );
+
+  const stockIndexOptions = useMemo(
+    () =>
+      (marketDirectoryItems ?? []).filter((m) => m.section === "stocks_by_index"),
+    [marketDirectoryItems]
+  );
+
+  const matchedMarketItem = useMemo(
+    () =>
+      isMarketScope
+        ? (marketDirectoryItems ?? []).find((m) => m.id === scopeId) ?? null
+        : null,
+    [isMarketScope, marketDirectoryItems, scopeId]
+  );
+
   const resolvedWatchlist = useMemo(() => {
-    if (scopeId === ALL_WATCHLISTS_SCOPE) return null;
+    if (scopeId === ALL_WATCHLISTS_SCOPE || isMarketScope) return null;
     return (
       watchlists.find((wl) => wl.id === scopeId) ??
       watchlists.find((wl) => wl.id === activeWatchlistId) ??
       watchlists[0] ??
       null
     );
-  }, [scopeId, watchlists, activeWatchlistId]);
+  }, [scopeId, isMarketScope, watchlists, activeWatchlistId]);
 
   const scopeSymbols = useMemo(() => {
+    if (isMarketScope) {
+      return [...(resolveMarketSymbols?.(scopeId) ?? [])];
+    }
     if (scopeId === ALL_WATCHLISTS_SCOPE) return allUniqueSymbols;
     if (!resolvedWatchlist) return [];
     const syms =
       resolvedSymbolsByWatchlistId?.get(resolvedWatchlist.id) ??
       resolvedWatchlist.symbols;
     return [...syms];
-  }, [scopeId, allUniqueSymbols, resolvedWatchlist, resolvedSymbolsByWatchlistId]);
+  }, [
+    isMarketScope,
+    resolveMarketSymbols,
+    scopeId,
+    allUniqueSymbols,
+    resolvedWatchlist,
+    resolvedSymbolsByWatchlistId,
+  ]);
+
+  const fallbackMarketLabel = useMemo(() => {
+    if (!isMarketScope) return "";
+    if (scopeId.startsWith("index:")) {
+      return formatIndexDisplayLabel(scopeId.slice(6));
+    }
+    return scopeId.slice(4).replace(/_/g, " ").toUpperCase();
+  }, [isMarketScope, scopeId]);
 
   const scopeLabel = useMemo(() => {
+    if (isMarketScope) {
+      const name = matchedMarketItem?.fullLabel ?? fallbackMarketLabel;
+      return `${name} (${scopeSymbols.length})`;
+    }
     if (scopeId === ALL_WATCHLISTS_SCOPE) {
       return `All Watchlists (${allUniqueSymbols.length} unique)`;
     }
     return resolvedWatchlist
       ? `${resolvedWatchlist.name} (${scopeSymbols.length})`
       : "Watchlist (0)";
-  }, [scopeId, allUniqueSymbols.length, resolvedWatchlist, scopeSymbols.length]);
+  }, [
+    isMarketScope,
+    matchedMarketItem,
+    fallbackMarketLabel,
+    scopeSymbols.length,
+    scopeId,
+    allUniqueSymbols.length,
+    resolvedWatchlist,
+  ]);
 
   const strategyDef = getStrategyById(strategyId);
   const strategyLabel = strategyDef?.shortName ?? "Norm200 ±1σ";
@@ -350,7 +440,8 @@ export function WatchlistStrategyStatsView({
 
   const handleScopeChange = (nextId: string) => {
     setScopeId(nextId);
-    if (nextId !== ALL_WATCHLISTS_SCOPE) {
+    onSelectStatsScope?.(nextId);
+    if (nextId !== ALL_WATCHLISTS_SCOPE && !isMarketScopeId(nextId)) {
       onSelectWatchlist(nextId);
     }
   };
@@ -403,6 +494,7 @@ export function WatchlistStrategyStatsView({
   const handleExportCsv = () => {
     downloadWatchlistStatsCsv({
       scopeLabel,
+      scopeKind: isMarketScope ? "market" : "watchlist",
       strategyId,
       strategyLabel,
       params,
@@ -452,9 +544,16 @@ export function WatchlistStrategyStatsView({
     );
   };
 
+  const hasMarketDirectory = (marketDirectoryItems?.length ?? 0) > 0;
+  const selectValue = isMarketScope
+    ? scopeId
+    : scopeId === ALL_WATCHLISTS_SCOPE
+      ? ALL_WATCHLISTS_SCOPE
+      : (resolvedWatchlist?.id ?? "");
+
   return (
     <section
-      aria-label="Watchlist Strategy Stats"
+      aria-label={isMarketScope ? "Market Strategy Stats" : "Watchlist Strategy Stats"}
       data-testid="watchlist-stats-view"
       className="min-w-0 space-y-4"
     >
@@ -475,28 +574,85 @@ export function WatchlistStrategyStatsView({
               <BarChart3 className="w-4 h-4" aria-hidden="true" />
             </div>
             <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Watchlist Strategy Stats
+              {isMarketScope ? "Market Strategy Stats" : "Watchlist Strategy Stats"}
             </h1>
             <select
               data-testid="watchlist-stats-scope-select"
-              aria-label="Select watchlist scope"
-              value={scopeId === ALL_WATCHLISTS_SCOPE ? ALL_WATCHLISTS_SCOPE : (resolvedWatchlist?.id ?? "")}
+              aria-label={
+                hasMarketDirectory
+                  ? "Select watchlist or market scope"
+                  : "Select watchlist scope"
+              }
+              value={selectValue}
               onChange={(e) => handleScopeChange(e.target.value)}
               className="min-h-[44px] md:min-h-[36px] max-w-full min-w-0 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
             >
-              {watchlists.map((wl) => {
-                const count =
-                  resolvedSymbolsByWatchlistId?.get(wl.id)?.length ?? wl.symbols.length;
-                return (
-                  <option key={wl.id} value={wl.id}>
-                    {wl.name} ({count})
-                  </option>
-                );
-              })}
-              {watchlists.length > 0 && (
-                <option value={ALL_WATCHLISTS_SCOPE}>
-                  All Watchlists ({allUniqueSymbols.length} unique)
-                </option>
+              {hasMarketDirectory ? (
+                <>
+                  <optgroup label="Watchlists">
+                    {watchlists.map((wl) => {
+                      const count =
+                        resolvedSymbolsByWatchlistId?.get(wl.id)?.length ??
+                        wl.symbols.length;
+                      return (
+                        <option key={wl.id} value={wl.id}>
+                          {wl.name} ({count})
+                        </option>
+                      );
+                    })}
+                    {watchlists.length > 0 && (
+                      <option value={ALL_WATCHLISTS_SCOPE}>
+                        All Watchlists ({allUniqueSymbols.length} unique)
+                      </option>
+                    )}
+                  </optgroup>
+                  {assetClassOptions.length > 0 && (
+                    <optgroup label="Asset Classes">
+                      {assetClassOptions.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.fullLabel} ({item.count})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {stockIndexOptions.length > 0 && (
+                    <optgroup label="Stocks by Index">
+                      {stockIndexOptions.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.fullLabel} ({item.count})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {isMarketScope && !matchedMarketItem && (
+                    <option value={scopeId}>
+                      {fallbackMarketLabel} ({scopeSymbols.length})
+                    </option>
+                  )}
+                </>
+              ) : (
+                <>
+                  {watchlists.map((wl) => {
+                    const count =
+                      resolvedSymbolsByWatchlistId?.get(wl.id)?.length ??
+                      wl.symbols.length;
+                    return (
+                      <option key={wl.id} value={wl.id}>
+                        {wl.name} ({count})
+                      </option>
+                    );
+                  })}
+                  {watchlists.length > 0 && (
+                    <option value={ALL_WATCHLISTS_SCOPE}>
+                      All Watchlists ({allUniqueSymbols.length} unique)
+                    </option>
+                  )}
+                  {isMarketScope && (
+                    <option value={scopeId}>
+                      {fallbackMarketLabel} ({scopeSymbols.length})
+                    </option>
+                  )}
+                </>
               )}
             </select>
             {isMultiCurrency && (
@@ -642,7 +798,11 @@ export function WatchlistStrategyStatsView({
           <div className="flex flex-wrap items-center justify-between text-xs gap-x-2 gap-y-1 min-w-0">
             <span className="inline-flex items-center gap-1.5 font-medium text-cyan-800 dark:text-cyan-300 min-w-0">
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
-              <span>Scanning watchlist strategy history…</span>
+              <span>
+                {isMarketScope
+                  ? "Scanning market strategy history…"
+                  : "Scanning watchlist strategy history…"}
+              </span>
             </span>
             <span className="font-mono tabular-nums text-cyan-700 dark:text-cyan-300 shrink-0">
               {progress.scanned} / {progress.total} assets ({pctProgress}%)
@@ -904,14 +1064,20 @@ export function WatchlistStrategyStatsView({
           className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131b2b] p-8 text-center space-y-2"
         >
           <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            No assets in this watchlist
+            {isMarketScope ? "No assets in this market" : "No assets in this watchlist"}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Add symbols to your watchlist from the Markets rail or switch to{" "}
-            <span className="font-medium text-slate-800 dark:text-slate-200">
-              All Watchlists
-            </span>{" "}
-            to inspect pooled strategy performance.
+            {isMarketScope ? (
+              "Select another market or watchlist from the scope selector above, or return to the chart."
+            ) : (
+              <>
+                Add symbols to your watchlist from the Markets rail or switch to{" "}
+                <span className="font-medium text-slate-800 dark:text-slate-200">
+                  All Watchlists
+                </span>{" "}
+                to inspect pooled strategy performance.
+              </>
+            )}
           </p>
         </div>
       ) : (
@@ -1255,7 +1421,16 @@ export function WatchlistStrategyStatsView({
               data-testid="watchlist-stats-mobile-cards"
               className="divide-y divide-slate-200 dark:divide-slate-800"
             >
-              {filteredAndSortedRows.map((row) => {
+              {(() => {
+                const visibleMobileRows = filteredAndSortedRows.slice(
+                  0,
+                  mobileVisibleCount
+                );
+                const remainingMobileRows =
+                  filteredAndSortedRows.length - visibleMobileRows.length;
+                return (
+                  <>
+                    {visibleMobileRows.map((row) => {
                 const eligible = isEligibleSummary(row);
                 const checked = eligible && !excludedSymbols.has(row.symbol);
                 const k = row.kpis;
@@ -1477,11 +1652,49 @@ export function WatchlistStrategyStatsView({
                   </div>
                 );
               })}
-              {filteredAndSortedRows.length === 0 && (
-                <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No assets match “{filterText}”.
-                </div>
-              )}
+                    {remainingMobileRows > 0 && (
+                      <div
+                        data-testid="watchlist-stats-mobile-pagination"
+                        className="p-3 bg-slate-50/70 dark:bg-[#101725] flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="font-mono text-slate-500 dark:text-slate-400">
+                          Showing {visibleMobileRows.length} of{" "}
+                          {filteredAndSortedRows.length} assets
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            data-testid="watchlist-stats-mobile-show-more"
+                            onClick={() =>
+                              setMobileVisibleCount((c) => c + MOBILE_CARDS_PAGE_SIZE)
+                            }
+                            className="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] font-medium text-cyan-700 dark:text-cyan-400 hover:border-cyan-500 transition-colors"
+                          >
+                            Show{" "}
+                            {Math.min(MOBILE_CARDS_PAGE_SIZE, remainingMobileRows)}{" "}
+                            more
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="watchlist-stats-mobile-show-all"
+                            onClick={() =>
+                              setMobileVisibleCount(filteredAndSortedRows.length)
+                            }
+                            className="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-colors"
+                          >
+                            Show all ({filteredAndSortedRows.length})
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {filteredAndSortedRows.length === 0 && (
+                      <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                        No assets match “{filterText}”.
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           )}
 
