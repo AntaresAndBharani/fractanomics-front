@@ -177,6 +177,9 @@ export interface CandleBundleResponse {
   trading_day_utc: string;
   built_at: string;
   symbol_count: number;
+  part?: number;
+  total_parts?: number;
+  total_scope_symbols?: number | null;
   missing_symbols: string[];
   assets: Record<string, CandleBundleAssetWire>;
 }

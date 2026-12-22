@@ -511,7 +511,7 @@ export function useWatchlistStatsSimulation({
         return;
       }
 
-      // Stage 4a: Curated GCS market candle bundles (1 HTTP call per scope)
+      // Stage 4a: Curated GCS market candle bundles (streams multi-part chunks for large scopes)
       if (
         !isRetryOnly &&
         uniqueBundleScopes.length > 0 &&
@@ -522,37 +522,37 @@ export function useWatchlistStatsSimulation({
         for (const scope of uniqueBundleScopes) {
           if (controller.signal.aborted || missingSet.size === 0) break;
           try {
-            const bundle = await strategyCache.fetchBundleShared(scope, {
-              refresh: forceRefresh,
-              signal: controller.signal,
-            });
-            if (controller.signal.aborted) return;
+            await strategyCache.fetchBundleScopeParts(
+              scope,
+              async (bundle) => {
+                if (controller.signal.aborted) return;
+                const builtAtMs = Date.parse(bundle.built_at);
+                const effectiveTs = Number.isFinite(builtAtMs) ? builtAtMs : Date.now();
+                const allBundleResponses: CandlesResponse[] = [];
+                const matched: { sym: string; res: CandlesResponse }[] = [];
 
-            const builtAtMs = Date.parse(bundle.built_at);
-            const effectiveTs = Number.isFinite(builtAtMs) ? builtAtMs : Date.now();
-            const allBundleResponses: CandlesResponse[] = [];
-            const matched: { sym: string; res: CandlesResponse }[] = [];
+                for (const [rawSym, assetWire] of Object.entries(bundle.assets)) {
+                  const sym = rawSym.trim().toUpperCase();
+                  const res = bundleAssetToCandlesResponse(sym, assetWire);
+                  allBundleResponses.push(res);
+                  if (missingSet.has(sym)) {
+                    matched.push({ sym, res });
+                    missingSet.delete(sym);
+                  }
+                }
 
-            for (const [rawSym, assetWire] of Object.entries(bundle.assets)) {
-              const sym = rawSym.trim().toUpperCase();
-              const res = bundleAssetToCandlesResponse(sym, assetWire);
-              allBundleResponses.push(res);
-              if (missingSet.has(sym)) {
-                matched.push({ sym, res });
-                missingSet.delete(sym);
-              }
-            }
-
-            if (allBundleResponses.length > 0) {
-              void strategyCache.putCandlesBatch(allBundleResponses, effectiveTs);
-            }
-            if (matched.length > 0) {
-              cacheSource = mergeCacheSource(cacheSource, "network");
-              recordCachedAt(effectiveTs);
-              setScanStage("recomputing");
-              await simulateAndQueue(matched, effectiveTs);
-              if (controller.signal.aborted) return;
-            }
+                if (allBundleResponses.length > 0) {
+                  void strategyCache.putCandlesBatch(allBundleResponses, effectiveTs);
+                }
+                if (matched.length > 0) {
+                  cacheSource = mergeCacheSource(cacheSource, "network");
+                  recordCachedAt(effectiveTs);
+                  setScanStage("recomputing");
+                  await simulateAndQueue(matched, effectiveTs);
+                }
+              },
+              { refresh: forceRefresh, signal: controller.signal }
+            );
           } catch (err) {
             if (isAbortError(err) || controller.signal.aborted) return;
             bundleFallback = true;

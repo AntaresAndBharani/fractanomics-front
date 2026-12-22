@@ -276,4 +276,72 @@ describe("strategyCache", () => {
     expect(b1.symbol_count).toBe(1);
     expect(b2.scope).toBe("index:US500");
   });
+
+  it("streams all parts for multi-part scope bundles via fetchBundleScopeParts", async () => {
+    const bundleFetcher = vi.fn(async (_scope: string, opts?: { part?: number }) => {
+      const part = opts?.part ?? 0;
+      const sym = `P${part}`;
+      return {
+        schema_version: 1,
+        scope: "index:US500",
+        interval: "1D" as const,
+        trading_day_utc: "2026-12-22",
+        built_at: "2026-12-22T03:00:00Z",
+        symbol_count: 1,
+        part,
+        total_parts: 3,
+        total_scope_symbols: 3,
+        missing_symbols: [],
+        assets: {
+          [sym]: {
+            name: sym,
+            category: "Stock",
+            provider: "yahoo",
+            upstream_symbol: sym,
+            decimals: 2,
+            currency: "USD",
+            updated_at: "2026-12-22T01:00:00Z",
+            c: [[1700000000, 100, 101, 99, 100.5, 500] as const],
+          },
+        },
+      };
+    });
+    const cache = createStrategyCache({ storage: makeMemoryStorage(), bundleFetcher });
+    const received: string[] = [];
+    await cache.fetchBundleScopeParts("index:US500", (bundle) => {
+      received.push(...Object.keys(bundle.assets));
+    });
+    expect(bundleFetcher).toHaveBeenCalledTimes(3);
+    expect(received.sort()).toEqual(["P0", "P1", "P2"]);
+  });
+
+  it("keeps streaming remaining parts when one part fails, then rethrows the failure", async () => {
+    const makePart = (part: number): CandleBundleResponse => ({
+      schema_version: 1,
+      scope: "index:US500",
+      interval: "1D",
+      trading_day_utc: "2026-12-22",
+      built_at: "2026-12-22T03:00:00Z",
+      symbol_count: 0,
+      part,
+      total_parts: 4,
+      total_scope_symbols: 4,
+      missing_symbols: [],
+      assets: {},
+    });
+    const bundleFetcher = vi.fn(async (_scope: string, opts?: { part?: number }) => {
+      const part = opts?.part ?? 0;
+      if (part === 1) throw new Error("part 1 failed");
+      return makePart(part);
+    });
+    const cache = createStrategyCache({ storage: makeMemoryStorage(), bundleFetcher });
+    const parts: number[] = [];
+    await expect(
+      cache.fetchBundleScopeParts("index:US500", (bundle) => {
+        parts.push(bundle.part ?? 0);
+      })
+    ).rejects.toThrow("part 1 failed");
+    expect(bundleFetcher).toHaveBeenCalledTimes(4);
+    expect(parts.sort()).toEqual([0, 2, 3]);
+  });
 });

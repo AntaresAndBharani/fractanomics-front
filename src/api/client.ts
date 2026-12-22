@@ -253,9 +253,12 @@ export function bundleAssetToCandlesResponse(
 
 export async function fetchCandlesBundle(
   scope: string,
-  options?: { refresh?: boolean; signal?: AbortSignal }
+  options?: { part?: number; refresh?: boolean; signal?: AbortSignal }
 ): Promise<CandleBundleResponse> {
   const params = new URLSearchParams({ scope: scope.trim() });
+  if (typeof options?.part === "number" && options.part > 0) {
+    params.set("part", String(options.part));
+  }
   if (options?.refresh) {
     params.set("refresh", "true");
   }

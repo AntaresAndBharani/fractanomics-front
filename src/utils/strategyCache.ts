@@ -693,7 +693,7 @@ export class StrategyCacheManager {
 
   fetchBundleShared(
     scope: string,
-    options?: { refresh?: boolean; signal?: AbortSignal }
+    options?: { part?: number; refresh?: boolean; signal?: AbortSignal }
   ): Promise<CandleBundleResponse> {
     const callerSignal = options?.signal;
     if (callerSignal?.aborted) {
@@ -701,14 +701,19 @@ export class StrategyCacheManager {
     }
 
     const cleanScope = scope.trim();
-    const inflightKey = `${cleanScope}|${options?.refresh ? 1 : 0}`;
+    const part = typeof options?.part === "number" && options.part > 0 ? options.part : 0;
+    const inflightKey = `${cleanScope}|p${part}|${options?.refresh ? 1 : 0}`;
     let inflight = this.inflightBundles.get(inflightKey);
     if (!inflight) {
       const controller = new AbortController();
-      const promise = this.bundleFetcher(cleanScope, {
+      const fetchOpts: { part?: number; refresh?: boolean; signal?: AbortSignal } = {
         refresh: options?.refresh,
         signal: controller.signal,
-      }).finally(() => {
+      };
+      if (part > 0) {
+        fetchOpts.part = part;
+      }
+      const promise = this.bundleFetcher(cleanScope, fetchOpts).finally(() => {
         const current = this.inflightBundles.get(inflightKey);
         if (current && current.promise === promise) {
           this.inflightBundles.delete(inflightKey);
@@ -742,6 +747,56 @@ export class StrategyCacheManager {
         }
       );
     });
+  }
+
+  /**
+   * Fetches part 0 of a scope bundle and, if `total_parts > 1`, streams the remaining
+   * parts with bounded concurrency (2) so large indices like US500 never hit Cloud Run's
+   * 32 MiB HTTP/1.1 or 1Gi RAM limits.
+   */
+  async fetchBundleScopeParts(
+    scope: string,
+    onPart: (bundle: CandleBundleResponse) => Promise<void> | void,
+    options?: { refresh?: boolean; signal?: AbortSignal; partConcurrency?: number }
+  ): Promise<void> {
+    const first = await this.fetchBundleShared(scope, {
+      part: 0,
+      refresh: options?.refresh,
+      signal: options?.signal,
+    });
+    if (options?.signal?.aborted) return;
+    await onPart(first);
+
+    const totalParts = Math.max(1, first.total_parts ?? 1);
+    if (totalParts <= 1 || options?.signal?.aborted) return;
+
+    const remainingParts = Array.from({ length: totalParts - 1 }, (_, i) => i + 1);
+    const workerCount = Math.min(options?.partConcurrency ?? 2, remainingParts.length);
+    const errors: unknown[] = [];
+
+    const runWorker = async () => {
+      while (remainingParts.length > 0 && !options?.signal?.aborted) {
+        const part = remainingParts.shift();
+        if (part === undefined) break;
+        try {
+          const bundle = await this.fetchBundleShared(scope, {
+            part,
+            refresh: options?.refresh,
+            signal: options?.signal,
+          });
+          if (options?.signal?.aborted) return;
+          await onPart(bundle);
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+          errors.push(err);
+        }
+      }
+    };
+
+    await Promise.allSettled(Array.from({ length: workerCount }, () => runWorker()));
+    if (errors.length > 0 && !options?.signal?.aborted) {
+      throw errors[0];
+    }
   }
 }
 
