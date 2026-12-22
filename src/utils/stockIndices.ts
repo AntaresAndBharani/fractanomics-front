@@ -265,7 +265,7 @@ export function buildMarketDirectoryItems(
 
 export function isMarketScopeId(
   scopeId: string | null | undefined
-): scopeId is string {
+): boolean {
   if (!scopeId) return false;
   return scopeId.startsWith("tab:") || scopeId.startsWith("index:");
 }
