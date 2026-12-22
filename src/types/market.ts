@@ -87,6 +87,7 @@ export interface CatalogInstrument {
   curated?: boolean;
   indices?: string[];
   country?: string | null;
+  market_cap?: number | null;
 }
 
 export interface CatalogResponse {

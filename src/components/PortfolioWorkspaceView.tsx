@@ -235,7 +235,7 @@ export function PortfolioWorkspaceView({
     <section
       aria-label="Portfolio Performance Workspace"
       data-testid="portfolio-workspace-view"
-      className="lg:col-span-9 min-w-0 space-y-4"
+      className="min-w-0 space-y-4"
     >
       {/* Top Toolbar */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] px-4 py-3 flex flex-wrap items-center justify-between gap-3">

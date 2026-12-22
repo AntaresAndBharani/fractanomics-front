@@ -361,6 +361,14 @@ export function usePortfolioSync(
                       watchlists: defaults.watchlists!.map((wl) => ({
                         ...wl,
                         symbols: [...wl.symbols],
+                        ...(wl.rules && wl.rules.length > 0
+                          ? {
+                              rules: wl.rules.map((r) => ({
+                                ...r,
+                                excludedSymbols: [...r.excludedSymbols],
+                              })),
+                            }
+                          : {}),
                       })),
                     }
                   : {}),
@@ -604,7 +612,18 @@ export function usePortfolioSync(
       const nowIso = new Date().toISOString();
       const clonedWatchlists =
         input.watchlists !== undefined
-          ? input.watchlists.map((wl) => ({ ...wl, symbols: [...wl.symbols] }))
+          ? input.watchlists.map((wl) => ({
+              ...wl,
+              symbols: [...wl.symbols],
+              ...(wl.rules && wl.rules.length > 0
+                ? {
+                    rules: wl.rules.map((r) => ({
+                      ...r,
+                      excludedSymbols: [...r.excludedSymbols],
+                    })),
+                  }
+                : {}),
+            }))
           : undefined;
       if (!keyRef.current) {
         const nextDoc: PortfolioDocument = {

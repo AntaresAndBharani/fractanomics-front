@@ -138,7 +138,8 @@ export function useAppRoute(): AppRouteControls {
         );
         const currentHref = `${window.location.pathname}${window.location.search}`;
         if (nextHref !== currentHref) {
-          window.history.replaceState(null, "", nextHref);
+          // Preserve history.state so overlay back-navigation tokens survive URL sync.
+          window.history.replaceState(window.history.state, "", nextHref);
         }
       }
       const next: CombinedRouteState = {
@@ -164,7 +165,8 @@ export function useAppRoute(): AppRouteControls {
         const nextHref = buildTerminalHref(nextStrategy, prev.terminalView);
         const currentHref = `${window.location.pathname}${window.location.search}`;
         if (nextHref !== currentHref) {
-          window.history.replaceState(null, "", nextHref);
+          // Preserve history.state so overlay back-navigation tokens survive URL sync.
+          window.history.replaceState(window.history.state, "", nextHref);
         }
       }
       const next: CombinedRouteState = {

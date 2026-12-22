@@ -1,14 +1,24 @@
-import { Briefcase, Layers, Plus, Star } from "lucide-react";
+import {
+  Ban,
+  Briefcase,
+  Check,
+  Layers,
+  MoreHorizontal,
+  Plus,
+  Zap,
+} from "lucide-react";
 import type { WatchlistStrategyEntry } from "../../hooks/useWatchlistStrategy";
 import type {
   PortfolioActiveIntervalRow,
   PortfolioWatchlist,
+  WatchlistIndexRule,
 } from "../../types/portfolio";
 import {
   formatMoneyInCurrency,
   formatPrice,
   formatSignedPercent,
 } from "../../utils/format";
+import { formatWatchlistRuleLabel } from "../../utils/watchlistRules";
 import {
   formatCompactSignalLabel,
   signalDotClass,
@@ -24,6 +34,18 @@ interface SidebarAssetRowProps {
   stratEntry?: WatchlistStrategyEntry;
   portfolioRow?: PortfolioActiveIntervalRow;
   constituentCount: number;
+  /** Optional 1-based Market Cap rank badge when viewing a ranked index. */
+  rankBadge?: number | null;
+  /** True when explicitly stored in the active target watchlist.symbols. */
+  isInTargetManual?: boolean;
+  /** Active rule covering this symbol inside the active target watchlist. */
+  targetRuleHit?: WatchlistIndexRule | null;
+  /** True when excluded from the active index rule in target watchlist. */
+  isExcludedFromRule?: boolean;
+  /** True when feed is confirmed unavailable (error on candle scan). */
+  isUnavailable?: boolean;
+  /** Name of the active target watchlist for accessible aria-labels. */
+  targetWatchlistName?: string;
   isPinned: boolean;
   memberLists: readonly PortfolioWatchlist[];
   useSmartPopover: boolean;
@@ -33,6 +55,9 @@ interface SidebarAssetRowProps {
   onSelectSymbol: (symbol: string) => void;
   onViewIndexStocks?: (symbol: string) => void;
   onTogglePin?: (symbol: string) => void;
+  onQuickToggleTarget?: (symbol: string) => void;
+  onExcludeFromRule?: (indexId: string, symbol: string) => void;
+  onUnavailableTap?: (symbol: string) => void;
   onOpenStarPopover: (symbol: string, anchorEl: HTMLElement) => void;
   onOpenMembershipDialog?: (symbol: string) => void;
   registerRowEl?: (symbol: string, el: HTMLDivElement | null) => void;
@@ -47,6 +72,12 @@ export function SidebarAssetRow({
   stratEntry,
   portfolioRow,
   constituentCount,
+  rankBadge = null,
+  isInTargetManual,
+  targetRuleHit = null,
+  isExcludedFromRule = false,
+  isUnavailable = false,
+  targetWatchlistName = "Watchlist",
   isPinned,
   memberLists,
   useSmartPopover,
@@ -56,6 +87,9 @@ export function SidebarAssetRow({
   onSelectSymbol,
   onViewIndexStocks,
   onTogglePin,
+  onQuickToggleTarget,
+  onExcludeFromRule,
+  onUnavailableTap,
   onOpenStarPopover,
   onOpenMembershipDialog,
   registerRowEl,
@@ -67,16 +101,10 @@ export function SidebarAssetRow({
     ? "text-emerald-600 dark:text-emerald-400"
     : "text-rose-600 dark:text-rose-400";
   const inPortfolio = Boolean(portfolioRow);
-  const starFilled = useSmartPopover ? memberLists.length > 0 : isPinned;
+  const inTargetManual = isInTargetManual ?? isPinned;
+  const inTargetViaRule = Boolean(targetRuleHit) && !inTargetManual;
+  const feedUnavailable = isUnavailable && !inTargetManual;
   const showNonUsdBadge = Boolean(row.currency && row.currency !== "USD");
-
-  const starTitle = useSmartPopover
-    ? memberLists.length > 0
-      ? `In: ${memberLists.map((w) => w.name).join(", ")}`
-      : `Add ${row.symbol} to watchlists`
-    : isPinned
-      ? `Unpin ${row.symbol}`
-      : `Pin ${row.symbol}`;
 
   const rowAccentClasses = isActive
     ? isSheet
@@ -90,118 +118,216 @@ export function SidebarAssetRow({
         ? "border-l-2 border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/40"
         : "border-b-2 lg:border-b-0 lg:border-l-2 border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/40";
 
-  const showOverlayActions = hasPinAction || hasPortfolioAction;
+  const showActions = hasPinAction || hasPortfolioAction;
   const showSubStrip =
     Boolean(portfolioRow) || (hasViewStocksAction && constituentCount > 0);
+  const btnSizeClass = isSheet ? "min-w-[44px] min-h-[44px]" : "w-7 h-7";
+  const iconSizeClass = isSheet ? "w-4 h-4" : "w-3.5 h-3.5";
+
+  const quickTitle = feedUnavailable
+    ? `${row.symbol} feed unavailable — cannot add manually`
+    : inTargetViaRule && targetRuleHit
+      ? `Included via ${formatWatchlistRuleLabel(targetRuleHit)} (click to exclude)`
+      : inTargetManual
+        ? `Remove ${row.symbol} from ${targetWatchlistName}`
+        : `Add ${row.symbol} to ${targetWatchlistName}`;
+
+  const handleQuickClick = () => {
+    if (feedUnavailable) {
+      onUnavailableTap?.(row.symbol);
+      return;
+    }
+    if (inTargetViaRule && targetRuleHit && onExcludeFromRule) {
+      onExcludeFromRule(targetRuleHit.indexId, row.symbol);
+      return;
+    }
+    if (onQuickToggleTarget) {
+      onQuickToggleTarget(row.symbol);
+      return;
+    }
+    onTogglePin?.(row.symbol);
+  };
 
   return (
     <div
       ref={(el) => registerRowEl?.(row.symbol, el)}
       data-row-symbol={row.symbol}
-      className={`group relative flex flex-col transition-colors ${
-        isSheet
-          ? "w-full min-w-0"
-          : `${strategyEnabled ? "min-w-[225px]" : "min-w-[205px]"} lg:min-w-0 lg:w-full`
-      } ${rowAccentClasses} ${
+      className={`group relative flex flex-col transition-colors w-full min-w-0 ${rowAccentClasses} ${
         isFocused ? "ring-1 ring-inset ring-cyan-500/70" : ""
-      }`}
+      } ${feedUnavailable ? "opacity-60" : ""}`}
     >
-      {/* Main row button — strictly 2-line tabular layout */}
-      <button
-        type="button"
-        data-testid={`watchlist-item-${row.symbol}`}
-        aria-current={isActive ? "true" : undefined}
-        onClick={() => onSelectSymbol(row.symbol)}
-        className="w-full min-h-[54px] text-left px-3 py-2 flex flex-col justify-center gap-0.5 focus:outline-none"
-      >
-        {/* Line 1: Identity | Right-aligned Price */}
-        <div className="w-full flex items-baseline justify-between gap-2">
-          <div className="flex items-baseline gap-1.5 min-w-0">
-            {starFilled && (
-              <Star
-                className="w-2.5 h-2.5 text-cyan-500 shrink-0 self-center"
-                fill="currentColor"
-                aria-hidden="true"
-              />
-            )}
-            <span className="text-[13px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
-              {row.symbol}
-            </span>
-            <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono truncate max-w-[72px]">
-              {row.upstreamSymbol}
-            </span>
-            {showNonUsdBadge && (
-              <span
-                data-testid={`watchlist-currency-${row.symbol}`}
-                className="px-1 rounded bg-slate-100 dark:bg-slate-800 text-[9px] font-mono text-slate-500 dark:text-slate-400 shrink-0"
-              >
-                {row.currency}
+      {/* Non-overlapping 3-zone row: [Identity/Signal] | [Price/%] | [+ / ✓ / ⚡ / ⊘] [⋯] */}
+      <div className="w-full min-h-[54px] px-2.5 py-1.5 flex items-center gap-1.5">
+        <button
+          type="button"
+          data-testid={`watchlist-item-${row.symbol}`}
+          aria-current={isActive ? "true" : undefined}
+          onClick={() => onSelectSymbol(row.symbol)}
+          className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left focus:outline-none"
+        >
+          {/* Zone 1: Identity & Signal */}
+          <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+            <div className="flex items-baseline gap-1 min-w-0">
+              {rankBadge !== null && (
+                <span className="text-[10px] font-mono tabular-nums text-slate-400 dark:text-slate-500 shrink-0">
+                  #{rankBadge}
+                </span>
+              )}
+              <span className="text-[13px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                {row.symbol}
               </span>
-            )}
-          </div>
-          <span className="text-[13px] font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100 shrink-0">
-            {quote ? formatPrice(quote.price, row.decimals) : "—"}
-          </span>
-        </div>
+              {showNonUsdBadge && (
+                <span
+                  data-testid={`watchlist-currency-${row.symbol}`}
+                  className="px-1 rounded bg-slate-100 dark:bg-slate-800 text-[9px] font-mono text-slate-500 dark:text-slate-400 shrink-0"
+                >
+                  {row.currency}
+                </span>
+              )}
+              {isExcludedFromRule && (
+                <span className="text-[9px] italic text-slate-400 shrink-0">excl</span>
+              )}
+            </div>
 
-        {/* Line 2: Compact Signal + Subtitle | Right-aligned % Change */}
-        <div className="w-full flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {strategyEnabled && (
+            <div className="flex items-center gap-1.5 min-w-0">
+              {feedUnavailable ? (
+                <span className="inline-flex items-center px-1 rounded border border-amber-500/50 text-[9.5px] font-mono font-semibold text-amber-600 dark:text-amber-400 shrink-0">
+                  UNAVAILABLE
+                </span>
+              ) : (
+                strategyEnabled && (
+                  <span
+                    data-testid={`watchlist-strategy-${row.symbol}`}
+                    className="shrink-0 inline-flex items-center"
+                  >
+                    {stratEntry?.loading ? (
+                      <span
+                        data-testid={`watchlist-strategy-loading-${row.symbol}`}
+                        className="inline-block h-3.5 w-12 rounded bg-slate-200 dark:bg-slate-800 animate-pulse"
+                      />
+                    ) : stratEntry?.error ? (
+                      <span
+                        title="1D strategy scan unavailable for this symbol"
+                        className="inline-flex items-center px-1 rounded border border-slate-300 dark:border-slate-700 text-[9.5px] font-mono text-slate-400 dark:text-slate-500"
+                      >
+                        1D N/A
+                      </span>
+                    ) : stratEntry?.status ? (
+                      <span
+                        title={stratEntry.status.label}
+                        className={`inline-flex items-center gap-1 px-1.5 rounded border text-[9.5px] font-mono font-semibold leading-tight ${statusPillClasses(
+                          stratEntry.status.code
+                        )}`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${signalDotClass(
+                            stratEntry.status.code
+                          )}`}
+                          aria-hidden="true"
+                        />
+                        {formatCompactSignalLabel(stratEntry.status)}
+                      </span>
+                    ) : null}
+                  </span>
+                )
+              )}
               <span
-                data-testid={`watchlist-strategy-${row.symbol}`}
-                className="shrink-0 inline-flex items-center"
+                title={row.name}
+                className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
               >
-                {stratEntry?.loading ? (
-                  <span
-                    data-testid={`watchlist-strategy-loading-${row.symbol}`}
-                    className="inline-block h-3.5 w-14 rounded bg-slate-200 dark:bg-slate-800 animate-pulse"
-                  />
-                ) : stratEntry?.error ? (
-                  <span
-                    title="1D strategy scan unavailable for this symbol"
-                    className="inline-flex items-center px-1 rounded border border-slate-300 dark:border-slate-700 text-[9.5px] font-mono text-slate-400 dark:text-slate-500"
-                  >
-                    1D N/A
-                  </span>
-                ) : stratEntry?.status ? (
-                  <span
-                    title={stratEntry.status.label}
-                    className={`inline-flex items-center gap-1 px-1.5 rounded border text-[9.5px] font-mono font-semibold leading-tight ${statusPillClasses(
-                      stratEntry.status.code
-                    )}`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${signalDotClass(
-                        stratEntry.status.code
-                      )}`}
-                      aria-hidden="true"
-                    />
-                    {formatCompactSignalLabel(stratEntry.status)}
-                  </span>
-                ) : null}
+                {row.name}
               </span>
-            )}
-            <span
-              title={row.name}
-              className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
-            >
-              {row.name}
-            </span>
+            </div>
           </div>
-          <span
-            className={`text-xs font-mono tabular-nums font-medium shrink-0 ${
-              quote ? changeColor : "text-slate-400"
-            }`}
+
+          {/* Zone 2: Right-aligned tabular-nums Price / % Delta (never covered!) */}
+          <div className="shrink-0 text-right font-mono tabular-nums pl-1">
+            <div className="text-[12.5px] font-medium text-slate-900 dark:text-slate-100 leading-tight">
+              {quote ? formatPrice(quote.price, row.decimals) : "—"}
+            </div>
+            <div
+              className={`text-[11px] font-medium leading-tight ${
+                quote ? changeColor : "text-slate-400"
+              }`}
+            >
+              {quote ? formatSignedPercent(quote.change_percent) : "—"}
+            </div>
+          </div>
+        </button>
+
+        {/* Zone 3: Dedicated persistent 2-button action slot */}
+        {showActions && (
+          <div
+            data-testid={`row-actions-${row.symbol}`}
+            className="shrink-0 flex items-center gap-1"
           >
-            {quote ? formatSignedPercent(quote.change_percent) : "—"}
-          </span>
-        </div>
-      </button>
+            {hasPinAction && (
+              <button
+                type="button"
+                data-testid={`pin-toggle-${row.symbol}`}
+                aria-label={quickTitle}
+                aria-disabled={feedUnavailable ? "true" : undefined}
+                aria-pressed={feedUnavailable ? undefined : inTargetManual || inTargetViaRule}
+                title={quickTitle}
+                onClick={handleQuickClick}
+                className={`relative ${btnSizeClass} rounded-md border flex items-center justify-center transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
+                  feedUnavailable
+                    ? "border-slate-300 dark:border-slate-700 text-amber-600/80 dark:text-amber-400/80 cursor-not-allowed"
+                    : inTargetViaRule
+                      ? "border-cyan-500/70 bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 hover:bg-cyan-500/25"
+                      : inTargetManual
+                        ? "border-cyan-500 bg-cyan-500 text-slate-950 hover:bg-cyan-400"
+                        : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-cyan-500/70 hover:text-cyan-600 dark:hover:text-cyan-300"
+                }`}
+              >
+                {feedUnavailable ? (
+                  <Ban className={iconSizeClass} />
+                ) : inTargetViaRule ? (
+                  <Zap className={iconSizeClass} />
+                ) : inTargetManual ? (
+                  <Check className={iconSizeClass} strokeWidth={2.75} />
+                ) : (
+                  <Plus className={iconSizeClass} />
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid={`row-menu-${row.symbol}`}
+              aria-label={`More actions for ${row.symbol}: watchlists & portfolio`}
+              aria-haspopup="dialog"
+              title="Watchlists & Portfolio position…"
+              onClick={(e) => {
+                if (useSmartPopover || hasPortfolioAction) {
+                  onOpenStarPopover(row.symbol, e.currentTarget);
+                } else {
+                  onOpenMembershipDialog?.(row.symbol);
+                }
+              }}
+              className={`relative ${btnSizeClass} rounded-md border flex items-center justify-center transition-colors touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
+                inPortfolio
+                  ? "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  : "border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-400"
+              }`}
+            >
+              <MoreHorizontal className={iconSizeClass} />
+              {memberLists.length > 1 && (
+                <span
+                  data-testid={`pin-count-${row.symbol}`}
+                  className="absolute -top-1.5 -right-1.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-white dark:bg-[#131b2b] border border-cyan-500/60 text-[9px] font-mono font-bold text-cyan-700 dark:text-cyan-300 flex items-center justify-center leading-none"
+                >
+                  {memberLists.length}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Non-nested sibling metadata strip for active portfolio badge & index constituents */}
       {showSubStrip && (
-        <div className="px-3 pb-1.5 -mt-0.5 flex items-center gap-1.5 flex-wrap">
+        <div className="px-2.5 pb-1.5 -mt-0.5 flex items-center gap-1.5 flex-wrap">
           {hasViewStocksAction && constituentCount > 0 && onViewIndexStocks && (
             <button
               type="button"
@@ -246,100 +372,6 @@ export function SidebarAssetRow({
                   { signed: true }
                 )}
               </span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Non-nested action buttons: normal flow on < lg (never obscures quotes), hover/focus-within overlay on lg+ */}
-      {showOverlayActions && (
-        <div
-          data-testid={`row-actions-${row.symbol}`}
-          className={
-            isSheet
-              ? "px-3 pb-2 -mt-0.5 flex items-center justify-end gap-1.5"
-              : `px-3 pb-2 -mt-0.5 flex items-center justify-end gap-1 lg:mt-0 lg:pb-0 lg:px-0 lg:absolute lg:right-2 lg:top-2.5 lg:pl-6 lg:py-0.5 lg:bg-gradient-to-l ${
-                  isActive
-                    ? "lg:from-[#eff6ff] lg:via-[#eff6ff]/95 lg:dark:from-[#172133] lg:dark:via-[#172133]/95"
-                    : inPortfolio
-                      ? "lg:from-[#fffbeb] lg:via-[#fffbeb]/95 lg:dark:from-[#1c1f28] lg:dark:via-[#1c1f28]/95"
-                      : "lg:from-white lg:via-white/95 lg:dark:from-[#131b2b] lg:dark:via-[#131b2b]/95"
-                } lg:to-transparent transition-opacity ${
-                  isFocused
-                    ? "lg:opacity-100"
-                    : "lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
-                }`
-          }
-        >
-          {hasPinAction && (
-            <button
-              type="button"
-              data-testid={`pin-toggle-${row.symbol}`}
-              aria-label={starTitle}
-              aria-pressed={starFilled}
-              aria-haspopup={useSmartPopover ? "dialog" : undefined}
-              title={starTitle}
-              onClick={(e) => {
-                if (useSmartPopover) {
-                  onOpenStarPopover(row.symbol, e.currentTarget);
-                } else {
-                  onTogglePin?.(row.symbol);
-                }
-              }}
-              className={`relative ${
-                isSheet ? "min-w-[44px] min-h-[44px]" : "w-7 h-7"
-              } rounded-md border flex items-center justify-center transition-colors ${
-                starFilled
-                  ? "border-cyan-500/60 bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 hover:bg-cyan-500/25"
-                  : "border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-slate-500 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-300 hover:border-cyan-500/60"
-              }`}
-            >
-              <Star
-                className={isSheet ? "w-4 h-4" : "w-3.5 h-3.5"}
-                fill={starFilled ? "currentColor" : "none"}
-              />
-              {useSmartPopover && memberLists.length > 1 && (
-                <span
-                  data-testid={`pin-count-${row.symbol}`}
-                  className="absolute -top-1.5 -right-1.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-white dark:bg-[#131b2b] border border-cyan-500/60 text-[9px] font-mono font-bold text-cyan-700 dark:text-cyan-300 flex items-center justify-center leading-none"
-                >
-                  {memberLists.length}
-                </span>
-              )}
-            </button>
-          )}
-
-          {hasPortfolioAction && (
-            <button
-              type="button"
-              data-testid={`portfolio-toggle-${row.symbol}`}
-              aria-label={
-                inPortfolio
-                  ? `Manage ${row.symbol} portfolio membership`
-                  : `Add ${row.symbol} to portfolio`
-              }
-              title={
-                inPortfolio
-                  ? `Manage ${row.symbol} position rule`
-                  : `Add position rule to Portfolio`
-              }
-              onClick={() => onOpenMembershipDialog?.(row.symbol)}
-              className={`relative ${
-                isSheet ? "min-w-[44px] min-h-[44px]" : "w-7 h-7"
-              } rounded-md border flex items-center justify-center transition-colors ${
-                inPortfolio
-                  ? "border-amber-500/60 bg-amber-500/20 text-amber-700 dark:text-amber-300 hover:bg-amber-500/30"
-                  : "border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-slate-500 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-300 hover:border-amber-500/60"
-              }`}
-            >
-              <Briefcase className={isSheet ? "w-4 h-4" : "w-3.5 h-3.5"} />
-              {!inPortfolio && (
-                <Plus
-                  className="w-2.5 h-2.5 absolute -bottom-0.5 -right-0.5 rounded-full bg-white dark:bg-[#131b2b] text-amber-600 dark:text-amber-400"
-                  strokeWidth={3}
-                  aria-hidden="true"
-                />
-              )}
             </button>
           )}
         </div>

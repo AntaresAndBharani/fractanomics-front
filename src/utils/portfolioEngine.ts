@@ -33,7 +33,11 @@ import {
   type PortfolioStrategyParamsWire,
   type PortfolioWatchlist,
   type PortfolioWatchlistWire,
+  type WatchlistIndexRule,
+  type WatchlistIndexRuleWire,
+  type WatchlistRuleMode,
 } from "../types/portfolio";
+import { normalizeWatchlistRules } from "./watchlistRules";
 import {
   epochSecondsToIsoDate,
   isoDateToEpochSeconds,
@@ -264,12 +268,24 @@ export function toPortfolioDocumentWire(
             if (cleanSyms.length >= MAX_WATCHLIST_SYMBOLS) break;
           }
         }
-        return {
+        const cleanRules = normalizeWatchlistRules(wl.rules);
+        const wireWl: PortfolioWatchlistWire = {
           id: wl.id.trim().slice(0, 64),
           name: (wl.name.trim() || "Watchlist").slice(0, MAX_WATCHLIST_NAME_LENGTH),
           symbols: cleanSyms,
           is_default: Boolean(wl.isDefault),
         };
+        if (cleanRules.length > 0) {
+          wireWl.rules = cleanRules.map(
+            (r): WatchlistIndexRuleWire => ({
+              index_id: r.indexId,
+              mode: r.mode,
+              value: r.mode === "all" ? null : r.value,
+              excluded_symbols: [...r.excludedSymbols],
+            })
+          );
+        }
+        return wireWl;
       }
     );
   }
@@ -611,12 +627,37 @@ export function parsePortfolioDocumentWire(
         cleanSyms.push(sym);
         if (cleanSyms.length >= MAX_WATCHLIST_SYMBOLS) break;
       }
+      const rawRules = Array.isArray(entry.rules) ? entry.rules : [];
+      const candidateRules: WatchlistIndexRule[] = [];
+      for (const rr of rawRules) {
+        if (!isRecord(rr)) continue;
+        if (typeof rr.index_id !== "string" || typeof rr.mode !== "string") continue;
+        const mode = rr.mode as WatchlistRuleMode;
+        const val =
+          typeof rr.value === "number" && Number.isFinite(rr.value) ? rr.value : null;
+        const excl = Array.isArray(rr.excluded_symbols)
+          ? rr.excluded_symbols.filter((x): x is string => typeof x === "string")
+          : [];
+        candidateRules.push({
+          indexId: rr.index_id,
+          mode,
+          value: val,
+          excludedSymbols: excl,
+        });
+      }
+      const cleanRules = normalizeWatchlistRules(candidateRules);
       const wantsDefault = Boolean(entry.is_default);
       const isDefault = wantsDefault && !hasDefault;
       if (isDefault) hasDefault = true;
       seenIds.add(id);
       seenNames.add(name.toLowerCase());
-      nextWatchlists.push({ id, name, symbols: cleanSyms, isDefault });
+      nextWatchlists.push({
+        id,
+        name,
+        symbols: cleanSyms,
+        ...(cleanRules.length > 0 ? { rules: cleanRules } : {}),
+        isDefault,
+      });
       if (nextWatchlists.length >= MAX_WATCHLISTS) break;
     }
     watchlists = nextWatchlists;

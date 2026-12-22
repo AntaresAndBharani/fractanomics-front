@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronLeft,
   ChevronRight,
@@ -13,6 +14,11 @@ import {
   X,
 } from "lucide-react";
 import { WatchlistStarPopover } from "./WatchlistStarPopover";
+import { ActiveRulesStrip } from "./sidebar/ActiveRulesStrip";
+import { ActiveTargetBar } from "./sidebar/ActiveTargetBar";
+import { LivePresetBar, type StockSortMode } from "./sidebar/LivePresetBar";
+import { MarketDirectoryCombobox } from "./sidebar/MarketDirectoryCombobox";
+import { QuickMarketChipStrip } from "./sidebar/QuickMarketChipStrip";
 import { SidebarAssetRow } from "./sidebar/SidebarAssetRow";
 import { SidebarConstituentsHeader } from "./sidebar/SidebarConstituentsHeader";
 import { SidebarPortfolioStrip } from "./sidebar/SidebarPortfolioStrip";
@@ -40,14 +46,25 @@ import type {
   PortfolioActiveIntervalRow,
   PortfolioAnalyticsResult,
   PortfolioWatchlist,
+  WatchlistIndexRule,
+  WatchlistRuleMode,
 } from "../types/portfolio";
 import {
   STOCK_PAGE_SIZE,
   buildConstituentsByIndex,
-  buildIndexSelectGroups,
+  buildStockIndexDirectoryItems,
+  formatIndexDisplayLabel,
+  type MarketDirectoryItem,
 } from "../utils/stockIndices";
+import {
+  rankIndexConstituents,
+  resolveAllWatchlists,
+  type ResolvedWatchlistMembership,
+} from "../utils/watchlistRules";
 
 export type { WatchlistTab, StockSignalFilter };
+
+const RAIL_VIRTUALIZE_THRESHOLD = 50;
 
 interface WatchlistRailProps {
   instruments: InstrumentSummary[];
@@ -55,6 +72,7 @@ interface WatchlistRailProps {
   quotesBySymbol?: Readonly<Record<string, InstrumentSummary>>;
   pinnedSymbols?: readonly string[];
   watchlists?: readonly PortfolioWatchlist[];
+  resolvedMembershipsById?: ReadonlyMap<string, ResolvedWatchlistMembership>;
   activeWatchlistId?: string;
   onSelectWatchlist?: (id: string) => void;
   onToggleSymbolInWatchlist?: (
@@ -65,6 +83,19 @@ interface WatchlistRailProps {
     name: string,
     symbol: string
   ) => { ok: boolean; error?: string };
+  onCreateWatchlist?: (
+    name: string
+  ) => { ok: boolean; error?: string; watchlist?: PortfolioWatchlist };
+  onUpsertIndexRule?: (
+    watchlistId: string,
+    input: { indexId: string; mode: WatchlistRuleMode; value: number | null; preserveExclusions?: boolean }
+  ) => { ok: boolean; error?: string };
+  onRemoveIndexRule?: (watchlistId: string, indexId: string) => void;
+  onConvertRuleToStatic?: (watchlistId: string, indexId: string) => void;
+  onExcludeSymbolFromRule?: (watchlistId: string, indexId: string, symbol: string) => void;
+  onRestoreAllExcludedForRule?: (watchlistId: string, indexId: string) => void;
+  onNotifyToast?: (message: string, onUndo?: () => void) => void;
+  onVisibleSymbolsChange?: (symbols: string[]) => void;
   onOpenWatchlistManager?: (initialMode?: "manage" | "create") => void;
   watchlistStatsActive?: boolean;
   onOpenWatchlistStats?: () => void;
@@ -127,10 +158,19 @@ export function WatchlistRail({
   quotesBySymbol,
   pinnedSymbols,
   watchlists,
+  resolvedMembershipsById: parentResolvedMemberships,
   activeWatchlistId,
   onSelectWatchlist,
   onToggleSymbolInWatchlist,
   onQuickCreateWatchlistWithSymbol,
+  onCreateWatchlist,
+  onUpsertIndexRule,
+  onRemoveIndexRule,
+  onConvertRuleToStatic,
+  onExcludeSymbolFromRule,
+  onRestoreAllExcludedForRule,
+  onNotifyToast,
+  onVisibleSymbolsChange,
   onOpenWatchlistManager,
   watchlistStatsActive = false,
   onOpenWatchlistStats,
@@ -167,6 +207,7 @@ export function WatchlistRail({
   const [lastMarketTab, setLastMarketTab] = useState<WatchlistTab>("indices");
   const [internalStockIndex, setInternalStockIndex] = useState("US500");
   const [internalStockPage, setInternalStockPage] = useState(0);
+  const [stockSortMode, setStockSortMode] = useState<StockSortMode>("market_cap");
   const [internalSignalFilter, setInternalSignalFilter] =
     useState<StockSignalFilter>("all");
   const [filterText, setFilterText] = useState("");
@@ -185,6 +226,7 @@ export function WatchlistRail({
   } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const registerRowEl = useCallback((symbol: string, el: HTMLDivElement | null) => {
@@ -205,22 +247,41 @@ export function WatchlistRail({
     );
   }, [watchlists, activeWatchlistId]);
 
+  const resolvedMemberships = useMemo(() => {
+    if (parentResolvedMemberships) return parentResolvedMemberships;
+    if (!watchlists || watchlists.length === 0) return new Map<string, ResolvedWatchlistMembership>();
+    return resolveAllWatchlists(watchlists, catalog);
+  }, [parentResolvedMemberships, watchlists, catalog]);
+
+  const resolvedCountById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [id, m] of resolvedMemberships.entries()) {
+      map.set(id, m.resolvedSymbols.length);
+    }
+    return map;
+  }, [resolvedMemberships]);
+
+  const activeMembership = activeWatchlist
+    ? resolvedMemberships.get(activeWatchlist.id)
+    : undefined;
+
   const effectivePinnedSymbols = activeWatchlist
-    ? activeWatchlist.symbols
+    ? activeMembership?.resolvedSymbols ?? activeWatchlist.symbols
     : pinnedSymbols;
 
   const membershipsBySymbol = useMemo(() => {
     const map = new Map<string, PortfolioWatchlist[]>();
     if (!watchlists) return map;
     for (const wl of watchlists) {
-      for (const sym of wl.symbols) {
+      const syms = resolvedMemberships.get(wl.id)?.resolvedSymbols ?? wl.symbols;
+      for (const sym of syms) {
         const list = map.get(sym);
         if (list) list.push(wl);
         else map.set(sym, [wl]);
       }
     }
     return map;
-  }, [watchlists]);
+  }, [watchlists, resolvedMemberships]);
 
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = useCallback(
@@ -263,16 +324,19 @@ export function WatchlistRail({
   }, [activeTab]);
 
   const selectedStockIndex = controlledStockIndex ?? internalStockIndex;
-  const setSelectedStockIndex = (idxSym: string) => {
-    setFocusedSymbol(null);
-    if (onSelectStockIndex) {
-      onSelectStockIndex(idxSym);
-    } else {
-      setInternalStockIndex(idxSym);
-      setInternalStockPage(0);
-      setInternalSignalFilter("all");
-    }
-  };
+  const setSelectedStockIndex = useCallback(
+    (idxSym: string) => {
+      setFocusedSymbol(null);
+      if (onSelectStockIndex) {
+        onSelectStockIndex(idxSym);
+      } else {
+        setInternalStockIndex(idxSym);
+        setInternalStockPage(0);
+        setInternalSignalFilter("all");
+      }
+    },
+    [onSelectStockIndex]
+  );
 
   const stockPage = controlledStockPage ?? internalStockPage;
   const setStockPage = (nextPage: number) => {
@@ -387,11 +451,6 @@ export function WatchlistRail({
     [catalog]
   );
 
-  const indexSelectGroups = useMemo(
-    () => buildIndexSelectGroups(constituentsByIndex),
-    [constituentsByIndex]
-  );
-
   const rowBySymbol = useMemo(
     () => new Map(allCatalogRows.map((row) => [row.symbol, row])),
     [allCatalogRows]
@@ -470,6 +529,123 @@ export function WatchlistRail({
     };
   }, [filterText, hasLiveSearch, liveRetryNonce]);
 
+  const rankedStockResult = useMemo(
+    () => rankIndexConstituents(catalog, selectedStockIndex),
+    [catalog, selectedStockIndex]
+  );
+
+  const rankBySymbol = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const entry of rankedStockResult.ranked) {
+      map.set(entry.instrument.symbol.toUpperCase(), entry.rank);
+    }
+    return map;
+  }, [rankedStockResult]);
+
+  const indexTotalsMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [idx, list] of constituentsByIndex.entries()) {
+      map.set(idx.toUpperCase(), list.length);
+    }
+    return map;
+  }, [constituentsByIndex]);
+
+  const marketDirectoryItems = useMemo<MarketDirectoryItem[]>(() => {
+    const stockItems = buildStockIndexDirectoryItems(constituentsByIndex);
+    const assetClassItems: MarketDirectoryItem[] = [
+      {
+        id: "tab:indices",
+        section: "asset_classes",
+        shortCode: "Indices",
+        label: "Global Indices",
+        fullLabel: "Indices · Global Benchmarks",
+        count: tabCounts.indices ?? 0,
+      },
+      {
+        id: "tab:crypto",
+        section: "asset_classes",
+        shortCode: "Crypto",
+        label: "Crypto",
+        fullLabel: "Crypto · Spot Pairs",
+        count: tabCounts.crypto ?? 0,
+      },
+      {
+        id: "tab:commodities",
+        section: "asset_classes",
+        shortCode: "Commodities",
+        label: "Commodities",
+        fullLabel: "Commodities · Futures",
+        count: tabCounts.commodities ?? 0,
+      },
+      {
+        id: "tab:etfs",
+        section: "asset_classes",
+        shortCode: "ETFs",
+        label: "ETFs",
+        fullLabel: "ETFs · Index & Sector",
+        count: tabCounts.etfs ?? 0,
+      },
+      {
+        id: "tab:crypto_etfs",
+        section: "asset_classes",
+        shortCode: "Crypto ETFs",
+        label: "Crypto ETFs",
+        fullLabel: "Crypto ETFs · Spot ETPs",
+        count: tabCounts.crypto_etfs ?? 0,
+      },
+    ];
+    return [...stockItems, ...assetClassItems];
+  }, [constituentsByIndex, tabCounts]);
+
+  const selectedDirectoryId =
+    activeTab === "stocks" ? `index:${selectedStockIndex.toUpperCase()}` : `tab:${activeTab}`;
+
+  const quickMarketChips = useMemo(() => {
+    const preferredOrder = [
+      "tab:indices",
+      "index:US500",
+      "index:US100",
+      "index:IBEX35",
+      "index:DAX40",
+      "index:FTSE100",
+      "tab:crypto",
+      "tab:commodities",
+      "tab:etfs",
+      "tab:crypto_etfs",
+    ];
+    const byId = new Map(marketDirectoryItems.map((i) => [i.id, i]));
+    const out: MarketDirectoryItem[] = [];
+    for (const id of preferredOrder) {
+      const found = byId.get(id);
+      if (found && (found.count > 0 || id === selectedDirectoryId)) {
+        out.push(found);
+      }
+    }
+    if (
+      selectedDirectoryId &&
+      !out.some((i) => i.id === selectedDirectoryId) &&
+      byId.has(selectedDirectoryId)
+    ) {
+      out.splice(1, 0, byId.get(selectedDirectoryId)!);
+    }
+    return out;
+  }, [marketDirectoryItems, selectedDirectoryId]);
+
+  const handleSelectDirectoryItem = useCallback(
+    (item: MarketDirectoryItem) => {
+      if (item.section === "stocks_by_index" && item.indexSymbol) {
+        setSelectedStockIndex(item.indexSymbol);
+        if (activeTab !== "stocks") {
+          setActiveTab("stocks");
+        }
+        return;
+      }
+      const tab = item.id.replace("tab:", "") as WatchlistTab;
+      setActiveTab(tab);
+    },
+    [setSelectedStockIndex, activeTab, setActiveTab]
+  );
+
   // Base un-filtered rows for the active scope (drives universal signal counts & scoped search)
   const scopeRows = useMemo(() => {
     if (activeTab === "portfolio") {
@@ -487,10 +663,15 @@ export function WatchlistRail({
       return allCatalogRows;
     }
     if (activeTab === "stocks") {
-      const members =
-        constituentsByIndex.get(selectedStockIndex.toUpperCase()) ?? [];
-      if (members.length > 0) {
-        return members
+      if (rankedStockResult.ranked.length > 0) {
+        const useMcap =
+          stockSortMode === "market_cap" && rankedStockResult.hasMarketCapData;
+        const ordered = useMcap
+          ? rankedStockResult.ranked.map((e) => e.instrument)
+          : [...rankedStockResult.ranked]
+              .map((e) => e.instrument)
+              .sort((a, b) => a.symbol.localeCompare(b.symbol));
+        return ordered
           .map((m) => rowBySymbol.get(m.symbol))
           .filter((r): r is WatchlistDisplayRow => Boolean(r));
       }
@@ -504,8 +685,8 @@ export function WatchlistRail({
     pinnedSet,
     effectivePinnedSymbols,
     rowBySymbol,
-    constituentsByIndex,
-    selectedStockIndex,
+    rankedStockResult,
+    stockSortMode,
   ]);
 
   // Universal signal counts across EVERY scope (strategyEntries is already computed per active tab)
@@ -599,6 +780,32 @@ export function WatchlistRail({
     stockPage,
   ]);
 
+  const shouldVirtualizeList =
+    !isSearching && visibleRows.length > RAIL_VIRTUALIZE_THRESHOLD;
+
+  const rowVirtualizer = useVirtualizer({
+    count: shouldVirtualizeList ? visibleRows.length : 0,
+    getScrollElement: () => listScrollRef.current,
+    estimateSize: () => 58,
+    overscan: 8,
+  });
+
+  const virtualItems = shouldVirtualizeList ? rowVirtualizer.getVirtualItems() : null;
+
+  // Report visible symbol window (bounded to <= 48 symbols) for 60s quote polling
+  useEffect(() => {
+    if (!onVisibleSymbolsChange) return;
+    if (shouldVirtualizeList && virtualItems && virtualItems.length > 0) {
+      const slice = virtualItems
+        .slice(0, 48)
+        .map((vi) => visibleRows[vi.index]?.symbol)
+        .filter((s): s is string => Boolean(s));
+      onVisibleSymbolsChange(slice);
+      return;
+    }
+    onVisibleSymbolsChange(visibleRows.slice(0, 48).map((r) => r.symbol));
+  }, [onVisibleSymbolsChange, shouldVirtualizeList, virtualItems, visibleRows]);
+
   const navigableSymbols = useMemo(() => {
     if (isSearching) {
       return [
@@ -654,6 +861,10 @@ export function WatchlistRail({
       const el = rowRefs.current.get(nextSym);
       if (el && typeof el.scrollIntoView === "function") {
         el.scrollIntoView({ block: "nearest" });
+      } else if (shouldVirtualizeList) {
+        // Row is outside the virtualized window (not mounted) — scroll it into range.
+        const rowIdx = visibleRows.findIndex((r) => r.symbol === nextSym);
+        if (rowIdx >= 0) rowVirtualizer.scrollToIndex(rowIdx, { align: "auto" });
       }
     } else if (e.key === "Enter" && focusedSymbol) {
       const target = e.target as HTMLElement | null;
@@ -716,11 +927,65 @@ export function WatchlistRail({
     !isSearching &&
     (hasExpandedCatalog || scopeRows.length > 0);
 
+  const activeIndexRule = useMemo<WatchlistIndexRule | null>(() => {
+    if (!activeWatchlist?.rules) return null;
+    const key = selectedStockIndex.trim().toUpperCase();
+    return activeWatchlist.rules.find((r) => r.indexId === key) ?? null;
+  }, [activeWatchlist, selectedStockIndex]);
+
+  const handleQuickToggleTarget = useCallback(
+    (symbol: string) => {
+      if (activeWatchlist && onToggleSymbolInWatchlist) {
+        const had = activeWatchlist.symbols.includes(symbol);
+        const res = onToggleSymbolInWatchlist(activeWatchlist.id, symbol);
+        if (res.ok && onNotifyToast) {
+          onNotifyToast(
+            `${had ? "Removed" : "Added"} ${symbol} ${had ? "from" : "to"} ${activeWatchlist.name}`,
+            () => {
+              onToggleSymbolInWatchlist(activeWatchlist.id, symbol);
+            }
+          );
+        } else if (!res.ok && res.error && onNotifyToast) {
+          onNotifyToast(res.error);
+        }
+        return;
+      }
+      onTogglePin?.(symbol);
+    },
+    [activeWatchlist, onToggleSymbolInWatchlist, onTogglePin, onNotifyToast]
+  );
+
+  const starPopoverRuleHits = useMemo(() => {
+    const map = new Map<string, WatchlistIndexRule>();
+    if (!starPopover || !watchlists) return map;
+    for (const wl of watchlists) {
+      const hit = resolvedMemberships
+        .get(wl.id)
+        ?.ruleSourceBySymbol.get(starPopover.symbol);
+      if (hit) map.set(wl.id, hit);
+    }
+    return map;
+  }, [starPopover, watchlists, resolvedMemberships]);
+
   const renderAssetRow = (row: WatchlistDisplayRow) => {
     const memberLists = membershipsBySymbol.get(row.symbol) ?? [];
     const useSmartPopover =
-      Boolean(watchlists && watchlists.length >= 2) &&
+      Boolean(watchlists && watchlists.length >= 1) &&
       Boolean(onToggleSymbolInWatchlist);
+    const inTargetManual = activeMembership
+      ? activeMembership.manualSet.has(row.symbol)
+      : pinnedSet?.has(row.symbol) ?? false;
+    const targetRuleHit = activeMembership?.ruleSourceBySymbol.get(row.symbol) ?? null;
+    const isExcludedFromRule =
+      activeTab === "stocks" && activeIndexRule
+        ? activeIndexRule.excludedSymbols.includes(row.symbol)
+        : false;
+    const rankBadge =
+      activeTab === "stocks" &&
+      stockSortMode === "market_cap" &&
+      rankedStockResult.hasMarketCapData
+        ? rankBySymbol.get(row.symbol.toUpperCase()) ?? null
+        : null;
 
     return (
       <SidebarAssetRow
@@ -732,6 +997,11 @@ export function WatchlistRail({
         stratEntry={strategyEnabled ? strategyEntries?.[row.symbol] : undefined}
         portfolioRow={activePortfolioBySymbol.get(row.symbol)}
         constituentCount={constituentsByIndex.get(row.symbol)?.length ?? 0}
+        rankBadge={rankBadge}
+        isInTargetManual={inTargetManual}
+        targetRuleHit={targetRuleHit}
+        isExcludedFromRule={isExcludedFromRule}
+        targetWatchlistName={activeWatchlist?.name ?? "Pinned"}
         isPinned={pinnedSet?.has(row.symbol) ?? false}
         memberLists={memberLists}
         useSmartPopover={useSmartPopover}
@@ -741,6 +1011,18 @@ export function WatchlistRail({
         onSelectSymbol={onSelectSymbol}
         onViewIndexStocks={handleViewIndexStocksClick}
         onTogglePin={onTogglePin}
+        onQuickToggleTarget={handleQuickToggleTarget}
+        onExcludeFromRule={
+          activeWatchlist && onExcludeSymbolFromRule
+            ? (idxId, sym) => {
+                onExcludeSymbolFromRule(activeWatchlist.id, idxId, sym);
+                onNotifyToast?.(`Excluded ${sym} from ${idxId} rule in ${activeWatchlist.name}`);
+              }
+            : undefined
+        }
+        onUnavailableTap={(sym) =>
+          onNotifyToast?.(`${sym}: Data feed unavailable — cannot add manually.`)
+        }
         onOpenStarPopover={(sym, anchorEl) => {
           setStarPopover((prev) =>
             prev?.symbol === sym ? null : { symbol: sym, anchorEl }
@@ -759,7 +1041,7 @@ export function WatchlistRail({
       className={
         isSheet
           ? "flex-1 min-h-0 bg-white dark:bg-[#131b2b] overflow-hidden min-w-0 flex flex-col"
-          : "lg:col-span-3 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-visible min-w-0 flex flex-col"
+          : "w-full bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-visible min-w-0 flex flex-col"
       }
     >
       {/* STICKY HEADER */}
@@ -804,7 +1086,76 @@ export function WatchlistRail({
                 escapeDisabled={escapeDisabled}
                 isDrilledDown={isDrilledDown}
                 isSheet={isSheet}
+                hideMarketChips={tabToScope(activeTab) === "markets" && !isDrilledDown}
+                resolvedCountById={resolvedCountById}
               />
+
+              {/* Active Target Watchlist Bar (Markets scope) */}
+              {tabToScope(activeTab) === "markets" &&
+                activeWatchlist &&
+                watchlists &&
+                onSelectWatchlist && (
+                  <ActiveTargetBar
+                    watchlists={watchlists}
+                    activeWatchlist={activeWatchlist}
+                    resolvedCountById={resolvedCountById}
+                    onSelectWatchlist={onSelectWatchlist}
+                    onCreateWatchlist={
+                      onCreateWatchlist ??
+                      ((name) =>
+                        onQuickCreateWatchlistWithSymbol
+                          ? onQuickCreateWatchlistWithSymbol(name, "")
+                          : { ok: false, error: "Unavailable" })
+                    }
+                    onOpenManage={() => onOpenWatchlistManager?.("manage")}
+                  />
+                )}
+
+              {/* Grouped Market Directory Combobox + Untruncated Quick Chips */}
+              {tabToScope(activeTab) === "markets" && !isDrilledDown && (
+                <div className="space-y-1.5">
+                  <MarketDirectoryCombobox
+                    items={marketDirectoryItems}
+                    selectedId={selectedDirectoryId}
+                    onSelect={handleSelectDirectoryItem}
+                  />
+                  <QuickMarketChipStrip
+                    items={quickMarketChips}
+                    selectedId={selectedDirectoryId}
+                    onSelect={handleSelectDirectoryItem}
+                    compact={!isSheet}
+                  />
+                </div>
+              )}
+
+              {/* Active Live Rules strip (Watchlists tab) */}
+              {activeTab === "pinned" &&
+                activeWatchlist &&
+                (activeWatchlist.rules?.length ?? 0) > 0 &&
+                onRemoveIndexRule &&
+                onConvertRuleToStatic &&
+                onRestoreAllExcludedForRule && (
+                  <ActiveRulesStrip
+                    rules={activeWatchlist.rules ?? []}
+                    indexTotals={indexTotalsMap}
+                    onJumpToIndex={(idxId) => {
+                      setSelectedStockIndex(idxId);
+                      setActiveTab("stocks");
+                    }}
+                    onRemoveRule={(idxId) => {
+                      onRemoveIndexRule(activeWatchlist.id, idxId);
+                      onNotifyToast?.(`Removed ${idxId} live rule from ${activeWatchlist.name}`);
+                    }}
+                    onConvertRuleToStatic={(idxId) => {
+                      onConvertRuleToStatic(activeWatchlist.id, idxId);
+                      onNotifyToast?.(`Converted ${idxId} live rule to static symbols`);
+                    }}
+                    onRestoreExcluded={(idxId) => {
+                      onRestoreAllExcludedForRule(activeWatchlist.id, idxId);
+                      onNotifyToast?.(`Restored excluded symbols for ${idxId}`);
+                    }}
+                  />
+                )}
 
               {isDrilledDown && drillDownOrigin && (
                 <SidebarConstituentsHeader
@@ -860,28 +1211,57 @@ export function WatchlistRail({
                 )}
               </div>
 
-              {/* Stocks Index Selector */}
-              {activeTab === "stocks" && !isSearching && indexSelectGroups.length > 0 && (
-                <select
-                  aria-label="Select stock index"
-                  data-testid="stocks-index-select"
-                  value={selectedStockIndex}
-                  onChange={(e) => setSelectedStockIndex(e.target.value)}
-                  className={`w-full ${
-                    isSheet ? "h-11 text-base" : "h-8 text-xs"
-                  } rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] px-2 font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500`}
-                >
-                  {indexSelectGroups.map((grp) => (
-                    <optgroup key={grp.country} label={grp.country}>
-                      {grp.options.map((opt) => (
-                        <option key={opt.symbol} value={opt.symbol}>
-                          {opt.label} ({opt.count})
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              )}
+              {/* Live Index Preset Bar (when viewing any constituent-backed index) */}
+              {activeTab === "stocks" &&
+                !isSearching &&
+                rankedStockResult.totalCount > 0 &&
+                activeWatchlist &&
+                onUpsertIndexRule && (
+                  <LivePresetBar
+                    indexId={selectedStockIndex.toUpperCase()}
+                    indexLabel={formatIndexDisplayLabel(selectedStockIndex).split(" · ")[1] ?? selectedStockIndex}
+                    totalCount={rankedStockResult.totalCount}
+                    hasMarketCapData={rankedStockResult.hasMarketCapData}
+                    targetWatchlistName={activeWatchlist.name}
+                    activeRule={activeIndexRule}
+                    sortMode={stockSortMode}
+                    onChangeSortMode={setStockSortMode}
+                    compact={!isSheet}
+                    onApplyPreset={(mode, value) => {
+                      const res = onUpsertIndexRule(activeWatchlist.id, {
+                        indexId: selectedStockIndex,
+                        mode,
+                        value,
+                        preserveExclusions: false,
+                      });
+                      if (res.ok) {
+                        const label =
+                          mode === "all"
+                            ? "All"
+                            : mode === "top_n"
+                              ? `Top ${value}`
+                              : `Top ${value}%`;
+                        onNotifyToast?.(
+                          `Live rule set: ${selectedStockIndex.toUpperCase()} ${label} in ${activeWatchlist.name}`
+                        );
+                      } else if (res.error) {
+                        onNotifyToast?.(res.error);
+                      }
+                    }}
+                    onRemoveRule={() => {
+                      onRemoveIndexRule?.(activeWatchlist.id, selectedStockIndex);
+                      onNotifyToast?.(
+                        `Removed ${selectedStockIndex.toUpperCase()} live rule from ${activeWatchlist.name}`
+                      );
+                    }}
+                    onConvertRuleToStatic={() => {
+                      onConvertRuleToStatic?.(activeWatchlist.id, selectedStockIndex);
+                      onNotifyToast?.(
+                        `Converted ${selectedStockIndex.toUpperCase()} rule to static symbols`
+                      );
+                    }}
+                  />
+                )}
 
               {/* Universal 1D Strategy Signal Filter Chips */}
               {showSignalBar && (
@@ -1088,17 +1468,53 @@ export function WatchlistRail({
         </div>
       ) : (
         <div
+          ref={listScrollRef}
           className={
             isSheet
-              ? "flex-1 min-h-0 flex flex-col overflow-y-auto thin-scrollbar divide-y divide-slate-200 dark:divide-slate-800"
-              : `flex lg:flex-col overflow-x-auto lg:overflow-x-visible lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto thin-scrollbar divide-x lg:divide-x-0 lg:divide-y divide-slate-200 dark:divide-slate-800 ${
-                  activeTab === "stocks" && !isSearching && totalUnpagedCount > STOCK_PAGE_SIZE
-                    ? ""
-                    : "rounded-b-xl"
-                }`
+              ? "flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-y-contain thin-scrollbar divide-y divide-slate-200 dark:divide-slate-800"
+              : shouldVirtualizeList
+                ? `flex flex-col max-h-[calc(100vh-14rem)] overflow-y-auto overscroll-y-contain thin-scrollbar divide-y divide-slate-200 dark:divide-slate-800 ${
+                    activeTab === "stocks" && !isSearching && totalUnpagedCount > STOCK_PAGE_SIZE
+                      ? ""
+                      : "rounded-b-xl"
+                  }`
+                : `flex lg:flex-col overflow-x-auto lg:overflow-x-visible lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto overscroll-y-contain thin-scrollbar divide-x lg:divide-x-0 lg:divide-y divide-slate-200 dark:divide-slate-800 ${
+                    activeTab === "stocks" && !isSearching && totalUnpagedCount > STOCK_PAGE_SIZE
+                      ? ""
+                      : "rounded-b-xl"
+                  }`
           }
         >
-          {visibleRows.map((row) => renderAssetRow(row))}
+          {shouldVirtualizeList && virtualItems ? (
+            <div
+              className="relative w-full"
+              style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
+            >
+              {virtualItems.map((vi) => {
+                const row = visibleRows[vi.index];
+                if (!row) return null;
+                return (
+                  <div
+                    key={row.symbol}
+                    data-index={vi.index}
+                    ref={rowVirtualizer.measureElement}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      transform: `translateY(${vi.start}px)`,
+                    }}
+                    className="border-b border-slate-200 dark:border-slate-800"
+                  >
+                    {renderAssetRow(row)}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            visibleRows.map((row) => renderAssetRow(row))
+          )}
         </div>
       )}
 
@@ -1153,10 +1569,22 @@ export function WatchlistRail({
             symbol={starPopover.symbol}
             anchorEl={starPopover.anchorEl}
             watchlists={watchlists}
+            resolvedCountById={resolvedCountById}
+            ruleSourceByWatchlistId={starPopoverRuleHits}
+            inPortfolio={activePortfolioBySymbol.has(starPopover.symbol)}
             escapeDisabled={escapeDisabled}
             onClose={() => setStarPopover(null)}
             onToggleSymbol={onToggleSymbolInWatchlist}
+            onExcludeFromRule={
+              onExcludeSymbolFromRule
+                ? (wlId, idxId, sym) => {
+                    onExcludeSymbolFromRule(wlId, idxId, sym);
+                    onNotifyToast?.(`Excluded ${sym} from ${idxId} live rule`);
+                  }
+                : undefined
+            }
             onQuickCreate={onQuickCreateWatchlistWithSymbol}
+            onOpenPortfolioPosition={onOpenMembershipDialog}
             onOpenManager={() => onOpenWatchlistManager?.("manage")}
           />
         )}

@@ -199,13 +199,11 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     const us500Calls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/markets/US500/candles"));
     expect(us500Calls).toHaveLength(1);
 
-    // Non-nested portfolio toggle button sits beside watchlist-item and Portfolio summary card swaps view
+    // Non-nested action buttons sit beside watchlist-item and Portfolio summary card swaps view
     expect(screen.getByTestId("portfolio-summary-card")).toBeInTheDocument();
-    expect(screen.getByTestId("portfolio-toggle-US500")).toBeInTheDocument();
+    expect(screen.getByTestId("row-menu-US500")).toBeInTheDocument();
     expect(
-      within(screen.getByTestId("watchlist-item-US500")).queryByTestId(
-        "portfolio-toggle-US500"
-      )
+      within(screen.getByTestId("watchlist-item-US500")).queryByTestId("row-menu-US500")
     ).not.toBeInTheDocument();
   });
 
@@ -280,13 +278,14 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
 
     expect(screen.getByTestId("watchlist-tab-pinned")).toHaveTextContent("Pinned (1)");
 
-    // Open Markets scope -> reveals Indices & Commodities primary chips
+    // Open Markets scope -> reveals MarketDirectoryCombobox & untruncated Quick Chips
     await user.click(screen.getByTestId("sidebar-scope-markets"));
-    expect(screen.getByTestId("watchlist-tab-indices")).toHaveAttribute("title", "Indices (2)");
-    expect(screen.getByTestId("watchlist-tab-commodities")).toHaveAttribute("title", "Commodities (1)");
+    await user.click(screen.getByTestId("market-dir-trigger"));
+    expect(screen.getByTestId("market-dir-option-tab:indices")).toHaveTextContent("Indices · Global Benchmarks");
+    expect(screen.getByTestId("market-dir-option-tab:commodities")).toHaveTextContent("Commodities · Futures");
 
-    // Switch to Indices tab -> reveals IBEX35 with EUR badge and sibling Star button
-    await user.click(screen.getByTestId("watchlist-tab-indices"));
+    // Select Indices -> reveals IBEX35 with EUR badge and sibling 1-click toggle button
+    await user.click(screen.getByTestId("market-dir-option-tab:indices"));
     expect(screen.getByTestId("watchlist-currency-IBEX35")).toHaveTextContent("EUR");
 
     await user.click(screen.getByTestId("pin-toggle-IBEX35"));
@@ -484,25 +483,26 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     await user.click(viewBtn);
     expect(onViewIndexStocks).toHaveBeenCalledWith("US500");
 
-    // Switch to Markets -> Stocks tab
+    // Switch to Markets -> US500 index via Quick Chip
     await user.click(screen.getByTestId("sidebar-scope-markets"));
-    await user.click(screen.getByTestId("watchlist-tab-stocks"));
-    expect(screen.getByTestId("stocks-index-select")).toBeInTheDocument();
+    await user.click(screen.getByTestId("quick-chip-index:US500"));
+    expect(screen.getByTestId("market-dir-trigger")).toHaveTextContent("US500 · S&P 500");
     expect(screen.getByTestId("strategy-scan-progress")).toHaveTextContent("Scanning 20/45...");
     expect(screen.getByTestId("stocks-pagination")).toHaveTextContent("1–40 of 45");
 
-    // Next page shows items 41-45
+    // Next page shows items 41-45 (alphabetical tie-break when market_cap is absent: USSTK5..USSTK9)
     await user.click(screen.getByRole("button", { name: "Next stocks page" }));
     expect(screen.getByTestId("stocks-pagination")).toHaveTextContent("41–45 of 45");
-    expect(screen.getByTestId("watchlist-item-USSTK44")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-item-USSTK9")).toBeInTheDocument();
 
     // Signal filter narrows to matching stock across full index
     await user.click(screen.getByTestId("signal-filter-entry_signal"));
     expect(screen.getByTestId("watchlist-item-USSTK0")).toBeInTheDocument();
-    expect(screen.queryByTestId("watchlist-item-USSTK44")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-item-USSTK9")).not.toBeInTheDocument();
 
-    // Changing index resets signal filter and shows IBEX35 constituent
-    await user.selectOptions(screen.getByTestId("stocks-index-select"), "IBEX35");
+    // Changing index via Market Directory Combobox resets signal filter and shows IBEX35 constituent
+    await user.click(screen.getByTestId("market-dir-trigger"));
+    await user.click(screen.getByTestId("market-dir-option-index:IBEX35"));
     expect(screen.getByTestId("watchlist-item-SAN.MC")).toBeInTheDocument();
   });
 
@@ -602,7 +602,7 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     // Clicking star opens Smart Star popover instead of 1-click toggle
     // First focus a row via keyboard so focusedSymbol is set
     const onSelectSymbolMock = vi.fn();
-    expect(screen.getByTestId("row-actions-XAUUSD").className).toContain("lg:absolute");
+    expect(screen.getByTestId("row-actions-XAUUSD").className).toContain("shrink-0");
     expect(screen.getByTestId("row-actions-XAUUSD").className).not.toMatch(/(^|\s)absolute(\s|$)/);
 
     const onQuickCreateMock = vi.fn(() => ({ ok: true }));
@@ -654,7 +654,7 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     );
     await user.keyboard("/");
     await user.keyboard("{ArrowDown}");
-    await user.click(screen.getByTestId("pin-toggle-XAUUSD"));
+    await user.click(screen.getByTestId("row-menu-XAUUSD"));
     expect(screen.getByRole("dialog", { name: /Assign XAUUSD to watchlists/i })).toBeInTheDocument();
     await user.type(screen.getByTestId("star-popover-new-input"), "Swing{Enter}");
     expect(onQuickCreateMock).toHaveBeenCalledWith("Swing", "XAUUSD");

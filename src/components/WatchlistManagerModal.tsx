@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
 import { useIsMobile } from "../hooks/useIsMobile";
 import type { CatalogInstrument, InstrumentSummary } from "../types/market";
@@ -19,6 +20,7 @@ import {
   type PortfolioWatchlist,
 } from "../types/portfolio";
 import { acquireBodyScrollLock } from "../utils/scrollLock";
+import { formatWatchlistRuleLabel } from "../utils/watchlistRules";
 
 interface WatchlistManagerModalProps {
   open: boolean;
@@ -40,6 +42,8 @@ interface WatchlistManagerModalProps {
   onMoveWatchlist: (id: string, direction: "up" | "down") => void;
   onMoveSymbol: (watchlistId: string, symbol: string, direction: "up" | "down") => void;
   onRemoveSymbol: (watchlistId: string, symbol: string) => void;
+  onRemoveRule?: (watchlistId: string, indexId: string) => void;
+  resolvedSymbolsByWatchlistId?: ReadonlyMap<string, readonly string[]>;
   onRestoreCore5: () => void;
 }
 
@@ -60,6 +64,8 @@ export function WatchlistManagerModal({
   onMoveWatchlist,
   onMoveSymbol,
   onRemoveSymbol,
+  onRemoveRule,
+  resolvedSymbolsByWatchlistId,
   onRestoreCore5,
 }: WatchlistManagerModalProps) {
   const [selectedId, setSelectedId] = useState<string>(activeWatchlistId);
@@ -309,9 +315,17 @@ export function WatchlistManagerModal({
                             </span>
                           )}
                         </div>
-                        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                          {wl.symbols.length} symbol
-                          {wl.symbols.length === 1 ? "" : "s"}
+                        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                          <span>
+                            {resolvedSymbolsByWatchlistId?.get(wl.id)?.length ?? wl.symbols.length}{" "}
+                            assets
+                          </span>
+                          {(wl.rules?.length ?? 0) > 0 && (
+                            <span className="inline-flex items-center gap-0.5 text-cyan-600 dark:text-cyan-400">
+                              <Zap className="w-2.5 h-2.5" />
+                              {wl.rules?.length} rule{wl.rules?.length === 1 ? "" : "s"}
+                            </span>
+                          )}
                         </div>
                       </button>
 
@@ -446,8 +460,42 @@ export function WatchlistManagerModal({
                   </p>
                 )}
 
+                {(selectedWatchlist.rules?.length ?? 0) > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-700 dark:text-cyan-400 flex items-center gap-1">
+                      <Zap className="w-3 h-3" />
+                      <span>Active Live Rules ({selectedWatchlist.rules?.length})</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(selectedWatchlist.rules ?? []).map((rule) => (
+                        <span
+                          key={rule.indexId}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-cyan-500/50 bg-cyan-50 dark:bg-cyan-950/35 text-xs text-cyan-700 dark:text-cyan-300"
+                        >
+                          <span className="font-medium">{formatWatchlistRuleLabel(rule)}</span>
+                          {rule.excludedSymbols.length > 0 && (
+                            <span className="font-mono text-[10px] opacity-80">
+                              (-{rule.excludedSymbols.length})
+                            </span>
+                          )}
+                          {onRemoveRule && (
+                            <button
+                              type="button"
+                              aria-label={`Remove ${rule.indexId} live rule`}
+                              onClick={() => onRemoveRule(selectedWatchlist.id, rule.indexId)}
+                              className="p-0.5 rounded-full hover:bg-cyan-500/20"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 pt-1">
-                  Symbols ({selectedWatchlist.symbols.length} / {MAX_WATCHLIST_SYMBOLS})
+                  Manual Symbols ({selectedWatchlist.symbols.length} / {MAX_WATCHLIST_SYMBOLS})
                 </div>
 
                 {selectedWatchlist.symbols.length === 0 ? (

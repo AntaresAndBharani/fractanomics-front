@@ -34,7 +34,10 @@ import {
 } from "./components/sidebar/types";
 import { WatchlistManagerModal } from "./components/WatchlistManagerModal";
 import { WatchlistStrategyStatsView } from "./components/WatchlistStrategyStatsView";
+import { UndoToast, type UndoToastState } from "./components/UndoToast";
 import { STOCK_PAGE_SIZE, buildConstituentsByIndex } from "./utils/stockIndices";
+import { resolveAllWatchlists } from "./utils/watchlistRules";
+import type { WatchlistRuleMode } from "./types/portfolio";
 import { useAppRoute } from "./hooks/useAppRoute";
 import { useCandleCache } from "./hooks/useCandleCache";
 import { useComparatorData } from "./hooks/useComparatorData";
@@ -243,6 +246,42 @@ export function App() {
   }, [portfolioSync.document.intervals]);
 
   const [activeSymbolShadow, setActiveSymbolShadow] = useState("US500");
+  const [visibleRailSymbols, setVisibleRailSymbols] = useState<string[]>([]);
+  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
+  const toastSeqRef = useRef(0);
+
+  const handleNotifyToast = useCallback((message: string, onUndo?: () => void) => {
+    setUndoToast({ id: ++toastSeqRef.current, message, onUndo });
+  }, []);
+
+  const resolvedMembershipsById = useMemo(
+    () => resolveAllWatchlists(pinnedWatchlist.watchlists, knownCatalog),
+    [pinnedWatchlist.watchlists, knownCatalog]
+  );
+
+  const resolvedSymbolsByWatchlistId = useMemo(() => {
+    const map = new Map<string, readonly string[]>();
+    for (const [id, m] of resolvedMembershipsById.entries()) {
+      map.set(id, m.resolvedSymbols);
+    }
+    return map;
+  }, [resolvedMembershipsById]);
+
+  const activeWatchlistResolvedSymbols = useMemo(
+    () =>
+      resolvedSymbolsByWatchlistId.get(pinnedWatchlist.activeWatchlist.id) ??
+      pinnedWatchlist.activeWatchlist.symbols,
+    [resolvedSymbolsByWatchlistId, pinnedWatchlist.activeWatchlist]
+  );
+
+  const handleVisibleSymbolsChange = useCallback((syms: string[]) => {
+    setVisibleRailSymbols((prev) => {
+      if (prev.length === syms.length && prev.every((s, i) => s === syms[i])) {
+        return prev;
+      }
+      return syms;
+    });
+  }, []);
 
   const scopedQuoteSymbols = useMemo(() => {
     if (knownCatalog.length <= 6) {
@@ -252,16 +291,20 @@ export function App() {
     set.add(activeSymbolShadow);
     for (const sym of portfolioActiveSymbols) set.add(sym);
     if (watchlistTab === "pinned") {
-      for (const sym of pinnedWatchlist.activeWatchlist.symbols) set.add(sym);
+      const targetList =
+        activeWatchlistResolvedSymbols.length > 48 && visibleRailSymbols.length > 0
+          ? visibleRailSymbols
+          : activeWatchlistResolvedSymbols.slice(0, 48);
+      for (const sym of targetList) set.add(sym);
     } else if (watchlistTab === "stocks") {
       const members =
         constituentsByIndex.get(selectedStockIndex.toUpperCase()) ?? [];
       const totalPages = Math.max(1, Math.ceil(members.length / STOCK_PAGE_SIZE));
       const clampedPage = Math.max(0, Math.min(stockPage, totalPages - 1));
       const start = clampedPage * STOCK_PAGE_SIZE;
-      for (const item of members.slice(start, start + STOCK_PAGE_SIZE)) {
-        set.add(item.symbol);
-      }
+      const fallback = members.slice(start, start + STOCK_PAGE_SIZE).map((i) => i.symbol);
+      const source = visibleRailSymbols.length > 0 ? visibleRailSymbols : fallback;
+      for (const sym of source.slice(0, 48)) set.add(sym);
     } else if (watchlistTab !== "portfolio") {
       for (const item of knownCatalog) {
         if (item.group === watchlistTab) set.add(item.symbol);
@@ -273,7 +316,8 @@ export function App() {
     activeSymbolShadow,
     portfolioActiveSymbols,
     watchlistTab,
-    pinnedWatchlist.activeWatchlist.symbols,
+    activeWatchlistResolvedSymbols,
+    visibleRailSymbols,
     constituentsByIndex,
     selectedStockIndex,
     stockPage,
@@ -514,6 +558,55 @@ export function App() {
     syncWatchlists(nextWatchlists);
   }, [pinnedWatchlist, syncWatchlists]);
 
+  const handleUpsertIndexRule = useCallback(
+    (
+      watchlistId: string,
+      input: {
+        indexId: string;
+        mode: WatchlistRuleMode;
+        value: number | null;
+        preserveExclusions?: boolean;
+      }
+    ) => {
+      const res = pinnedWatchlist.upsertIndexRule(watchlistId, input);
+      if (res.ok) syncWatchlists(res.watchlists);
+      return { ok: res.ok, error: res.error };
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleRemoveIndexRule = useCallback(
+    (watchlistId: string, indexId: string) => {
+      const res = pinnedWatchlist.removeIndexRule(watchlistId, indexId);
+      if (res.ok) syncWatchlists(res.watchlists);
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleConvertRuleToStatic = useCallback(
+    (watchlistId: string, indexId: string) => {
+      const res = pinnedWatchlist.convertRuleToStatic(watchlistId, indexId, knownCatalog);
+      if (res.ok) syncWatchlists(res.watchlists);
+    },
+    [pinnedWatchlist, knownCatalog, syncWatchlists]
+  );
+
+  const handleExcludeSymbolFromRule = useCallback(
+    (watchlistId: string, indexId: string, symbol: string) => {
+      const res = pinnedWatchlist.excludeSymbolFromRule(watchlistId, indexId, symbol);
+      if (res.ok) syncWatchlists(res.watchlists);
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
+  const handleRestoreAllExcludedForRule = useCallback(
+    (watchlistId: string, indexId: string) => {
+      const res = pinnedWatchlist.restoreAllExcludedForRule(watchlistId, indexId);
+      if (res.ok) syncWatchlists(res.watchlists);
+    },
+    [pinnedWatchlist, syncWatchlists]
+  );
+
   const handleWatchlistSearchSelect = useCallback(
     (item: SearchResultItem) => {
       const nextCustom = registerNonCuratedMeta(item);
@@ -722,7 +815,7 @@ export function App() {
     }
     const set = new Set<string>();
     if (watchlistTab === "pinned") {
-      for (const sym of pinnedWatchlist.activeWatchlist.symbols) set.add(sym);
+      for (const sym of activeWatchlistResolvedSymbols) set.add(sym);
     } else if (watchlistTab === "portfolio") {
       for (const sym of portfolioActiveSymbols) set.add(sym);
     } else if (watchlistTab === "stocks") {
@@ -734,20 +827,16 @@ export function App() {
         if (item.group === watchlistTab) set.add(item.symbol);
       }
     }
-    if (watchlistTab !== "stocks") {
-      set.add(activeSymbol);
-    }
     return Array.from(set);
   }, [
     catalog,
     catalogSymbols,
     pinnedWatchlist.customInstruments.length,
-    pinnedWatchlist.activeWatchlist.symbols,
+    activeWatchlistResolvedSymbols,
     watchlistTab,
     portfolioActiveSymbols,
     constituentsByIndex,
     selectedStockIndex,
-    activeSymbol,
   ]);
 
   const watchlistStrategy = useWatchlistStrategy({
@@ -1642,10 +1731,19 @@ export function App() {
     quotesBySymbol,
     pinnedSymbols: pinnedWatchlist.pinnedSymbols,
     watchlists: pinnedWatchlist.watchlists,
+    resolvedMembershipsById,
     activeWatchlistId: pinnedWatchlist.activeWatchlistId,
     onSelectWatchlist: pinnedWatchlist.setActiveWatchlistId,
     onToggleSymbolInWatchlist: handleToggleSymbolInWatchlist,
     onQuickCreateWatchlistWithSymbol: handleQuickCreateWatchlistWithSymbol,
+    onCreateWatchlist: handleCreateWatchlist,
+    onUpsertIndexRule: handleUpsertIndexRule,
+    onRemoveIndexRule: handleRemoveIndexRule,
+    onConvertRuleToStatic: handleConvertRuleToStatic,
+    onExcludeSymbolFromRule: handleExcludeSymbolFromRule,
+    onRestoreAllExcludedForRule: handleRestoreAllExcludedForRule,
+    onNotifyToast: handleNotifyToast,
+    onVisibleSymbolsChange: handleVisibleSymbolsChange,
     onOpenWatchlistManager: (mode: "manage" | "create" = "manage") =>
       setWatchlistManagerState({ open: true, mode }),
     watchlistStatsActive: terminalView === "watchlist-stats",
@@ -1762,7 +1860,7 @@ export function App() {
         />
       ) : (
         <main className="max-w-7xl mx-auto p-3 md:p-4">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(340px,380px)_minmax(0,1fr)] gap-4 items-start">
             {!isMobile && <WatchlistRail {...watchlistRailProps} variant="sidebar" />}
 
             {terminalView === "portfolio" ? (
@@ -1807,6 +1905,7 @@ export function App() {
             ) : terminalView === "watchlist-stats" ? (
               <WatchlistStrategyStatsView
                 watchlists={pinnedWatchlist.watchlists}
+                resolvedSymbolsByWatchlistId={resolvedSymbolsByWatchlistId}
                 activeWatchlistId={pinnedWatchlist.activeWatchlistId}
                 onSelectWatchlist={pinnedWatchlist.setActiveWatchlistId}
                 strategyId={terminalStrategy.strategyId ?? DEFAULT_STRATEGY_ID}
@@ -1826,7 +1925,7 @@ export function App() {
                 }}
               />
             ) : (
-              <section className="lg:col-span-9 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden min-w-0">
+              <section className="bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden min-w-0">
               <ChartHeader
                 symbol={activeSymbol}
                 instrument={activeInstrument}
@@ -2187,6 +2286,8 @@ export function App() {
         onMoveWatchlist={handleMoveWatchlist}
         onMoveSymbol={handleMoveSymbolInWatchlist}
         onRemoveSymbol={handleRemoveSymbolFromWatchlist}
+        onRemoveRule={handleRemoveIndexRule}
+        resolvedSymbolsByWatchlistId={resolvedSymbolsByWatchlistId}
         onRestoreCore5={handleRestoreCore5}
       />
 
@@ -2231,6 +2332,8 @@ export function App() {
           }}
         />
       )}
+
+      <UndoToast toast={undoToast} onDismiss={() => setUndoToast(null)} />
     </div>
   );
 }

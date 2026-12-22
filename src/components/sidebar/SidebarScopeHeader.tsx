@@ -31,6 +31,8 @@ interface SidebarScopeHeaderProps {
   escapeDisabled: boolean;
   isDrilledDown: boolean;
   isSheet?: boolean;
+  hideMarketChips?: boolean;
+  resolvedCountById?: ReadonlyMap<string, number>;
 }
 
 export function SidebarScopeHeader({
@@ -49,6 +51,8 @@ export function SidebarScopeHeader({
   escapeDisabled,
   isDrilledDown,
   isSheet = false,
+  hideMarketChips = false,
+  resolvedCountById,
 }: SidebarScopeHeaderProps) {
   const [watchlistMenuOpen, setWatchlistMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -185,7 +189,7 @@ export function SidebarScopeHeader({
                   {activeWatchlist.name}
                 </span>
                 <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-                  ({activeWatchlist.symbols.length})
+                  ({resolvedCountById?.get(activeWatchlist.id) ?? activeWatchlist.symbols.length})
                 </span>
               </span>
               <ChevronDown
@@ -227,6 +231,7 @@ export function SidebarScopeHeader({
                 <div className="max-h-52 overflow-y-auto thin-scrollbar space-y-0.5">
                   {(watchlists ?? []).map((wl) => {
                     const selected = wl.id === activeWatchlist.id;
+                    const count = resolvedCountById?.get(wl.id) ?? wl.symbols.length;
                     return (
                       <button
                         key={wl.id}
@@ -245,7 +250,7 @@ export function SidebarScopeHeader({
                       >
                         <span className="truncate">{wl.name}</span>
                         <span className="font-mono text-[11px] opacity-75 shrink-0">
-                          {wl.symbols.length}
+                          {count}
                         </span>
                       </button>
                     );
@@ -291,7 +296,7 @@ export function SidebarScopeHeader({
         )}
 
       {/* Sub-bar: Markets 4 Primary Chips + More Popover (zero horizontal scroll) */}
-      {!isDrilledDown && scope === "markets" && (
+      {!isDrilledDown && !hideMarketChips && scope === "markets" && (
         <div ref={moreContainerRef} className="relative">
           <div className="flex items-center gap-1">
             {PRIMARY_MARKET_TABS.map((tab) => {

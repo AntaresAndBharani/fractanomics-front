@@ -23,6 +23,7 @@ import {
   type ZoomRangePreset,
 } from "../utils/comparator";
 import { MAX_COMPARATOR_ASSETS } from "../utils/urlState";
+import { resolveWatchlistMembership } from "../utils/watchlistRules";
 import { AssetPickerPopover } from "./AssetPickerPopover";
 import { StdDevSelector } from "./StdDevSelector";
 
@@ -384,19 +385,23 @@ export function ComparatorToolbar({
                   </button>
                 ))}
                 {(watchlists ?? [])
-                  .filter((wl) => wl.symbols.length > 0)
-                  .map((wl) => (
+                  .map((wl) => ({
+                    wl,
+                    symbols: resolveWatchlistMembership(wl, effectiveCatalog).resolvedSymbols,
+                  }))
+                  .filter(({ symbols }) => symbols.length > 0)
+                  .map(({ wl, symbols }) => (
                     <button
                       key={wl.id}
                       type="button"
                       data-testid={`comparator-watchlist-preset-${wl.id}`}
-                      title={`Apply watchlist "${wl.name}" (${wl.symbols.length > MAX_COMPARATOR_ASSETS ? `first ${MAX_COMPARATOR_ASSETS} assets` : `${wl.symbols.length} assets`} vs ${baseSymbol})`}
+                      title={`Apply watchlist "${wl.name}" (${symbols.length > MAX_COMPARATOR_ASSETS ? `first ${MAX_COMPARATOR_ASSETS} assets` : `${symbols.length} assets`} vs ${baseSymbol})`}
                       onClick={() =>
                         onApplyPreset({
                           id: `wl:${wl.id}`,
                           label: wl.name,
                           base: baseSymbol,
-                          assets: wl.symbols
+                          assets: symbols
                             .filter((sym) => sym !== baseSymbol)
                             .slice(0, MAX_COMPARATOR_ASSETS),
                         })
