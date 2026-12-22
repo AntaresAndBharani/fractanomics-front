@@ -314,4 +314,34 @@ describe("strategyCache", () => {
     expect(bundleFetcher).toHaveBeenCalledTimes(3);
     expect(received.sort()).toEqual(["P0", "P1", "P2"]);
   });
+
+  it("keeps streaming remaining parts when one part fails, then rethrows the failure", async () => {
+    const makePart = (part: number): CandleBundleResponse => ({
+      schema_version: 1,
+      scope: "index:US500",
+      interval: "1D",
+      trading_day_utc: "2026-12-22",
+      built_at: "2026-12-22T03:00:00Z",
+      symbol_count: 0,
+      part,
+      total_parts: 4,
+      total_scope_symbols: 4,
+      missing_symbols: [],
+      assets: {},
+    });
+    const bundleFetcher = vi.fn(async (_scope: string, opts?: { part?: number }) => {
+      const part = opts?.part ?? 0;
+      if (part === 1) throw new Error("part 1 failed");
+      return makePart(part);
+    });
+    const cache = createStrategyCache({ storage: makeMemoryStorage(), bundleFetcher });
+    const parts: number[] = [];
+    await expect(
+      cache.fetchBundleScopeParts("index:US500", (bundle) => {
+        parts.push(bundle.part ?? 0);
+      })
+    ).rejects.toThrow("part 1 failed");
+    expect(bundleFetcher).toHaveBeenCalledTimes(4);
+    expect(parts.sort()).toEqual([0, 2, 3]);
+  });
 });
