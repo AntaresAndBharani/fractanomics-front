@@ -1307,8 +1307,9 @@ describe("App Trading Terminal", () => {
     expect(window.location.search).toBe("?view=portfolio");
     expect(screen.getByTestId("portfolio-empty-state")).toBeInTheDocument();
 
-    // Open Add US500 dialog via Watchlist '+' button and save
-    await user.click(screen.getByTestId("portfolio-toggle-US500"));
+    // Open Add US500 dialog via Watchlist [⋯] menu -> Portfolio position…
+    await user.click(screen.getByTestId("row-menu-US500"));
+    await user.click(screen.getByTestId("star-popover-portfolio-btn"));
     const dialog = screen.getByTestId("portfolio-membership-dialog");
     expect(dialog).toBeInTheDocument();
     await user.click(
@@ -1485,12 +1486,12 @@ describe("App Trading Terminal", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("watchlist-tab-indices")).toHaveAttribute(
-        "aria-pressed",
+      expect(screen.getByTestId("quick-chip-tab:indices")).toHaveAttribute(
+        "aria-selected",
         "true"
       );
     });
-    await user.click(screen.getByTestId("watchlist-tab-commodities"));
+    await user.click(screen.getByTestId("quick-chip-tab:commodities"));
     expect(
       JSON.parse(window.localStorage.getItem("fractanomics.sidebar.state") ?? "{}")
     ).toEqual({ tab: "commodities", stockIndex: "IBEX35" });
@@ -1573,11 +1574,12 @@ describe("App Trading Terminal", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("stocks-index-select")).toHaveValue("US500");
+      expect(screen.getByTestId("market-dir-trigger")).toHaveTextContent("US500 · S&P 500");
     });
 
-    // Open PortfolioMembershipDialog -> "/" must not steal focus to sidebar search
-    await user.click(screen.getByTestId("portfolio-toggle-AAPL"));
+    // Open PortfolioMembershipDialog via [⋯] menu -> "/" must not steal focus to sidebar search
+    await user.click(screen.getByTestId("row-menu-AAPL"));
+    await user.click(screen.getByTestId("star-popover-portfolio-btn"));
     expect(screen.getByTestId("portfolio-membership-dialog")).toBeInTheDocument();
     const searchInput = screen.getByTestId("watchlist-search-input");
     (document.activeElement as HTMLElement | null)?.blur?.();

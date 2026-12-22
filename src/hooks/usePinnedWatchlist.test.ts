@@ -162,7 +162,7 @@ describe("usePinnedWatchlist", () => {
     expect(result.current.getWatchlistsForSymbol("NVDA").map((w) => w.id)).toEqual(["tech-1"]);
   });
 
-  it("enforces 20-watchlist and 100-symbol caps", () => {
+  it("enforces 20-watchlist and 1000-symbol caps", () => {
     const { result } = renderHook(() => usePinnedWatchlist());
     // Default list already exists (count = 1), so add 19 more to hit 20
     act(() => {
@@ -177,13 +177,13 @@ describe("usePinnedWatchlist", () => {
 
     const list1Id = result.current.watchlists[1].id;
     act(() => {
-      for (let i = 1; i <= 100; i += 1) {
+      for (let i = 1; i <= 1000; i += 1) {
         const res = result.current.addSymbolToWatchlist(list1Id, `SYM${i}`);
         expect(res.ok).toBe(true);
       }
-      const symOverflow = result.current.addSymbolToWatchlist(list1Id, "SYM101");
+      const symOverflow = result.current.addSymbolToWatchlist(list1Id, "SYM1001");
       expect(symOverflow.ok).toBe(false);
     });
-    expect(result.current.watchlists[1].symbols).toHaveLength(100);
+    expect(result.current.watchlists[1].symbols).toHaveLength(1000);
   });
 });

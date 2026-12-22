@@ -64,13 +64,32 @@ export interface PortfolioInterval {
 }
 
 export const MAX_WATCHLISTS = 20;
-export const MAX_WATCHLIST_SYMBOLS = 100;
+export const MAX_WATCHLIST_SYMBOLS = 1000;
+export const MAX_WATCHLIST_RULES = 20;
+export const MAX_WATCHLIST_RULE_EXCLUSIONS = 200;
 export const MAX_WATCHLIST_NAME_LENGTH = 40;
+
+export type WatchlistRuleMode = "all" | "top_n" | "top_pct";
+
+export interface WatchlistIndexRule {
+  indexId: string;
+  mode: WatchlistRuleMode;
+  value: number | null;
+  excludedSymbols: string[];
+}
+
+export interface WatchlistIndexRuleWire {
+  index_id: string;
+  mode: WatchlistRuleMode;
+  value: number | null;
+  excluded_symbols: string[];
+}
 
 export interface PortfolioWatchlist {
   id: string;
   name: string;
   symbols: string[];
+  rules?: WatchlistIndexRule[];
   isDefault: boolean;
 }
 
@@ -78,6 +97,7 @@ export interface PortfolioWatchlistWire {
   id: string;
   name: string;
   symbols: string[];
+  rules?: WatchlistIndexRuleWire[];
   is_default: boolean;
 }
 

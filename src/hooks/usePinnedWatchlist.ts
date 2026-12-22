@@ -3,10 +3,19 @@ import { CORE_5_SYMBOLS, type CatalogInstrument } from "../types/market";
 import {
   MAX_WATCHLISTS,
   MAX_WATCHLIST_NAME_LENGTH,
+  MAX_WATCHLIST_RULES,
+  MAX_WATCHLIST_RULE_EXCLUSIONS,
   MAX_WATCHLIST_SYMBOLS,
   type CustomPortfolioInstrument,
   type PortfolioWatchlist,
+  type WatchlistRuleMode,
 } from "../types/portfolio";
+import {
+  cloneWatchlistRules,
+  normalizeWatchlistRule,
+  normalizeWatchlistRules,
+  resolveRuleSymbols,
+} from "../utils/watchlistRules";
 
 export const PINNED_WATCHLIST_STORAGE_KEY = "fractanomics.watchlist.pinned";
 export const CUSTOM_INSTRUMENTS_STORAGE_KEY = "fractanomics.watchlist.custom";
@@ -58,13 +67,20 @@ function ensureNormalizedWatchlists(
     if (!name || seenNames.has(name.toLowerCase())) continue;
 
     const symbols = Array.isArray(item.symbols) ? dedupeSymbols(item.symbols) : [];
+    const rules = normalizeWatchlistRules(item.rules);
     const wantsDefault = Boolean(item.isDefault);
     const isDefault = wantsDefault && !hasDefault;
     if (isDefault) hasDefault = true;
 
     seenIds.add(id);
     seenNames.add(name.toLowerCase());
-    out.push({ id, name, symbols, isDefault });
+    out.push({
+      id,
+      name,
+      symbols,
+      ...(rules.length > 0 ? { rules } : {}),
+      isDefault,
+    });
     if (out.length >= MAX_WATCHLISTS) break;
   }
 
@@ -309,6 +325,31 @@ export interface UsePinnedWatchlistResult {
     symbol: string,
     direction: "up" | "down"
   ) => PortfolioWatchlist[];
+  upsertIndexRule: (
+    watchlistId: string,
+    input: { indexId: string; mode: WatchlistRuleMode; value: number | null; preserveExclusions?: boolean }
+  ) => WatchlistMutationResult;
+  removeIndexRule: (watchlistId: string, indexId: string) => WatchlistMutationResult;
+  convertRuleToStatic: (
+    watchlistId: string,
+    indexId: string,
+    catalog: readonly CatalogInstrument[]
+  ) => WatchlistMutationResult;
+  excludeSymbolFromRule: (
+    watchlistId: string,
+    indexId: string,
+    symbol: string
+  ) => WatchlistMutationResult;
+  restoreExcludedSymbol: (
+    watchlistId: string,
+    indexId: string,
+    symbol: string
+  ) => WatchlistMutationResult;
+  restoreAllExcludedForRule: (
+    watchlistId: string,
+    indexId: string
+  ) => WatchlistMutationResult;
+  replaceWatchlistsSnapshot: (snapshot: readonly PortfolioWatchlist[]) => void;
   replaceFromWorkspace: (
     pinned: readonly string[] | undefined,
     custom: readonly CustomPortfolioInstrument[] | undefined,
@@ -521,10 +562,12 @@ export function usePinnedWatchlist(): UsePinnedWatchlistResult {
       if (!source) {
         return { ok: false, error: "Watchlist not found.", watchlists: current };
       }
+      const clonedRules = cloneWatchlistRules(source.rules);
       const copy: PortfolioWatchlist = {
         id: generateWatchlistId(),
         name: buildUniqueCopyName(source.name, current),
         symbols: [...source.symbols],
+        ...(clonedRules.length > 0 ? { rules: clonedRules } : {}),
         isDefault: false,
       };
       const next = [...current, copy];
@@ -763,6 +806,235 @@ export function usePinnedWatchlist(): UsePinnedWatchlistResult {
     [commitWatchlists]
   );
 
+  const upsertIndexRule = useCallback(
+    (
+      watchlistId: string,
+      input: {
+        indexId: string;
+        mode: WatchlistRuleMode;
+        value: number | null;
+        preserveExclusions?: boolean;
+      }
+    ): WatchlistMutationResult => {
+      const current = watchlistsRef.current;
+      const target = current.find((w) => w.id === watchlistId);
+      if (!target) {
+        return { ok: false, error: "Watchlist not found.", watchlists: current };
+      }
+      const key = input.indexId.trim().toUpperCase();
+      const existingRules = cloneWatchlistRules(target.rules);
+      const existingIdx = existingRules.findIndex((r) => r.indexId === key);
+      if (existingIdx < 0 && existingRules.length >= MAX_WATCHLIST_RULES) {
+        return {
+          ok: false,
+          error: `Maximum of ${MAX_WATCHLIST_RULES} live rules per watchlist reached.`,
+          watchlists: current,
+        };
+      }
+      const preservedExclusions =
+        input.preserveExclusions && existingIdx >= 0
+          ? existingRules[existingIdx].excludedSymbols
+          : [];
+      const normalized = normalizeWatchlistRule({
+        indexId: key,
+        mode: input.mode,
+        value: input.mode === "all" ? null : input.value,
+        excludedSymbols: preservedExclusions,
+      });
+      if (!normalized) {
+        return { ok: false, error: "Invalid rule configuration.", watchlists: current };
+      }
+      const nextRules =
+        existingIdx >= 0
+          ? existingRules.map((r, i) => (i === existingIdx ? normalized : r))
+          : [...existingRules, normalized];
+      const next = current.map((w) =>
+        w.id === watchlistId ? { ...w, rules: nextRules } : w
+      );
+      commitWatchlists(next);
+      return {
+        ok: true,
+        watchlist: next.find((w) => w.id === watchlistId),
+        watchlists: next,
+      };
+    },
+    [commitWatchlists]
+  );
+
+  const removeIndexRule = useCallback(
+    (watchlistId: string, indexId: string): WatchlistMutationResult => {
+      const current = watchlistsRef.current;
+      const key = indexId.trim().toUpperCase();
+      const target = current.find((w) => w.id === watchlistId);
+      if (!target) {
+        return { ok: false, error: "Watchlist not found.", watchlists: current };
+      }
+      const nextRules = cloneWatchlistRules(target.rules).filter((r) => r.indexId !== key);
+      const next = current.map((w) => {
+        if (w.id !== watchlistId) return w;
+        const rest: PortfolioWatchlist = {
+          id: w.id,
+          name: w.name,
+          symbols: w.symbols,
+          isDefault: w.isDefault,
+        };
+        return nextRules.length > 0 ? { ...rest, rules: nextRules } : rest;
+      });
+      commitWatchlists(next);
+      return {
+        ok: true,
+        watchlist: next.find((w) => w.id === watchlistId),
+        watchlists: next,
+      };
+    },
+    [commitWatchlists]
+  );
+
+  const convertRuleToStatic = useCallback(
+    (
+      watchlistId: string,
+      indexId: string,
+      catalog: readonly CatalogInstrument[]
+    ): WatchlistMutationResult => {
+      const current = watchlistsRef.current;
+      const key = indexId.trim().toUpperCase();
+      const target = current.find((w) => w.id === watchlistId);
+      if (!target) {
+        return { ok: false, error: "Watchlist not found.", watchlists: current };
+      }
+      const existingRules = cloneWatchlistRules(target.rules);
+      const rule = existingRules.find((r) => r.indexId === key);
+      if (!rule) {
+        return { ok: false, error: "Rule not found.", watchlists: current };
+      }
+      const resolved = resolveRuleSymbols(rule, catalog);
+      const mergedSymbols = dedupeSymbols([...target.symbols, ...resolved]);
+      const nextRules = existingRules.filter((r) => r.indexId !== key);
+      const next = current.map((w) => {
+        if (w.id !== watchlistId) return w;
+        const rest: PortfolioWatchlist = {
+          id: w.id,
+          name: w.name,
+          symbols: mergedSymbols,
+          isDefault: w.isDefault,
+        };
+        return nextRules.length > 0 ? { ...rest, rules: nextRules } : rest;
+      });
+      commitWatchlists(next);
+      return {
+        ok: true,
+        watchlist: next.find((w) => w.id === watchlistId),
+        watchlists: next,
+      };
+    },
+    [commitWatchlists]
+  );
+
+  const excludeSymbolFromRule = useCallback(
+    (watchlistId: string, indexId: string, symbol: string): WatchlistMutationResult => {
+      const current = watchlistsRef.current;
+      const key = indexId.trim().toUpperCase();
+      const sym = symbol.trim().toUpperCase();
+      const target = current.find((w) => w.id === watchlistId);
+      if (!target || !sym) {
+        return { ok: false, error: "Watchlist or symbol not found.", watchlists: current };
+      }
+      const existingRules = cloneWatchlistRules(target.rules);
+      const idx = existingRules.findIndex((r) => r.indexId === key);
+      if (idx < 0) {
+        return { ok: false, error: "Rule not found.", watchlists: current };
+      }
+      const rule = existingRules[idx];
+      if (!rule.excludedSymbols.includes(sym)) {
+        if (rule.excludedSymbols.length >= MAX_WATCHLIST_RULE_EXCLUSIONS) {
+          return {
+            ok: false,
+            error: `Maximum of ${MAX_WATCHLIST_RULE_EXCLUSIONS} exclusions reached for ${key}.`,
+            watchlists: current,
+          };
+        }
+        existingRules[idx] = {
+          ...rule,
+          excludedSymbols: [...rule.excludedSymbols, sym],
+        };
+      }
+      const next = current.map((w) =>
+        w.id === watchlistId ? { ...w, rules: existingRules } : w
+      );
+      commitWatchlists(next);
+      return {
+        ok: true,
+        watchlist: next.find((w) => w.id === watchlistId),
+        watchlists: next,
+      };
+    },
+    [commitWatchlists]
+  );
+
+  const restoreExcludedSymbol = useCallback(
+    (watchlistId: string, indexId: string, symbol: string): WatchlistMutationResult => {
+      const current = watchlistsRef.current;
+      const key = indexId.trim().toUpperCase();
+      const sym = symbol.trim().toUpperCase();
+      const target = current.find((w) => w.id === watchlistId);
+      if (!target) {
+        return { ok: false, error: "Watchlist not found.", watchlists: current };
+      }
+      const nextRules = cloneWatchlistRules(target.rules).map((r) =>
+        r.indexId === key
+          ? { ...r, excludedSymbols: r.excludedSymbols.filter((x) => x !== sym) }
+          : r
+      );
+      const next = current.map((w) =>
+        w.id === watchlistId ? { ...w, rules: nextRules } : w
+      );
+      commitWatchlists(next);
+      return {
+        ok: true,
+        watchlist: next.find((w) => w.id === watchlistId),
+        watchlists: next,
+      };
+    },
+    [commitWatchlists]
+  );
+
+  const restoreAllExcludedForRule = useCallback(
+    (watchlistId: string, indexId: string): WatchlistMutationResult => {
+      const current = watchlistsRef.current;
+      const key = indexId.trim().toUpperCase();
+      const target = current.find((w) => w.id === watchlistId);
+      if (!target) {
+        return { ok: false, error: "Watchlist not found.", watchlists: current };
+      }
+      const nextRules = cloneWatchlistRules(target.rules).map((r) =>
+        r.indexId === key ? { ...r, excludedSymbols: [] } : r
+      );
+      const next = current.map((w) =>
+        w.id === watchlistId ? { ...w, rules: nextRules } : w
+      );
+      commitWatchlists(next);
+      return {
+        ok: true,
+        watchlist: next.find((w) => w.id === watchlistId),
+        watchlists: next,
+      };
+    },
+    [commitWatchlists]
+  );
+
+  const replaceWatchlistsSnapshot = useCallback(
+    (snapshot: readonly PortfolioWatchlist[]) => {
+      const normalized = ensureNormalizedWatchlists(snapshot);
+      commitWatchlists(normalized);
+      if (!normalized.some((wl) => wl.id === activeIdRef.current)) {
+        const defId = findDefaultWatchlist(normalized).id;
+        activeIdRef.current = defId;
+        setActiveWatchlistIdState(defId);
+      }
+    },
+    [commitWatchlists]
+  );
+
   return useMemo(
     () => ({
       watchlists,
@@ -788,6 +1060,13 @@ export function usePinnedWatchlist(): UsePinnedWatchlistResult {
       addSymbolToWatchlist,
       removeSymbolFromWatchlist,
       moveSymbolInWatchlist,
+      upsertIndexRule,
+      removeIndexRule,
+      convertRuleToStatic,
+      excludeSymbolFromRule,
+      restoreExcludedSymbol,
+      restoreAllExcludedForRule,
+      replaceWatchlistsSnapshot,
       replaceFromWorkspace,
     }),
     [
@@ -813,6 +1092,13 @@ export function usePinnedWatchlist(): UsePinnedWatchlistResult {
       addSymbolToWatchlist,
       removeSymbolFromWatchlist,
       moveSymbolInWatchlist,
+      upsertIndexRule,
+      removeIndexRule,
+      convertRuleToStatic,
+      excludeSymbolFromRule,
+      restoreExcludedSymbol,
+      restoreAllExcludedForRule,
+      replaceWatchlistsSnapshot,
       replaceFromWorkspace,
     ]
   );

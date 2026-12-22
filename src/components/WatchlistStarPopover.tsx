@@ -1,24 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Plus, Settings2, X } from "lucide-react";
+import { Briefcase, Check, Plus, Settings2, X, Zap } from "lucide-react";
 import { useIsMobile } from "../hooks/useIsMobile";
+import { useSheetBackNavigation } from "../hooks/useSheetBackNavigation";
 import {
   MAX_WATCHLISTS,
   MAX_WATCHLIST_NAME_LENGTH,
   MAX_WATCHLIST_SYMBOLS,
   type PortfolioWatchlist,
+  type WatchlistIndexRule,
 } from "../types/portfolio";
 import { acquireBodyScrollLock } from "../utils/scrollLock";
+import { formatWatchlistRuleLabel } from "../utils/watchlistRules";
 
 interface WatchlistStarPopoverProps {
   open: boolean;
   symbol: string;
   anchorEl: HTMLElement | null;
   watchlists: readonly PortfolioWatchlist[];
+  resolvedCountById?: ReadonlyMap<string, number>;
+  ruleSourceByWatchlistId?: ReadonlyMap<string, WatchlistIndexRule>;
+  inPortfolio?: boolean;
   escapeDisabled?: boolean;
   onClose: () => void;
   onToggleSymbol: (watchlistId: string, symbol: string) => { ok: boolean; error?: string };
+  onExcludeFromRule?: (watchlistId: string, indexId: string, symbol: string) => void;
   onQuickCreate: (name: string, symbol: string) => { ok: boolean; error?: string };
+  onOpenPortfolioPosition?: (symbol: string) => void;
   onOpenManager: () => void;
 }
 
@@ -27,10 +35,15 @@ export function WatchlistStarPopover({
   symbol,
   anchorEl,
   watchlists,
+  resolvedCountById,
+  ruleSourceByWatchlistId,
+  inPortfolio = false,
   escapeDisabled = false,
   onClose,
   onToggleSymbol,
+  onExcludeFromRule,
   onQuickCreate,
+  onOpenPortfolioPosition,
   onOpenManager,
 }: WatchlistStarPopoverProps) {
   const [newName, setNewName] = useState("");
@@ -47,6 +60,8 @@ export function WatchlistStarPopover({
   const escapeDisabledRef = useRef(escapeDisabled);
   escapeDisabledRef.current = escapeDisabled;
 
+  useSheetBackNavigation(open && isMobile, () => onCloseRef.current());
+
   useEffect(() => {
     if (!open) {
       setNewName("");
@@ -57,8 +72,8 @@ export function WatchlistStarPopover({
 
     if (!isMobile && anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
       const rect = anchorEl.getBoundingClientRect();
-      const width = Math.min(280, window.innerWidth - 24);
-      const estHeight = Math.min(340, 140 + watchlists.length * 40);
+      const width = Math.min(296, window.innerWidth - 24);
+      const estHeight = Math.min(380, 170 + watchlists.length * 44);
       const left = Math.max(
         12,
         Math.min(rect.right - width, window.innerWidth - width - 12)
@@ -128,13 +143,13 @@ export function WatchlistStarPopover({
               position: "fixed",
               top: coords.top,
               left: coords.left,
-              width: "280px",
+              width: "296px",
             }
       }
       className={`z-40 bg-white dark:bg-[#131b2b] border border-slate-200 dark:border-slate-700/90 shadow-2xl flex flex-col overflow-hidden ${
         isMobile
           ? "w-full rounded-t-2xl max-h-[85dvh] p-4 pb-[max(24px,env(safe-area-inset-bottom))] gap-3"
-          : "rounded-xl max-h-[380px] p-3 gap-2.5"
+          : "rounded-xl max-h-[420px] p-3 gap-2.5"
       }`}
     >
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
@@ -151,10 +166,49 @@ export function WatchlistStarPopover({
         </button>
       </div>
 
-      <div className="space-y-1 overflow-y-auto thin-scrollbar flex-1 pr-0.5">
+      <div className="space-y-1 overflow-y-auto thin-scrollbar overscroll-y-contain flex-1 pr-0.5">
         {watchlists.map((wl) => {
+          const ruleHit = ruleSourceByWatchlistId?.get(wl.id);
           const checked = wl.symbols.includes(symbol);
-          const isFull = !checked && wl.symbols.length >= MAX_WATCHLIST_SYMBOLS;
+          const count = resolvedCountById?.get(wl.id) ?? wl.symbols.length;
+          const isFull = !checked && !ruleHit && wl.symbols.length >= MAX_WATCHLIST_SYMBOLS;
+
+          if (ruleHit && !checked) {
+            return (
+              <div
+                key={wl.id}
+                data-testid={`star-popover-rule-${wl.id}`}
+                className="w-full px-2.5 py-2 rounded-lg border border-cyan-500/50 bg-cyan-50/70 dark:bg-cyan-950/30 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Zap className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-medium text-slate-900 dark:text-slate-100 truncate flex items-center gap-1">
+                      <span className="truncate">{wl.name}</span>
+                      {wl.isDefault && (
+                        <span className="px-1 rounded bg-slate-200/80 dark:bg-slate-800 text-[9px] text-slate-600 dark:text-slate-400 shrink-0">
+                          Default
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-cyan-700 dark:text-cyan-300 truncate">
+                      Via {formatWatchlistRuleLabel(ruleHit)} · Live
+                    </div>
+                  </div>
+                </div>
+                {onExcludeFromRule && (
+                  <button
+                    type="button"
+                    onClick={() => onExcludeFromRule(wl.id, ruleHit.indexId, symbol)}
+                    className="shrink-0 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 underline"
+                  >
+                    Exclude
+                  </button>
+                )}
+              </div>
+            );
+          }
+
           return (
             <button
               key={wl.id}
@@ -175,7 +229,9 @@ export function WatchlistStarPopover({
                   setFeedback(null);
                 }
               }}
-              className={`w-full px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-2 text-xs transition-colors ${
+              className={`w-full px-2.5 ${
+                isMobile ? "min-h-[44px]" : "py-2"
+              } rounded-lg border text-left flex items-center justify-between gap-2 text-xs transition-colors ${
                 checked
                   ? "border-cyan-500/50 bg-cyan-50 dark:bg-cyan-950/35 text-slate-900 dark:text-slate-100"
                   : "border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0b0f17]/70 text-slate-700 dark:text-slate-300 hover:border-slate-400"
@@ -198,8 +254,8 @@ export function WatchlistStarPopover({
                   </span>
                 )}
               </span>
-              <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
-                {wl.symbols.length}/{MAX_WATCHLIST_SYMBOLS}
+              <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                {count} {count === 1 ? "asset" : "assets"}
               </span>
             </button>
           );
@@ -242,7 +298,27 @@ export function WatchlistStarPopover({
         </form>
       )}
 
-      <div className="flex items-center justify-end pt-1 shrink-0">
+      <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200 dark:border-slate-800 shrink-0">
+        {onOpenPortfolioPosition ? (
+          <button
+            type="button"
+            data-testid="star-popover-portfolio-btn"
+            onClick={() => {
+              onClose();
+              onOpenPortfolioPosition(symbol);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors ${
+              inPortfolio
+                ? "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                : "border-slate-300 dark:border-slate-700 text-amber-700 dark:text-amber-400 hover:border-amber-500/60"
+            }`}
+          >
+            <Briefcase className="w-3 h-3 shrink-0" />
+            <span>{inPortfolio ? "Edit position…" : "Portfolio position…"}</span>
+          </button>
+        ) : (
+          <span />
+        )}
         <button
           type="button"
           data-testid="star-popover-manage-btn"
@@ -250,10 +326,10 @@ export function WatchlistStarPopover({
             onClose();
             onOpenManager();
           }}
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-700 dark:text-cyan-400 hover:underline"
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-700 dark:text-cyan-400 hover:underline shrink-0"
         >
           <Settings2 className="w-3 h-3" />
-          <span>Manage watchlists…</span>
+          <span>Manage…</span>
         </button>
       </div>
     </div>

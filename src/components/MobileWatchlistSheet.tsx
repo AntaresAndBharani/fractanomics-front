@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { acquireBodyScrollLock } from "../utils/scrollLock";
+import { useSheetBackNavigation } from "../hooks/useSheetBackNavigation";
 
 interface MobileWatchlistSheetProps {
   open: boolean;
@@ -20,6 +21,10 @@ export function MobileWatchlistSheet({
   onCloseRef.current = onClose;
   const escapeDisabledRef = useRef(escapeDisabled);
   escapeDisabledRef.current = escapeDisabled;
+
+  useSheetBackNavigation(open, () => {
+    if (!escapeDisabledRef.current) onCloseRef.current();
+  });
 
   useEffect(() => {
     if (!open) return undefined;

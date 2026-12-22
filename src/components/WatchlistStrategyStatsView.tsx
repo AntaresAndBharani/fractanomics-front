@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AlertCircle,
   AlertTriangle,
@@ -41,6 +42,7 @@ import {
 } from "../utils/watchlistStatsEngine";
 
 const ALL_WATCHLISTS_SCOPE = "__all__";
+const STATS_VIRTUALIZE_THRESHOLD = 50;
 
 export type WatchlistStatsSortKey =
   | "symbol"
@@ -67,6 +69,7 @@ const SORT_OPTIONS: readonly { key: WatchlistStatsSortKey; label: string }[] = [
 
 export interface WatchlistStrategyStatsViewProps {
   watchlists: readonly PortfolioWatchlist[];
+  resolvedSymbolsByWatchlistId?: ReadonlyMap<string, readonly string[]>;
   activeWatchlistId: string;
   onSelectWatchlist: (id: string) => void;
   strategyId: StrategyId;
@@ -148,6 +151,7 @@ const SKELETON_CARD_LABELS = [
 
 export function WatchlistStrategyStatsView({
   watchlists,
+  resolvedSymbolsByWatchlistId,
   activeWatchlistId,
   onSelectWatchlist,
   strategyId,
@@ -162,6 +166,7 @@ export function WatchlistStrategyStatsView({
   onInspectSymbol,
 }: WatchlistStrategyStatsViewProps) {
   const isMobile = useIsMobile();
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const [scopeId, setScopeId] = useState<string>(activeWatchlistId);
   const [excludedSymbols, setExcludedSymbols] = useState<Set<string>>(
     () => new Set()
@@ -196,7 +201,8 @@ export function WatchlistStrategyStatsView({
     const seen = new Set<string>();
     const out: string[] = [];
     for (const wl of watchlists) {
-      for (const raw of wl.symbols) {
+      const syms = resolvedSymbolsByWatchlistId?.get(wl.id) ?? wl.symbols;
+      for (const raw of syms) {
         const sym = raw.trim().toUpperCase();
         if (sym && !seen.has(sym)) {
           seen.add(sym);
@@ -205,7 +211,7 @@ export function WatchlistStrategyStatsView({
       }
     }
     return out;
-  }, [watchlists]);
+  }, [watchlists, resolvedSymbolsByWatchlistId]);
 
   const resolvedWatchlist = useMemo(() => {
     if (scopeId === ALL_WATCHLISTS_SCOPE) return null;
@@ -219,17 +225,21 @@ export function WatchlistStrategyStatsView({
 
   const scopeSymbols = useMemo(() => {
     if (scopeId === ALL_WATCHLISTS_SCOPE) return allUniqueSymbols;
-    return resolvedWatchlist ? resolvedWatchlist.symbols : [];
-  }, [scopeId, allUniqueSymbols, resolvedWatchlist]);
+    if (!resolvedWatchlist) return [];
+    const syms =
+      resolvedSymbolsByWatchlistId?.get(resolvedWatchlist.id) ??
+      resolvedWatchlist.symbols;
+    return [...syms];
+  }, [scopeId, allUniqueSymbols, resolvedWatchlist, resolvedSymbolsByWatchlistId]);
 
   const scopeLabel = useMemo(() => {
     if (scopeId === ALL_WATCHLISTS_SCOPE) {
       return `All Watchlists (${allUniqueSymbols.length} unique)`;
     }
     return resolvedWatchlist
-      ? `${resolvedWatchlist.name} (${resolvedWatchlist.symbols.length})`
+      ? `${resolvedWatchlist.name} (${scopeSymbols.length})`
       : "Watchlist (0)";
-  }, [scopeId, allUniqueSymbols.length, resolvedWatchlist]);
+  }, [scopeId, allUniqueSymbols.length, resolvedWatchlist, scopeSymbols.length]);
 
   const strategyDef = getStrategyById(strategyId);
   const strategyLabel = strategyDef?.shortName ?? "Norm200 ±1σ";
@@ -320,6 +330,14 @@ export function WatchlistStrategyStatsView({
     isMultiCurrency
       ? `${val.toLocaleString("en-US")} nom`
       : formatAllocationChip(val, summaryCurrency);
+
+  const shouldVirtualize = !isMobile && filteredAndSortedRows.length > STATS_VIRTUALIZE_THRESHOLD;
+  const rowVirtualizer = useVirtualizer({
+    count: shouldVirtualize ? filteredAndSortedRows.length : 0,
+    getScrollElement: () => tableScrollRef.current,
+    estimateSize: () => 48,
+    overscan: 10,
+  });
 
   const handleSort = (key: WatchlistStatsSortKey) => {
     if (sortKey === key) {
@@ -438,7 +456,7 @@ export function WatchlistStrategyStatsView({
     <section
       aria-label="Watchlist Strategy Stats"
       data-testid="watchlist-stats-view"
-      className="lg:col-span-9 min-w-0 space-y-4"
+      className="min-w-0 space-y-4"
     >
       {/* Header & Strategy Controls */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] px-3 md:px-4 py-3 space-y-3">
@@ -466,11 +484,15 @@ export function WatchlistStrategyStatsView({
               onChange={(e) => handleScopeChange(e.target.value)}
               className="min-h-[44px] md:min-h-[36px] max-w-full min-w-0 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
             >
-              {watchlists.map((wl) => (
-                <option key={wl.id} value={wl.id}>
-                  {wl.name} ({wl.symbols.length})
-                </option>
-              ))}
+              {watchlists.map((wl) => {
+                const count =
+                  resolvedSymbolsByWatchlistId?.get(wl.id)?.length ?? wl.symbols.length;
+                return (
+                  <option key={wl.id} value={wl.id}>
+                    {wl.name} ({count})
+                  </option>
+                );
+              })}
               {watchlists.length > 0 && (
                 <option value={ALL_WATCHLISTS_SCOPE}>
                   All Watchlists ({allUniqueSymbols.length} unique)
@@ -969,9 +991,12 @@ export function WatchlistStrategyStatsView({
           </div>
 
           {!isMobile ? (
-            <div className="overflow-x-auto">
+            <div
+              ref={tableScrollRef}
+              className={`overflow-x-auto ${shouldVirtualize ? "max-h-[65vh] overflow-y-auto thin-scrollbar overscroll-y-contain" : ""}`}
+            >
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-50/80 dark:bg-[#0b0f17]/80 border-b border-slate-200 dark:border-slate-800">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#0b0f17] border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="p-2 w-8 text-center">
                       <span className="sr-only">Include in global stats</span>
@@ -988,7 +1013,26 @@ export function WatchlistStrategyStatsView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {filteredAndSortedRows.map((row) => {
+                  {(() => {
+                    const vItems = shouldVirtualize ? rowVirtualizer.getVirtualItems() : null;
+                    const topPad = vItems && vItems.length > 0 ? vItems[0].start : 0;
+                    const bottomPad =
+                      vItems && vItems.length > 0
+                        ? rowVirtualizer.getTotalSize() - vItems[vItems.length - 1].end
+                        : 0;
+                    const renderRows = vItems
+                      ? vItems
+                          .map((vi) => filteredAndSortedRows[vi.index])
+                          .filter((r): r is WatchlistAssetStatSummary => Boolean(r))
+                      : filteredAndSortedRows;
+                    return (
+                      <>
+                        {topPad > 0 && (
+                          <tr aria-hidden="true">
+                            <td colSpan={10} style={{ height: `${topPad}px`, padding: 0 }} />
+                          </tr>
+                        )}
+                        {renderRows.map((row) => {
                     const eligible = isEligibleSummary(row);
                     const checked = eligible && !excludedSymbols.has(row.symbol);
                     const k = row.kpis;
@@ -1185,6 +1229,14 @@ export function WatchlistStrategyStatsView({
                       </tr>
                     );
                   })}
+                        {bottomPad > 0 && (
+                          <tr aria-hidden="true">
+                            <td colSpan={10} style={{ height: `${bottomPad}px`, padding: 0 }} />
+                          </tr>
+                        )}
+                      </>
+                    );
+                  })()}
                   {filteredAndSortedRows.length === 0 && (
                     <tr>
                       <td

@@ -103,3 +103,56 @@ export function buildIndexSelectGroups(
 
   return groups;
 }
+
+export interface MarketDirectoryItem {
+  id: string;
+  section: "asset_classes" | "stocks_by_index";
+  shortCode: string;
+  label: string;
+  fullLabel: string;
+  count: number;
+  country?: string;
+  indexSymbol?: string;
+}
+
+const INDEX_LABEL_MAP: Record<string, { label: string; country: string }> = (() => {
+  const map: Record<string, { label: string; country: string }> = {};
+  for (const grp of STOCK_INDEX_COUNTRY_GROUPS) {
+    for (const idx of grp.indices) {
+      map[idx.symbol.toUpperCase()] = { label: idx.label, country: grp.country };
+    }
+  }
+  return map;
+})();
+
+export function formatIndexDisplayLabel(indexSymbol: string): string {
+  const key = indexSymbol.trim().toUpperCase();
+  const meta = INDEX_LABEL_MAP[key];
+  return meta ? `${key} · ${meta.label}` : key;
+}
+
+export function getIndexShortLabel(indexSymbol: string): string {
+  return indexSymbol.trim().toUpperCase();
+}
+
+export function buildStockIndexDirectoryItems(
+  constituentsByIndex: ReadonlyMap<string, readonly CatalogInstrument[]>
+): MarketDirectoryItem[] {
+  const groups = buildIndexSelectGroups(constituentsByIndex);
+  const items: MarketDirectoryItem[] = [];
+  for (const grp of groups) {
+    for (const opt of grp.options) {
+      items.push({
+        id: `index:${opt.symbol}`,
+        section: "stocks_by_index",
+        shortCode: opt.symbol,
+        label: opt.label,
+        fullLabel: `${opt.symbol} · ${opt.label}`,
+        count: opt.count,
+        country: grp.country,
+        indexSymbol: opt.symbol,
+      });
+    }
+  }
+  return items;
+}
