@@ -235,7 +235,7 @@ describe("Norm200 ±1σ Mean Reversion Strategy Engine", () => {
     expect(c.legs.find((l) => l.type === "tp")).toBeUndefined();
   });
 
-  it("does NOT move SL to breakeven when z crosses above +1σ (no partial TP1)", () => {
+  it("does NOT move SL to breakeven when z crosses above +1σ (single-leg mirror exit only)", () => {
     const closes = steadyWarmupPrices(230);
     closes.push(95.0, 100.8, 100.2, 108.0, 108.0, 108.0, 108.0, 108.0);
     const candles = makeDailyCandlesFromCloses(closes, { startIso: "2025-01-01" });
@@ -716,7 +716,7 @@ describe("Norm200 ±1σ Mean Reversion Strategy Engine", () => {
       95.0, // 230: dip < -1σ
       100.8, // 231: crosses up -1σ with Speed200 > Avg20 -> pending entry
       100.8, // 232: Cohort #1 enters @ 100.8 Open
-      101.2, // 233: still pre-TP1
+      101.2, // 233: still pre-exit
       104.5, // 234: if NOT liquidated earlier, keeps rising
       105.0, // 235
       106.0 // 236

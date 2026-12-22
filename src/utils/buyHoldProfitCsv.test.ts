@@ -32,7 +32,7 @@ describe("buyHoldProfitCsv", () => {
         netUnrealizedPnlDollars: 198.5,
         unrealizedRoiPct: 19.85,
         valueSharePct: 100,
-        strategyStatus: "@closed_full_tp",
+        strategyStatus: "@closed_tp",
         strategyNetPnlDollars: 120,
         strategyRoiPct: 12,
         holdVsStrategyPnlDelta: 78.5,
@@ -55,7 +55,7 @@ describe("buyHoldProfitCsv", () => {
     expect(lines[0]).toContain("hold_vs_strategy_pnl_delta");
     expect(lines[0].endsWith(",currency")).toBe(true);
     expect(lines[1]).toContain("'=T1");
-    expect(lines[1]).toContain("'@closed_full_tp");
+    expect(lines[1]).toContain("'@closed_tp");
     expect(lines[1]).toContain("roll_suspect|synthetic_ohlc");
     expect(lines[1].endsWith(",EUR")).toBe(true);
   });

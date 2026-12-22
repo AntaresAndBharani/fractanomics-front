@@ -952,6 +952,11 @@ export function simulateNorm200MeanReversion(
     }
 
     // 2c. Pending Entry from bar i - 1 (filled at bar.open)
+    // A stale exit-speed wait must not carry over to a new cohort when every prior cohort
+    // already closed on this bar (e.g., SL/exit/time-stop on the same bar as the entry fill).
+    if (openCohorts.length === 0) {
+      awaitingExitSpeed = null;
+    }
     const entrySig = pendingEntry;
     pendingEntry = null;
     if (entrySig && bar.open > 0 && !isClosingBar) {
