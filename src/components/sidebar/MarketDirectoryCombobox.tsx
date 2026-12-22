@@ -33,8 +33,9 @@ export function MarketDirectoryCombobox({
   }, [open]);
 
   useEffect(() => {
-    if (!open || isMobile) return;
+    if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
+      if (isMobile) return; // mobile uses a backdrop-dismissed portal sheet
       if (!rootRef.current?.contains(e.target as Node)) {
         setOpen(false);
       }

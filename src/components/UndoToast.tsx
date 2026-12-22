@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
@@ -16,11 +16,16 @@ interface UndoToastProps {
 }
 
 export function UndoToast({ toast, onDismiss, durationMs = 5000 }: UndoToastProps) {
+  // Keep the latest onDismiss in a ref so parent re-renders (which usually pass a fresh
+  // inline callback) do not restart the auto-dismiss timer.
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(onDismiss, durationMs);
+    const timer = window.setTimeout(() => onDismissRef.current(), durationMs);
     return () => window.clearTimeout(timer);
-  }, [toast, durationMs, onDismiss]);
+  }, [toast, durationMs]);
 
   if (!toast || typeof window === "undefined") return null;
 

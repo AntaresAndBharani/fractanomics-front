@@ -861,6 +861,10 @@ export function WatchlistRail({
       const el = rowRefs.current.get(nextSym);
       if (el && typeof el.scrollIntoView === "function") {
         el.scrollIntoView({ block: "nearest" });
+      } else if (shouldVirtualizeList) {
+        // Row is outside the virtualized window (not mounted) — scroll it into range.
+        const rowIdx = visibleRows.findIndex((r) => r.symbol === nextSym);
+        if (rowIdx >= 0) rowVirtualizer.scrollToIndex(rowIdx, { align: "auto" });
       }
     } else if (e.key === "Enter" && focusedSymbol) {
       const target = e.target as HTMLElement | null;
