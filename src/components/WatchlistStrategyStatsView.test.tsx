@@ -1,11 +1,16 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_NORM200_PARAMS } from "../strategies/types";
 import type { CandlesResponse } from "../types/market";
 import type { PortfolioWatchlist } from "../types/portfolio";
+import { strategyCache } from "../utils/strategyCache";
 import type { SharedCandleCache } from "../hooks/useCandleCache";
 import { WatchlistStrategyStatsView } from "./WatchlistStrategyStatsView";
+
+beforeEach(async () => {
+  await strategyCache.clearAll();
+});
 
 function makeCandles(symbol: string, currency: string, count = 260, trend = 0): CandlesResponse {
   const start = Math.floor(Date.UTC(2024, 0, 1) / 1000);
@@ -378,17 +383,20 @@ describe("WatchlistStrategyStatsView", () => {
     expect(screen.getByRole("heading", { name: "Market Strategy Stats" })).toBeInTheDocument();
     expect(screen.getByTestId("watchlist-stats-row-AAPL")).toBeInTheDocument();
     expect(screen.getByTestId("watchlist-stats-row-MSFT")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-stats-cache-pill")).toHaveTextContent(/Cached · \d{4}-\d{2}-\d{2}/);
+    expect(screen.getByTestId("watchlist-stats-refresh-btn")).toBeInTheDocument();
     expect(onSelectWatchlist).not.toHaveBeenCalled();
 
     const scopeSelect = screen.getByTestId("watchlist-stats-scope-select");
     expect(scopeSelect.querySelectorAll("optgroup")).toHaveLength(3);
 
-    // Switch to empty market -> shows market-specific empty copy
+    // Switch to empty market -> shows market-specific empty copy and hides cache pill
     await user.selectOptions(scopeSelect, "tab:etfs");
     expect(onSelectStatsScope).toHaveBeenCalledWith("tab:etfs");
     expect(screen.getByTestId("watchlist-stats-empty")).toHaveTextContent(
       "No assets in this market"
     );
+    expect(screen.queryByTestId("watchlist-stats-cache-pill")).not.toBeInTheDocument();
 
     // Switch back to watchlist -> updates heading to Watchlist Strategy Stats
     await user.selectOptions(scopeSelect, "wl-usd");

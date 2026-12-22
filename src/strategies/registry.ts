@@ -7,6 +7,11 @@ export const STRATEGIES: readonly StrategyDefinition<Norm200StrategyParams>[] = 
 
 export const DEFAULT_STRATEGY_ID: StrategyId = "norm200_1s";
 
+/** Bump when a strategy's simulation math changes to invalidate cached summaries. */
+export const STRATEGY_CACHE_VERSION: Readonly<Record<StrategyId, number>> = {
+  norm200_1s: 1,
+};
+
 export function getStrategyById(
   id: string | null | undefined
 ): StrategyDefinition<Norm200StrategyParams> | null {

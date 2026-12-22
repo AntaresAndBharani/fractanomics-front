@@ -155,6 +155,41 @@ export interface CandlesResponse {
   candles: Candle[];
 }
 
+export type CompactCandleTuple =
+  | readonly [number, number, number, number, number, number]
+  | readonly [number, number, number, number, number, number, number];
+
+export interface CandleBundleAssetWire {
+  name: string;
+  category: string;
+  provider: string;
+  upstream_symbol: string;
+  decimals: number;
+  currency?: string;
+  updated_at: string;
+  c: CompactCandleTuple[];
+}
+
+export interface CandleBundleResponse {
+  schema_version: number;
+  scope: string;
+  interval: "1D";
+  trading_day_utc: string;
+  built_at: string;
+  symbol_count: number;
+  missing_symbols: string[];
+  assets: Record<string, CandleBundleAssetWire>;
+}
+
+export type StatsScanStage =
+  | "idle"
+  | "checking_cache"
+  | "recomputing"
+  | "downloading_bundle"
+  | "scanning";
+
+export type StatsCacheOrigin = "none" | "memory" | "indexeddb" | "mixed" | "network";
+
 export interface CrosshairReadout {
   time: number;
   open: number;

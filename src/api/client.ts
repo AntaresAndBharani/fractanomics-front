@@ -1,6 +1,11 @@
 import type {
+  Candle,
+  CandleBundleAssetWire,
+  CandleBundleResponse,
+  CandleFlag,
   CandlesResponse,
   CatalogResponse,
+  CompactCandleTuple,
   Interval,
   MarketSearchResponse,
   MarketsResponse,
@@ -170,6 +175,99 @@ export async function fetchCandles(
     throw await parseErrorResponse(response);
   }
   return (await response.json()) as CandlesResponse;
+}
+
+const FLAG_BIT_SYNTHETIC_OHLC = 1;
+const FLAG_BIT_ROLL_SUSPECT = 2;
+
+export function compactCandleTuples(candles: readonly Candle[]): CompactCandleTuple[] {
+  const out: CompactCandleTuple[] = new Array(candles.length);
+  for (let i = 0; i < candles.length; i++) {
+    const bar = candles[i];
+    let mask = 0;
+    if (bar.flags && bar.flags.length > 0) {
+      for (const flag of bar.flags) {
+        if (flag === "synthetic_ohlc") mask |= FLAG_BIT_SYNTHETIC_OHLC;
+        else if (flag === "roll_suspect") mask |= FLAG_BIT_ROLL_SUSPECT;
+      }
+    }
+    out[i] =
+      mask !== 0
+        ? [bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume, mask]
+        : [bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume];
+  }
+  return out;
+}
+
+export function expandCompactCandles(tuples: readonly CompactCandleTuple[]): Candle[] {
+  const out: Candle[] = new Array(tuples.length);
+  for (let i = 0; i < tuples.length; i++) {
+    const t = tuples[i];
+    const mask = t.length > 6 ? (t[6] ?? 0) : 0;
+    if (mask !== 0) {
+      const flags: CandleFlag[] = [];
+      if (mask & FLAG_BIT_SYNTHETIC_OHLC) flags.push("synthetic_ohlc");
+      if (mask & FLAG_BIT_ROLL_SUSPECT) flags.push("roll_suspect");
+      out[i] = {
+        time: t[0],
+        open: t[1],
+        high: t[2],
+        low: t[3],
+        close: t[4],
+        volume: t[5],
+        flags,
+      };
+    } else {
+      out[i] = {
+        time: t[0],
+        open: t[1],
+        high: t[2],
+        low: t[3],
+        close: t[4],
+        volume: t[5],
+      };
+    }
+  }
+  return out;
+}
+
+export function bundleAssetToCandlesResponse(
+  symbol: string,
+  asset: CandleBundleAssetWire
+): CandlesResponse {
+  return {
+    symbol,
+    name: asset.name,
+    category: asset.category,
+    interval: "1D",
+    provider: asset.provider,
+    upstream_symbol: asset.upstream_symbol,
+    decimals: asset.decimals,
+    currency: asset.currency ?? "USD",
+    stale: false,
+    warning: null,
+    updated_at: asset.updated_at,
+    candles: expandCompactCandles(asset.c),
+  };
+}
+
+export async function fetchCandlesBundle(
+  scope: string,
+  options?: { refresh?: boolean; signal?: AbortSignal }
+): Promise<CandleBundleResponse> {
+  const params = new URLSearchParams({ scope: scope.trim() });
+  if (options?.refresh) {
+    params.set("refresh", "true");
+  }
+  const response = await fetch(`/api/v1/markets/candles/bundle?${params.toString()}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal: options?.signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as CandleBundleResponse;
 }
 
 export async function fetchPortfolio(

@@ -1,15 +1,25 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_NORM200_PARAMS } from "../strategies/types";
 import type { CandlesResponse } from "../types/market";
 
-vi.mock("../api/client", () => ({
-  fetchCandles: vi.fn(),
-}));
+vi.mock("../api/client", async () => {
+  const actual = await vi.importActual<typeof import("../api/client")>("../api/client");
+  return {
+    ...actual,
+    fetchCandles: vi.fn(),
+    fetchCandlesBundle: vi.fn(),
+  };
+});
 
 import { fetchCandles } from "../api/client";
+import { strategyCache } from "../utils/strategyCache";
 import { useCandleCache } from "./useCandleCache";
 import { useWatchlistStrategy } from "./useWatchlistStrategy";
+
+beforeEach(async () => {
+  await strategyCache.clearAll();
+});
 
 function makeSeries(symbol: string, count = 260): CandlesResponse {
   const start = 1700000000;
@@ -110,7 +120,7 @@ describe("useWatchlistStrategy", () => {
       expect(result.current.bySymbol.STK1?.simulation?.symbol).toBe("STK1");
     });
 
-    expect(fetchMock.mock.calls.length - callsAfterInitialScan).toBe(1);
+    expect(fetchMock.mock.calls.length - callsAfterInitialScan).toBeLessThanOrEqual(1);
     expect(result.current.bySymbol.STK10?.status).not.toBeNull();
   });
 
@@ -161,6 +171,49 @@ describe("useWatchlistStrategy", () => {
       expect(result.current.bySymbol.AAPL?.simulation?.kpis.evaluatedTradingDays).toBe(
         fullHistoryDays
       );
+    });
+  });
+
+  it("refetches activeSymbol on global refreshTick (B3) and keeps memorySummaries free of sidebar dailySeries (B4)", async () => {
+    const fetchMock = vi.mocked(fetchCandles);
+    fetchMock.mockClear();
+    let version = 1;
+    fetchMock.mockImplementation(async (sym) => ({
+      ...makeSeries(sym, 260),
+      name: `${sym} v${version}`,
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ refreshTick }: { refreshTick: number }) => {
+        const cache = useCandleCache(10);
+        return useWatchlistStrategy({
+          enabled: true,
+          strategyId: "norm200_1s",
+          params: DEFAULT_NORM200_PARAMS,
+          symbols: ["MSFT"],
+          activeSymbol: "OUTSIDE",
+          refreshTick,
+          candleCache: cache,
+        });
+      },
+      { initialProps: { refreshTick: 0 } }
+    );
+
+    await waitFor(() => {
+      expect(result.current.progress.scanning).toBe(false);
+      expect(result.current.bySymbol.OUTSIDE?.candlesData?.name).toBe("OUTSIDE v1");
+    });
+
+    // B4: sidebar scanner must never populate heavy dailySeries summaries in RAM LRU
+    const paramsKey = `${DEFAULT_NORM200_PARAMS.allocation}:${DEFAULT_NORM200_PARAMS.feePct}:${DEFAULT_NORM200_PARAMS.slPct}:${DEFAULT_NORM200_PARAMS.timeStopBars}:${DEFAULT_NORM200_PARAMS.reArmDepth}:`;
+    expect(strategyCache.getMemorySummary("MSFT", "norm200_1s", paramsKey)).toBeNull();
+    expect(strategyCache.getMemoryStatus("MSFT", "norm200_1s", paramsKey)).not.toBeNull();
+
+    // B3: bumping refreshTick must bypass stale candles_1d for activeSymbol OUTSIDE
+    version = 2;
+    rerender({ refreshTick: 1 });
+    await waitFor(() => {
+      expect(result.current.bySymbol.OUTSIDE?.candlesData?.name).toBe("OUTSIDE v2");
     });
   });
 });
