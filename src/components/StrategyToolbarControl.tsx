@@ -805,16 +805,7 @@ export function StrategyToolbarControl({
                   onChange={(e) => onUpdateLayers({ showSlLines: e.target.checked })}
                   className="rounded border-slate-300 dark:border-slate-600 text-cyan-600"
                 />
-                <span>SL Step-Lines</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={layers.showGuides}
-                  onChange={(e) => onUpdateLayers({ showGuides: e.target.checked })}
-                  className="rounded border-slate-300 dark:border-slate-600 text-cyan-600"
-                />
-                <span>+7d/+14d Guides</span>
+                <span>SL Lines</span>
               </label>
             </div>
           </div>

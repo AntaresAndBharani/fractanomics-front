@@ -17,7 +17,6 @@ import {
   type BuyHoldProfitBenchmark,
   type ExecutionLeg,
   type Norm200StrategyParams,
-  type ScheduledExitProjection,
   type SimulateOptions,
   type StrategyChartEvent,
   type StrategyDailyPoint,
@@ -29,23 +28,7 @@ import {
 } from "./types";
 
 const DAY_SECONDS = 86_400;
-const TP2_OFFSET_DAYS = 7;
-const TP3_OFFSET_DAYS = 14;
 const MA_SPEED_AVG_PERIOD = 20;
-const SHORT_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
 
 interface PendingSignal {
   signalBarIndex: number;
@@ -62,6 +45,14 @@ interface AwaitingSpeedSetup {
   crossTime: number;
   crossIsoDate: string;
   touchedUpper1s: boolean;
+  crossBarFlags: CandleFlag[];
+}
+
+interface AwaitingExitSpeedSetup {
+  crossBarIndex: number;
+  crossTime: number;
+  crossIsoDate: string;
+  touchedLower1s: boolean;
   crossBarFlags: CandleFlag[];
 }
 
@@ -85,17 +76,6 @@ interface InternalCohort {
   stopPhase: TradeCohort["stopPhase"];
   overlappingCountAtEntry: number;
   overlapsAnyOther: boolean;
-  tp1Time: number | null;
-  tp1IsoDate: string | null;
-  tp1BarIndex: number | null;
-  tp2TargetTime: number | null;
-  tp2TargetIsoDate: string | null;
-  tp2Time: number | null;
-  tp2IsoDate: string | null;
-  tp3TargetTime: number | null;
-  tp3TargetIsoDate: string | null;
-  tp3Time: number | null;
-  tp3IsoDate: string | null;
   exitTime: number | null;
   exitIsoDate: string | null;
   exitBarIndex: number | null;
@@ -103,22 +83,12 @@ interface InternalCohort {
   totalFeesDollars: number;
   flagsSet: Set<CandleFlag>;
   legs: ExecutionLeg[];
-  pendingTp1: PendingSignal | null;
+  pendingExit: PendingSignal | null;
   pendingTimeStop: PendingSignal | null;
 }
 
 function floorUtcDay(epochSeconds: number): number {
   return Math.floor(epochSeconds / DAY_SECONDS) * DAY_SECONDS;
-}
-
-function formatShortIsoDate(isoDate: string): string {
-  const parts = isoDate.split("-");
-  if (parts.length !== 3) return isoDate;
-  const monthIdx = Number(parts[1]) - 1;
-  const mon = SHORT_MONTHS[monthIdx];
-  const day = Number(parts[2]);
-  if (!mon || !Number.isFinite(day)) return isoDate;
-  return `${mon} ${day}`;
 }
 
 function sanitizeFlags(raw: readonly CandleFlag[] | undefined): CandleFlag[] {
@@ -221,8 +191,7 @@ function emptyKpis(): StrategyKpis {
     openCohorts: 0,
     closedCohorts: 0,
     overlappingCohorts: 0,
-    fullTpCount: 0,
-    breakevenStopCount: 0,
+    tpExitCount: 0,
     timeStopCount: 0,
     initialSlCount: 0,
     profitableClosedCount: 0,
@@ -413,57 +382,6 @@ function buildCohortView(
     c.entryAllocation > 0 ? (totalPnlDollars / c.entryAllocation) * 100 : 0;
 
   const legs: ExecutionLeg[] = c.legs.map((leg) => ({ ...leg }));
-  if (c.status === "open_post_tp1") {
-    if (c.tp2Time === null && c.tp2TargetTime !== null && c.tp2TargetIsoDate) {
-      legs.push({
-        id: `${c.id}-tp2-sched`,
-        type: "tp2",
-        status: "scheduled",
-        label: "TP2 (25%)",
-        triggerReason: "+7 Calendar Days",
-        signalTime: c.tp1Time,
-        signalIsoDate: c.tp1IsoDate,
-        targetTime: c.tp2TargetTime,
-        targetIsoDate: c.tp2TargetIsoDate,
-        execTime: null,
-        execIsoDate: null,
-        price: null,
-        qty: c.initialQty * 0.25,
-        pctOfInitial: 25,
-        feeDollars: 0,
-        grossPnlDollars: null,
-        netPnlDollars: null,
-        returnPct: null,
-        barFlags: [],
-        note: `Scheduled: ${c.tp2TargetIsoDate} (first close on/after target)`,
-      });
-    }
-    if (c.tp3Time === null && c.tp3TargetTime !== null && c.tp3TargetIsoDate) {
-      legs.push({
-        id: `${c.id}-tp3-sched`,
-        type: "tp3",
-        status: "scheduled",
-        label: "TP3 (25%)",
-        triggerReason: "+14 Calendar Days",
-        signalTime: c.tp1Time,
-        signalIsoDate: c.tp1IsoDate,
-        targetTime: c.tp3TargetTime,
-        targetIsoDate: c.tp3TargetIsoDate,
-        execTime: null,
-        execIsoDate: null,
-        price: null,
-        qty: c.initialQty * 0.25,
-        pctOfInitial: 25,
-        feeDollars: 0,
-        grossPnlDollars: null,
-        netPnlDollars: null,
-        returnPct: null,
-        barFlags: [],
-        note: `Scheduled: ${c.tp3TargetIsoDate} (first close on/after target)`,
-      });
-    }
-  }
-
   const flaggedReasons = [...c.flagsSet];
 
   return {
@@ -486,17 +404,6 @@ function buildCohortView(
     stopPhase: c.stopPhase,
     overlappingCountAtEntry: c.overlappingCountAtEntry,
     overlapsAnyOther: c.overlapsAnyOther,
-    tp1Time: c.tp1Time,
-    tp1IsoDate: c.tp1IsoDate,
-    tp1BarIndex: c.tp1BarIndex,
-    tp2TargetTime: c.tp2TargetTime,
-    tp2TargetIsoDate: c.tp2TargetIsoDate,
-    tp2Time: c.tp2Time,
-    tp2IsoDate: c.tp2IsoDate,
-    tp3TargetTime: c.tp3TargetTime,
-    tp3TargetIsoDate: c.tp3TargetIsoDate,
-    tp3Time: c.tp3Time,
-    tp3IsoDate: c.tp3IsoDate,
     exitTime: c.exitTime,
     exitIsoDate: c.exitIsoDate,
     exitBarIndex: c.exitBarIndex,
@@ -592,7 +499,6 @@ export function simulateNorm200MeanReversion(
       cohorts: [],
       events: [],
       normCrossovers: [],
-      scheduledProjections: [],
       kpis: emptyKpis(),
       status: {
         strategyId: "norm200_1s",
@@ -603,11 +509,10 @@ export function simulateNorm200MeanReversion(
         latestZScore,
         armed: false,
         awaitingSpeed: false,
+        awaitingExitSpeed: false,
         entryPendingNextOpen: false,
-        tp1PendingNextOpen: false,
+        exitPendingNextOpen: false,
         openCohortCount: 0,
-        nextScheduledExitIsoDate: null,
-        nextScheduledExitKind: null,
         openUnrealizedPnlDollars: 0,
       },
     };
@@ -669,7 +574,6 @@ export function simulateNorm200MeanReversion(
       cohorts: [],
       events: [],
       normCrossovers: [],
-      scheduledProjections: [],
       kpis: emptyKpis(),
       status: {
         strategyId: "norm200_1s",
@@ -680,11 +584,10 @@ export function simulateNorm200MeanReversion(
         latestZScore: null,
         armed: false,
         awaitingSpeed: false,
+        awaitingExitSpeed: false,
         entryPendingNextOpen: false,
-        tp1PendingNextOpen: false,
+        exitPendingNextOpen: false,
         openCohortCount: 0,
-        nextScheduledExitIsoDate: null,
-        nextScheduledExitKind: null,
         openUnrealizedPnlDollars: 0,
       },
       ...(options.includeDailySeries ? { dailySeries: [] } : {}),
@@ -704,6 +607,7 @@ export function simulateNorm200MeanReversion(
 
   let armed = true;
   let awaitingSpeed: AwaitingSpeedSetup | null = null;
+  let awaitingExitSpeed: AwaitingExitSpeedSetup | null = null;
   let pendingEntry: PendingSignal | null = null;
   let nextCohortNum = 1;
   let maxConcurrentCohorts = 0;
@@ -719,14 +623,11 @@ export function simulateNorm200MeanReversion(
     reason: string,
     canceledAtIso: string
   ): string => {
-    const canceled: string[] = [];
-    if (cohort.tp1Time === null) canceled.push("TP1 (50%)");
-    if (cohort.tp2Time === null) canceled.push("TP2 (+7d 25%)");
-    if (cohort.tp3Time === null) canceled.push("TP3 (+14d 25%)");
-    cohort.pendingTp1 = null;
+    const hadPendingExit = cohort.pendingExit !== null;
+    cohort.pendingExit = null;
     cohort.pendingTimeStop = null;
-    if (canceled.length === 0) return "";
-    return `${reason} on ${canceledAtIso}; canceled ${canceled.join(", ")}`;
+    if (!hadPendingExit) return "";
+    return `${reason} on ${canceledAtIso}; canceled pending exit`;
   };
 
   const liquidateRemainingCohorts = (
@@ -824,18 +725,16 @@ export function simulateNorm200MeanReversion(
     }
     let barHadExposure = openCohorts.length > 0;
 
-    // 1. Existing open cohorts: check intrabar Stop-Loss FIRST (SL beats TP)
+    // 1. Existing open cohorts: check intrabar Initial Stop-Loss FIRST (SL beats Exit)
     for (let idx = openCohorts.length - 1; idx >= 0; idx--) {
       const cohort = openCohorts[idx];
       if (bar.low <= cohort.activeStopPrice) {
-        const isInitial = cohort.stopPhase === "initial";
         const fillPrice = Math.min(bar.open, cohort.activeStopPrice);
         const sellQty = cohort.remainingQty;
         const pctClosed = cohort.remainingPct;
         const grossProceeds = sellQty * fillPrice;
         const exitFee = grossProceeds * feeRate;
         const grossPnl = (fillPrice - cohort.entryPrice) * sellQty;
-        const legType = isInitial ? "sl_initial" : "sl_breakeven";
 
         for (const f of barFlags) cohort.flagsSet.add(f);
         cohort.grossRealizedDollars += grossPnl;
@@ -845,7 +744,7 @@ export function simulateNorm200MeanReversion(
 
         const cancelNote = cancelUnfilledTranches(
           cohort,
-          isInitial ? "Initial SL hit" : "Breakeven SL hit",
+          "Initial SL hit",
           barIso
         );
         const gapNote =
@@ -854,13 +753,11 @@ export function simulateNorm200MeanReversion(
             : `Triggered at stop ${fillPrice.toFixed(2)}`;
 
         cohort.legs.push({
-          id: `${cohort.id}-${legType}`,
-          type: legType,
+          id: `${cohort.id}-sl_initial`,
+          type: "sl_initial",
           status: "executed",
-          label: isInitial ? `SL EXIT (${pctClosed}%)` : `BE STOP (${pctClosed}%)`,
-          triggerReason: isInitial
-            ? `Low <= Initial SL (-${params.slPct}%)`
-            : "Low <= Breakeven SL (Entry)",
+          label: `SL EXIT (${pctClosed}%)`,
+          triggerReason: `Low <= Initial SL (-${params.slPct}%)`,
           signalTime: null,
           signalIsoDate: null,
           targetTime: bar.time,
@@ -883,7 +780,7 @@ export function simulateNorm200MeanReversion(
 
         events.push({
           cohortId: cohort.id,
-          kind: legType,
+          kind: "sl_initial",
           time: bar.time,
           isoDate: barIso,
           barIndex: i,
@@ -898,7 +795,7 @@ export function simulateNorm200MeanReversion(
         cohort.remainingQty = 0;
         cohort.remainingPct = 0;
         cohort.stopPhase = "closed";
-        cohort.status = isInitial ? "closed_sl" : "closed_breakeven";
+        cohort.status = "closed_sl";
         cohort.exitTime = bar.time;
         cohort.exitIsoDate = barIso;
         cohort.exitBarIndex = i;
@@ -909,7 +806,7 @@ export function simulateNorm200MeanReversion(
     // 2a. Pending Time Stops from bar i - 1 (filled at bar.open)
     for (let idx = openCohorts.length - 1; idx >= 0; idx--) {
       const cohort = openCohorts[idx];
-      if (cohort.status !== "open_pre_tp1" || !cohort.pendingTimeStop) continue;
+      if (cohort.status !== "open" || !cohort.pendingTimeStop) continue;
       const sig = cohort.pendingTimeStop;
       const fillPrice = bar.open;
       const sellQty = cohort.remainingQty;
@@ -926,7 +823,7 @@ export function simulateNorm200MeanReversion(
 
       const cancelNote = cancelUnfilledTranches(
         cohort,
-        `Time stop (${params.timeStopBars} bars without TP1)`,
+        `Time stop (${params.timeStopBars} bars without exit)`,
         barIso
       );
 
@@ -935,7 +832,7 @@ export function simulateNorm200MeanReversion(
         type: "time_stop",
         status: "executed",
         label: "TIME STOP (100%)",
-        triggerReason: `${params.timeStopBars} Trading Bars without TP1`,
+        triggerReason: `${params.timeStopBars} Trading Bars without Exit`,
         signalTime: sig.signalTime,
         signalIsoDate: sig.signalIsoDate,
         targetTime: bar.time,
@@ -953,7 +850,7 @@ export function simulateNorm200MeanReversion(
             ? ((fillPrice - cohort.entryPrice) / cohort.entryPrice) * 100
             : 0,
         barFlags,
-        note: `Filled at Open[i+1]; ${cancelNote}`,
+        note: cancelNote ? `Filled at Open[i+1]; ${cancelNote}` : "Filled at Open[i+1]",
       });
 
       events.push({
@@ -981,19 +878,17 @@ export function simulateNorm200MeanReversion(
       openCohorts.splice(idx, 1);
     }
 
-    // 2b. Pending TP1 (+1σ cross up) from bar i - 1 (sell 50% at bar.open; SL -> Entry effective i + 1)
-    for (const cohort of openCohorts) {
-      if (cohort.status !== "open_pre_tp1" || !cohort.pendingTp1) continue;
-      const sig = cohort.pendingTp1;
+    // 2b. Pending Mirror Exit (+1σ cross-down + Speed200 < Avg20) from bar i - 1 (sell 100% at bar.open)
+    for (let idx = openCohorts.length - 1; idx >= 0; idx--) {
+      const cohort = openCohorts[idx];
+      if (cohort.status !== "open" || !cohort.pendingExit) continue;
+      const sig = cohort.pendingExit;
       const fillPrice = bar.open;
-      const sellQty = cohort.initialQty * 0.5;
+      const sellQty = cohort.remainingQty;
+      const pctClosed = cohort.remainingPct;
       const grossProceeds = sellQty * fillPrice;
       const exitFee = grossProceeds * feeRate;
       const grossPnl = (fillPrice - cohort.entryPrice) * sellQty;
-      const tp2TargetTime = bar.time + TP2_OFFSET_DAYS * DAY_SECONDS;
-      const tp3TargetTime = bar.time + TP3_OFFSET_DAYS * DAY_SECONDS;
-      const tp2TargetIso = epochSecondsToIsoDate(tp2TargetTime);
-      const tp3TargetIso = epochSecondsToIsoDate(tp3TargetTime);
 
       for (const f of barFlags) cohort.flagsSet.add(f);
       for (const f of sig.barFlags) cohort.flagsSet.add(f);
@@ -1003,11 +898,14 @@ export function simulateNorm200MeanReversion(
       totalFeesPaid += exitFee;
 
       cohort.legs.push({
-        id: `${cohort.id}-tp1`,
-        type: "tp1",
+        id: `${cohort.id}-tp`,
+        type: "tp",
         status: "executed",
-        label: "TP1 (50%)",
-        triggerReason: `+1σ Cross Up (z=${sig.zScore.toFixed(2)}σ on ${sig.signalIsoDate})`,
+        label: "TP EXIT (100%)",
+        triggerReason:
+          sig.crossIsoDate && sig.crossIsoDate !== sig.signalIsoDate
+            ? `+1σ Cross (${sig.crossIsoDate}) -> Speed200 < Avg20 (z=${sig.zScore.toFixed(2)}σ on ${sig.signalIsoDate})`
+            : `+1σ Cross Down + Speed200 < Avg20 (z=${sig.zScore.toFixed(2)}σ on ${sig.signalIsoDate})`,
         signalTime: sig.signalTime,
         signalIsoDate: sig.signalIsoDate,
         targetTime: bar.time,
@@ -1016,7 +914,7 @@ export function simulateNorm200MeanReversion(
         execIsoDate: barIso,
         price: fillPrice,
         qty: sellQty,
-        pctOfInitial: 50,
+        pctOfInitial: pctClosed,
         feeDollars: exitFee,
         grossPnlDollars: grossPnl,
         netPnlDollars: grossPnl - exitFee,
@@ -1025,12 +923,12 @@ export function simulateNorm200MeanReversion(
             ? ((fillPrice - cohort.entryPrice) / cohort.entryPrice) * 100
             : 0,
         barFlags,
-        note: `Filled at Open[i+1]; SL moved to Entry (${cohort.entryPrice.toFixed(2)}) next bar; TP2 ${tp2TargetIso}, TP3 ${tp3TargetIso}`,
+        note: "Filled at Open[i+1]; 100% mirror exit",
       });
 
       events.push({
         cohortId: cohort.id,
-        kind: "tp1",
+        kind: "tp",
         time: bar.time,
         isoDate: barIso,
         barIndex: i,
@@ -1042,19 +940,15 @@ export function simulateNorm200MeanReversion(
         barFlags,
       });
 
-      cohort.pendingTp1 = null;
-      cohort.status = "open_post_tp1";
-      cohort.remainingQty = cohort.initialQty - sellQty;
-      cohort.remainingPct = 50;
-      cohort.tp1Time = bar.time;
-      cohort.tp1IsoDate = barIso;
-      cohort.tp1BarIndex = i;
-      cohort.tp2TargetTime = tp2TargetTime;
-      cohort.tp2TargetIsoDate = tp2TargetIso;
-      cohort.tp3TargetTime = tp3TargetTime;
-      cohort.tp3TargetIsoDate = tp3TargetIso;
-      cohort.activeStopPrice = cohort.entryPrice;
-      cohort.stopPhase = "breakeven";
+      cohort.pendingExit = null;
+      cohort.remainingQty = 0;
+      cohort.remainingPct = 0;
+      cohort.stopPhase = "closed";
+      cohort.status = "closed_tp";
+      cohort.exitTime = bar.time;
+      cohort.exitIsoDate = barIso;
+      cohort.exitBarIndex = i;
+      openCohorts.splice(idx, 1);
     }
 
     // 2c. Pending Entry from bar i - 1 (filled at bar.open)
@@ -1083,7 +977,7 @@ export function simulateNorm200MeanReversion(
       const cohort: InternalCohort = {
         id,
         cohortNumber: nextCohortNum++,
-        status: "open_pre_tp1",
+        status: "open",
         entrySignalTime: sig.signalTime,
         entrySignalIsoDate: sig.signalIsoDate,
         entrySignalBarIndex: sig.signalBarIndex,
@@ -1100,17 +994,6 @@ export function simulateNorm200MeanReversion(
         stopPhase: "initial",
         overlappingCountAtEntry,
         overlapsAnyOther: overlapsExisting,
-        tp1Time: null,
-        tp1IsoDate: null,
-        tp1BarIndex: null,
-        tp2TargetTime: null,
-        tp2TargetIsoDate: null,
-        tp2Time: null,
-        tp2IsoDate: null,
-        tp3TargetTime: null,
-        tp3TargetIsoDate: null,
-        tp3Time: null,
-        tp3IsoDate: null,
         exitTime: null,
         exitIsoDate: null,
         exitBarIndex: null,
@@ -1144,7 +1027,7 @@ export function simulateNorm200MeanReversion(
             note: `Filled at Open[i+1]; Initial SL ${initialStopPrice.toFixed(2)} (-${params.slPct}%)`,
           },
         ],
-        pendingTp1: null,
+        pendingExit: null,
         pendingTimeStop: null,
       };
       totalFeesPaid += entryFee;
@@ -1224,163 +1107,24 @@ export function simulateNorm200MeanReversion(
       }
     }
 
-    // 3. Time-scheduled exits (TP2 +7d and TP3 +14d at bar.close) for open_post_tp1 cohorts
-    for (let idx = openCohorts.length - 1; idx >= 0; idx--) {
-      const cohort = openCohorts[idx];
-      if (cohort.status !== "open_post_tp1") continue;
-
-      if (
-        cohort.tp2Time === null &&
-        cohort.tp2TargetTime !== null &&
-        cohort.tp2TargetIsoDate !== null &&
-        bar.time >= cohort.tp2TargetTime
-      ) {
-        const sellQty = cohort.initialQty * 0.25;
-        const fillPrice = bar.close;
-        const grossProceeds = sellQty * fillPrice;
-        const exitFee = grossProceeds * feeRate;
-        const grossPnl = (fillPrice - cohort.entryPrice) * sellQty;
-        const rolledNote =
-          bar.time > cohort.tp2TargetTime
-            ? `Weekend/holiday roll (${cohort.tp2TargetIsoDate} -> ${barIso})`
-            : "Exact +7d calendar close fill";
-
-        for (const f of barFlags) cohort.flagsSet.add(f);
-        cohort.grossRealizedDollars += grossPnl;
-        cohort.totalFeesDollars += exitFee;
-        realizedGrossTotal += grossPnl;
-        totalFeesPaid += exitFee;
-
-        cohort.legs.push({
-          id: `${cohort.id}-tp2`,
-          type: "tp2",
-          status: "executed",
-          label: "TP2 (25%)",
-          triggerReason: "+7 Calendar Days after TP1",
-          signalTime: cohort.tp1Time,
-          signalIsoDate: cohort.tp1IsoDate,
-          targetTime: cohort.tp2TargetTime,
-          targetIsoDate: cohort.tp2TargetIsoDate,
-          execTime: bar.time,
-          execIsoDate: barIso,
-          price: fillPrice,
-          qty: sellQty,
-          pctOfInitial: 25,
-          feeDollars: exitFee,
-          grossPnlDollars: grossPnl,
-          netPnlDollars: grossPnl - exitFee,
-          returnPct:
-            cohort.entryPrice > 0
-              ? ((fillPrice - cohort.entryPrice) / cohort.entryPrice) * 100
-              : 0,
-          barFlags,
-          note: rolledNote,
-        });
-        events.push({
-          cohortId: cohort.id,
-          kind: "tp2",
-          time: bar.time,
-          isoDate: barIso,
-          barIndex: i,
-          price: fillPrice,
-          signalTime: cohort.tp1Time,
-          signalIsoDate: cohort.tp1IsoDate,
-          normValue: null,
-          zScore: null,
-          barFlags,
-        });
-        cohort.tp2Time = bar.time;
-        cohort.tp2IsoDate = barIso;
-        cohort.remainingQty -= sellQty;
-        cohort.remainingPct = 25;
-      }
-
-      if (
-        cohort.tp3Time === null &&
-        cohort.tp3TargetTime !== null &&
-        cohort.tp3TargetIsoDate !== null &&
-        bar.time >= cohort.tp3TargetTime
-      ) {
-        const sellQty = cohort.remainingQty;
-        const fillPrice = bar.close;
-        const grossProceeds = sellQty * fillPrice;
-        const exitFee = grossProceeds * feeRate;
-        const grossPnl = (fillPrice - cohort.entryPrice) * sellQty;
-        const rolledNote =
-          bar.time > cohort.tp3TargetTime
-            ? `Weekend/holiday roll (${cohort.tp3TargetIsoDate} -> ${barIso})`
-            : "Exact +14d calendar close fill";
-
-        for (const f of barFlags) cohort.flagsSet.add(f);
-        cohort.grossRealizedDollars += grossPnl;
-        cohort.totalFeesDollars += exitFee;
-        realizedGrossTotal += grossPnl;
-        totalFeesPaid += exitFee;
-
-        cohort.legs.push({
-          id: `${cohort.id}-tp3`,
-          type: "tp3",
-          status: "executed",
-          label: "TP3 (25%)",
-          triggerReason: "+14 Calendar Days after TP1",
-          signalTime: cohort.tp1Time,
-          signalIsoDate: cohort.tp1IsoDate,
-          targetTime: cohort.tp3TargetTime,
-          targetIsoDate: cohort.tp3TargetIsoDate,
-          execTime: bar.time,
-          execIsoDate: barIso,
-          price: fillPrice,
-          qty: sellQty,
-          pctOfInitial: 25,
-          feeDollars: exitFee,
-          grossPnlDollars: grossPnl,
-          netPnlDollars: grossPnl - exitFee,
-          returnPct:
-            cohort.entryPrice > 0
-              ? ((fillPrice - cohort.entryPrice) / cohort.entryPrice) * 100
-              : 0,
-          barFlags,
-          note: rolledNote,
-        });
-        events.push({
-          cohortId: cohort.id,
-          kind: "tp3",
-          time: bar.time,
-          isoDate: barIso,
-          barIndex: i,
-          price: fillPrice,
-          signalTime: cohort.tp1Time,
-          signalIsoDate: cohort.tp1IsoDate,
-          normValue: null,
-          zScore: null,
-          barFlags,
-        });
-        cohort.tp3Time = bar.time;
-        cohort.tp3IsoDate = barIso;
-        cohort.remainingQty = 0;
-        cohort.remainingPct = 0;
-        cohort.stopPhase = "closed";
-        cohort.status = "closed_full_tp";
-        cohort.exitTime = bar.time;
-        cohort.exitIsoDate = barIso;
-        cohort.exitBarIndex = i;
-        openCohorts.splice(idx, 1);
-      }
-    }
-
-    // 4. End-of-bar signal evaluation (scheduled for next bar's Open, or flagged as Pending Next Open on last closed bar)
+    // 3. End-of-bar signal evaluation (scheduled for next bar's Open, or flagged as Pending Next Open on last closed bar)
     if (inEvaluationWindow && i > 0 && !isClosingBar) {
       const prevBar = closedCandles[i - 1];
       const prevStat = normBandStats200.byTime.get(prevBar.time);
       const currStat = normBandStats200.byTime.get(bar.time);
       const currSpeed200 = speed200ByTime.get(bar.time);
       const currSpeedAvg20 = speed200Avg20ByTime.get(bar.time);
-      const isSpeedOverAvg20 =
+      const hasFiniteSpeed =
         currSpeed200 !== undefined &&
         currSpeedAvg20 !== undefined &&
         Number.isFinite(currSpeed200) &&
-        Number.isFinite(currSpeedAvg20) &&
-        currSpeed200 > currSpeedAvg20;
+        Number.isFinite(currSpeedAvg20);
+      const isSpeedOverAvg20 = hasFiniteSpeed && currSpeed200 > currSpeedAvg20;
+      const isSpeedUnderAvg20 = hasFiniteSpeed && currSpeed200 < currSpeedAvg20;
+
+      if (openCohorts.length === 0) {
+        awaitingExitSpeed = null;
+      }
 
       if (currStat) {
         if (!armed && currStat.zScore < -params.reArmDepth) {
@@ -1419,6 +1163,41 @@ export function simulateNorm200MeanReversion(
           }
         }
 
+        if (awaitingExitSpeed !== null) {
+          if (openCohorts.length === 0) {
+            awaitingExitSpeed = null;
+          } else if (currStat.zScore > 1) {
+            // Invalidated by closing back above +1σ before Speed200 < Avg20.
+            awaitingExitSpeed = null;
+          } else if (awaitingExitSpeed.touchedLower1s && currStat.zScore > -1) {
+            // Invalidated by touching <= -1σ before Speed200 < Avg20 and then bouncing above -1σ.
+            awaitingExitSpeed = null;
+          } else {
+            if (currStat.zScore <= -1) {
+              awaitingExitSpeed.touchedLower1s = true;
+            }
+            if (isSpeedUnderAvg20) {
+              const mergedFlags = Array.from(
+                new Set<CandleFlag>([...awaitingExitSpeed.crossBarFlags, ...barFlags])
+              );
+              for (const cohort of openCohorts) {
+                if (cohort.status === "open") {
+                  cohort.pendingExit = {
+                    signalBarIndex: i,
+                    signalTime: bar.time,
+                    signalIsoDate: barIso,
+                    crossIsoDate: awaitingExitSpeed.crossIsoDate,
+                    normValue: currStat.value,
+                    zScore: currStat.zScore,
+                    barFlags: mergedFlags,
+                  };
+                }
+              }
+              awaitingExitSpeed = null;
+            }
+          }
+        }
+
         if (prevStat) {
           if (prevStat.zScore < -1 && currStat.zScore >= -1) {
             let triggeredEntry = false;
@@ -1453,43 +1232,57 @@ export function simulateNorm200MeanReversion(
               value: currStat.value,
               zScore: currStat.zScore,
               triggeredEntry,
-              triggeredTp1: false,
+              triggeredExit: false,
             });
           }
 
-          if (prevStat.zScore < 1 && currStat.zScore >= 1) {
-            let triggeredAnyTp1 = false;
-            for (const cohort of openCohorts) {
-              if (cohort.status === "open_pre_tp1") {
-                cohort.pendingTp1 = {
-                  signalBarIndex: i,
-                  signalTime: bar.time,
-                  signalIsoDate: barIso,
-                  normValue: currStat.value,
-                  zScore: currStat.zScore,
-                  barFlags,
+          if (prevStat.zScore > 1 && currStat.zScore <= 1) {
+            let triggeredExit = false;
+            if (openCohorts.length > 0) {
+              if (isSpeedUnderAvg20) {
+                for (const cohort of openCohorts) {
+                  if (cohort.status === "open") {
+                    cohort.pendingExit = {
+                      signalBarIndex: i,
+                      signalTime: bar.time,
+                      signalIsoDate: barIso,
+                      crossIsoDate: barIso,
+                      normValue: currStat.value,
+                      zScore: currStat.zScore,
+                      barFlags,
+                    };
+                    triggeredExit = true;
+                  }
+                }
+                awaitingExitSpeed = null;
+              } else {
+                awaitingExitSpeed = {
+                  crossBarIndex: i,
+                  crossTime: bar.time,
+                  crossIsoDate: barIso,
+                  touchedLower1s: currStat.zScore <= -1,
+                  crossBarFlags: [...barFlags],
                 };
-                triggeredAnyTp1 = true;
               }
             }
             normCrossovers.push({
-              kind: "cross_up_upper_1s",
+              kind: "cross_down_upper_1s",
               time: bar.time,
               isoDate: barIso,
               value: currStat.value,
               zScore: currStat.zScore,
               triggeredEntry: false,
-              triggeredTp1: triggeredAnyTp1,
+              triggeredExit,
             });
           }
         }
       }
 
-      // Check time-stop on any open_pre_tp1 cohort not already triggering TP1
+      // Check time-stop on any open cohort not already triggering mirror exit
       for (const cohort of openCohorts) {
         if (
-          cohort.status === "open_pre_tp1" &&
-          !cohort.pendingTp1 &&
+          cohort.status === "open" &&
+          !cohort.pendingExit &&
           i - cohort.entryBarIndex >= params.timeStopBars
         ) {
           cohort.pendingTimeStop = {
@@ -1507,8 +1300,9 @@ export function simulateNorm200MeanReversion(
     if (isClosingBar) {
       pendingEntry = null;
       awaitingSpeed = null;
+      awaitingExitSpeed = null;
       for (const cohort of openCohorts) {
-        cohort.pendingTp1 = null;
+        cohort.pendingExit = null;
         cohort.pendingTimeStop = null;
       }
       if (openCohorts.length > 0 && bar.close > 0) {
@@ -1524,7 +1318,7 @@ export function simulateNorm200MeanReversion(
       }
     }
 
-    // 5. Mark-to-market daily exposure & drawdown tracking
+    // 4. Mark-to-market daily exposure & drawdown tracking
     if (inEvaluationWindow) {
       if (barHadExposure || openCohorts.length > 0) {
         exposureDays++;
@@ -1564,8 +1358,9 @@ export function simulateNorm200MeanReversion(
   if (liquidateOnWindowEnd && windowEndEpoch !== null && windowEndIso !== null) {
     pendingEntry = null;
     awaitingSpeed = null;
+    awaitingExitSpeed = null;
     for (const cohort of openCohorts) {
-      cohort.pendingTp1 = null;
+      cohort.pendingExit = null;
       cohort.pendingTimeStop = null;
     }
     if (hasLiquidationOverride && openCohorts.length > 0) {
@@ -1615,53 +1410,11 @@ export function simulateNorm200MeanReversion(
   const cohorts = allCohorts.map((c) => buildCohortView(c, lastBar.close));
   const flaggedCohortCount = cohorts.filter((c) => c.hasFlaggedBar).length;
 
-  const scheduledProjections: ScheduledExitProjection[] = [];
-  let nextScheduledExitTime: number | null = null;
-  let nextScheduledExitIsoDate: string | null = null;
-  let nextScheduledExitKind: "tp2" | "tp3" | null = null;
-
-  for (const c of cohorts) {
-    if (c.status !== "open_post_tp1") continue;
-    if (c.tp2Time === null && c.tp2TargetTime !== null && c.tp2TargetIsoDate) {
-      scheduledProjections.push({
-        cohortId: c.id,
-        kind: "tp2",
-        targetTime: c.tp2TargetTime,
-        targetIsoDate: c.tp2TargetIsoDate,
-        pctOfInitial: 25,
-      });
-      if (nextScheduledExitTime === null || c.tp2TargetTime < nextScheduledExitTime) {
-        nextScheduledExitTime = c.tp2TargetTime;
-        nextScheduledExitIsoDate = c.tp2TargetIsoDate;
-        nextScheduledExitKind = "tp2";
-      }
-    }
-    if (c.tp3Time === null && c.tp3TargetTime !== null && c.tp3TargetIsoDate) {
-      scheduledProjections.push({
-        cohortId: c.id,
-        kind: "tp3",
-        targetTime: c.tp3TargetTime,
-        targetIsoDate: c.tp3TargetIsoDate,
-        pctOfInitial: 25,
-      });
-      if (nextScheduledExitTime === null || c.tp3TargetTime < nextScheduledExitTime) {
-        nextScheduledExitTime = c.tp3TargetTime;
-        nextScheduledExitIsoDate = c.tp3TargetIsoDate;
-        nextScheduledExitKind = "tp3";
-      }
-    }
-  }
-
   // Aggregate KPIs
-  const closedList = cohorts.filter(
-    (c) => c.status !== "open_pre_tp1" && c.status !== "open_post_tp1"
-  );
-  const openList = cohorts.filter(
-    (c) => c.status === "open_pre_tp1" || c.status === "open_post_tp1"
-  );
+  const closedList = cohorts.filter((c) => c.status !== "open");
+  const openList = cohorts.filter((c) => c.status === "open");
 
-  let fullTpCount = 0;
-  let breakevenStopCount = 0;
+  let tpExitCount = 0;
   let timeStopCount = 0;
   let initialSlCount = 0;
   let profitableClosedCount = 0;
@@ -1669,8 +1422,7 @@ export function simulateNorm200MeanReversion(
   let grossLossDollars = 0;
 
   for (const c of closedList) {
-    if (c.status === "closed_full_tp") fullTpCount++;
-    else if (c.status === "closed_breakeven") breakevenStopCount++;
+    if (c.status === "closed_tp") tpExitCount++;
     else if (c.status === "closed_time_stop") timeStopCount++;
     else if (c.status === "closed_sl") initialSlCount++;
 
@@ -1725,8 +1477,9 @@ export function simulateNorm200MeanReversion(
 
   // Live Status on last closed daily bar
   const entryPendingNextOpen = pendingEntry !== null;
-  const tp1PendingNextOpen = openCohorts.some((c) => c.pendingTp1 !== null);
+  const exitPendingNextOpen = openCohorts.some((c) => c.pendingExit !== null);
   const awaitingSpeedConfirmation = awaitingSpeed !== null;
+  const awaitingExitSpeedConfirmation = awaitingExitSpeed !== null && openList.length > 0;
   const latestZScore = lastStat?.zScore ?? null;
   const latestNorm200 = lastStat?.value ?? null;
 
@@ -1737,14 +1490,14 @@ export function simulateNorm200MeanReversion(
     statusLabel = "ENTRY NEXT OPEN";
   } else if (openList.length > 0) {
     statusCode = "open";
-    if (tp1PendingNextOpen) {
-      statusLabel = `OPEN ×${openList.length} • TP1 NEXT OPEN`;
+    if (exitPendingNextOpen) {
+      statusLabel = `OPEN ×${openList.length} • EXIT NEXT OPEN`;
+    } else if (awaitingExitSpeedConfirmation) {
+      statusLabel = `OPEN ×${openList.length} • WAIT EXIT SPD`;
     } else if (awaitingSpeedConfirmation) {
       statusLabel = `OPEN ×${openList.length} • WAIT SPEED`;
-    } else if (nextScheduledExitIsoDate && nextScheduledExitKind) {
-      statusLabel = `OPEN ×${openList.length} • ${nextScheduledExitKind.toUpperCase()} ${formatShortIsoDate(nextScheduledExitIsoDate)}`;
     } else {
-      statusLabel = `OPEN ×${openList.length} (PRE-TP1)`;
+      statusLabel = `OPEN ×${openList.length}`;
     }
   } else if (awaitingSpeedConfirmation) {
     statusCode = "awaiting_speed";
@@ -1768,14 +1521,12 @@ export function simulateNorm200MeanReversion(
     cohorts,
     events,
     normCrossovers,
-    scheduledProjections,
     kpis: {
       totalCohorts: cohorts.length,
       openCohorts: openList.length,
       closedCohorts: closedList.length,
       overlappingCohorts: cohorts.filter((c) => c.overlapsAnyOther).length,
-      fullTpCount,
-      breakevenStopCount,
+      tpExitCount,
       timeStopCount,
       initialSlCount,
       profitableClosedCount,
@@ -1810,11 +1561,10 @@ export function simulateNorm200MeanReversion(
       latestZScore,
       armed,
       awaitingSpeed: awaitingSpeedConfirmation,
+      awaitingExitSpeed: awaitingExitSpeedConfirmation,
       entryPendingNextOpen,
-      tp1PendingNextOpen,
+      exitPendingNextOpen,
       openCohortCount: openList.length,
-      nextScheduledExitIsoDate,
-      nextScheduledExitKind,
       openUnrealizedPnlDollars: unrealizedPnlDollars,
     },
     ...(dailySeries !== null ? { dailySeries } : {}),
@@ -1823,17 +1573,16 @@ export function simulateNorm200MeanReversion(
 
 export const NORM200_MEAN_REVERSION_STRATEGY: StrategyDefinition<Norm200StrategyParams> = {
   id: "norm200_1s",
-  name: "Norm200 ±1σ Staged Mean Reversion",
+  name: "Norm200 ±1σ Mean Reversion",
   shortName: "Norm200 1σ",
   summary:
-    "Long-only 1D mean reversion entering when an armed -1σ cross-up confirms with MA Speed(200) > 20-bar MA (before < -1σ or +1σ → < +1σ invalidation), scaling out 50%/25%/25% with SL → BE at TP1.",
+    "Long-only 1D mean reversion entering 100% on an armed -1σ cross-up confirmed by MA Speed(200) > 20-bar MA, and exiting 100% on the exact mirror: +1σ cross-down confirmed by MA Speed(200) < 20-bar MA.",
   fixedRules: [
     "1D Closed Bars",
     "Next Open Fill",
-    "Speed200 > Avg20",
+    "Entry: -1σ↑ & Speed200 > Avg20",
+    "Exit: 100% (+1σ↓ & Speed200 < Avg20)",
     "Overlap: ON",
-    "TP: 50% (+1σ) • 25% (+7d) • 25% (+14d)",
-    "SL: → BE @ TP1",
   ],
   defaultParams: DEFAULT_NORM200_PARAMS,
   paramFields: [
@@ -1863,7 +1612,7 @@ export const NORM200_MEAN_REVERSION_STRATEGY: StrategyDefinition<Norm200Strategy
       unit: "%",
       ...NORM200_PARAM_LIMITS.slPct,
       defaultValue: DEFAULT_NORM200_PARAMS.slPct,
-      description: "Percentage drop below entry price before TP1 triggers breakeven stop.",
+      description: "Percentage drop below entry price that closes the cohort intrabar.",
     },
     {
       key: "timeStopBars",
@@ -1872,7 +1621,7 @@ export const NORM200_MEAN_REVERSION_STRATEGY: StrategyDefinition<Norm200Strategy
       unit: "bars",
       ...NORM200_PARAM_LIMITS.timeStopBars,
       defaultValue: DEFAULT_NORM200_PARAMS.timeStopBars,
-      description: "Close pre-TP1 cohort at next Open if +1σ is not reached within N 1D bars.",
+      description: "Close open cohort at next Open if the mirror exit does not trigger within N 1D bars.",
     },
     {
       key: "reArmDepth",

@@ -983,7 +983,6 @@ export function MarketChart({
         enabled: Boolean(effectiveSim),
         cohorts: effectiveSim?.cohorts ?? [],
         events: effectiveSim?.events ?? [],
-        scheduledProjections: effectiveSim?.scheduledProjections ?? [],
         candles,
         isoDateByTime,
         lastClosedIsoDate: effectiveSim?.status.lastClosedIsoDate ?? null,

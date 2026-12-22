@@ -38,10 +38,8 @@ describe("watchlistStatsCsv", () => {
         latestZScore: -1.1,
         armed: false,
         entryPendingNextOpen: false,
-        tp1PendingNextOpen: false,
+        exitPendingNextOpen: false,
         openCohortCount: 1,
-        nextScheduledExitIsoDate: null,
-        nextScheduledExitKind: null,
         openUnrealizedPnlDollars: 10,
       },
       kpis: {
@@ -49,8 +47,7 @@ describe("watchlistStatsCsv", () => {
         openCohorts: 1,
         closedCohorts: 1,
         overlappingCohorts: 0,
-        fullTpCount: 1,
-        breakevenStopCount: 0,
+        tpExitCount: 1,
         timeStopCount: 0,
         initialSlCount: 0,
         profitableClosedCount: 1,
@@ -127,6 +124,7 @@ describe("watchlistStatsCsv", () => {
     });
 
     expect(csv).toContain("GLOBAL,total_net_pnl,25");
+    expect(csv).toContain("GLOBAL,win_rate_pct,100,1TP 0TS 0SL");
     expect(csv).toContain("GLOBAL,profit_factor,INF");
     expect(csv).toContain("ASSET,US500,\"'=HYPERLINK(\"\"http://evil\"\")\"");
     expect(csv).toContain("OPEN ×1");

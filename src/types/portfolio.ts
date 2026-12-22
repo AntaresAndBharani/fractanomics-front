@@ -230,7 +230,7 @@ export interface PortfolioChartPoint {
 export interface PortfolioChartMarker {
   time: number;
   isoDate: string;
-  kind: "entry" | "tp1" | "tp2" | "tp3" | "sl" | "time_stop" | "portfolio_exit";
+  kind: "entry" | "tp" | "sl" | "time_stop" | "portfolio_exit";
   symbol: string;
   count: number;
   summary: string;

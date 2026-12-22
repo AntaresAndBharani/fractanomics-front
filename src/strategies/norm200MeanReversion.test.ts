@@ -87,7 +87,7 @@ function getZScores(candles: readonly Candle[]): Map<number, number> {
   return out;
 }
 
-describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
+describe("Norm200 ±1σ Mean Reversion Strategy Engine", () => {
   it("returns insufficient status when closed history is under warmup threshold", () => {
     const short = makeDailyCandlesFromCloses(steadyWarmupPrices(180));
     const sim = simulateNorm200MeanReversion(short, DEFAULT_NORM200_PARAMS, {
@@ -115,20 +115,19 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     expect(sim.dataCaveats).toEqual([]);
   });
 
-  it("enforces next-open entry fill, re-arm depth (< -1.5σ), overlapping cohorts, and simultaneous TP1 + BE transition", () => {
+  it("enforces next-open entry fill, re-arm depth (< -1.5σ), overlapping cohorts, and simultaneous 100% mirror exit", () => {
     const closes = steadyWarmupPrices(230);
     // 230..233: dip #1 crosses up -1σ with Speed200 > Avg20 (opens Cohort #1)
     // 234..235: mild dip staying > -1.5σ then bouncing -> MUST be blocked by re-arm!
     // 236..239: deep dip < -1.5σ then bounce -> re-arms and opens overlapping Cohort #2!
-    // 240..244: rally > +1σ -> triggers TP1 simultaneously for both Cohort #1 and #2
-    // 245..265: stays above entry so TP2 (+7d) and TP3 (+14d) both complete
+    // 240..244: rally > +1σ (without waiting for +1.5σ prerequisite)
+    // 245..255: pullback crosses down <= +1σ with Speed200 < Avg20 -> exits 100% of BOTH cohorts together!
     closes.push(
       95.0, 100.6, 99.8, 99.2, // 230..233: dip 1 & speed-confirmed cross up -1σ
       96.6, 98.8,              // 234..235: shallow wobble around -1σ (blocked by re-arm!)
       88.0, 86.0, 92.0, 99.0,  // 236..239: deep dip < -1.5σ + cross up -> opens Cohort #2!
-      102.0, 105.0, 107.0, 108.0, 108.5,
-      109, 109, 109, 109, 109, 109, 109, 109, 109, 109,
-      110, 110, 110, 110, 110, 110, 110, 110, 110, 110
+      108.0, 108.0, 108.0, 108.0, 108.0, // 240..244: above +1σ
+      99.5, 99.0, 99.0, 99.0, 99.0, 99.0 // 245..250: cross down <= +1σ & Speed200 < Avg20
     );
 
     const overrides: Record<number, Partial<Candle>> = {};
@@ -164,13 +163,19 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     expect(t1.overlapsAnyOther).toBe(true);
     expect(t2.overlapsAnyOther).toBe(true);
 
-    // Simultaneous TP1 & exact 7d/14d 24/7 calendar fills
-    expect(t1.tp1Time).toBe(t2.tp1Time);
-    expect(t1.status).toBe("closed_full_tp");
-    expect(t2.status).toBe("closed_full_tp");
-    expect(t1.tp2Time! - t1.tp1Time!).toBe(7 * DAY_SEC);
-    expect(t1.tp3Time! - t1.tp1Time!).toBe(14 * DAY_SEC);
+    // Simultaneous 100% mirror exit at Open[k+1]
+    expect(t1.status).toBe("closed_tp");
+    expect(t2.status).toBe("closed_tp");
+    expect(t1.exitTime).not.toBeNull();
+    expect(t1.exitTime).toBe(t2.exitTime);
+    expect(t1.remainingPct).toBe(0);
+    expect(t2.remainingPct).toBe(0);
+    expect(t1.legs).toHaveLength(2);
+    expect(t1.legs[1].type).toBe("tp");
+    expect(t1.legs[1].pctOfInitial).toBe(100);
+    expect(t1.legs[1].price).toBeCloseTo(candles[t1.exitBarIndex!].open, 6);
 
+    expect(sim.kpis.tpExitCount).toBe(2);
     expect(sim.kpis.overlappingCohorts).toBe(2);
     expect(sim.kpis.maxConcurrentCohorts).toBe(2);
     expect(sim.kpis.peakCapitalDeployed).toBe(2000);
@@ -201,45 +206,15 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     );
   });
 
-  it("applies weekend/holiday roll for TP2/TP3 on 5-day equity markets", () => {
-    const closes = steadyWarmupPrices(230);
-    closes.push(
-      95.0, 99.0, 100.0, 105.0, 108.0,
-      109, 109, 109, 109, 109, 109, 109, 109, 109, 109,
-      109, 109, 109, 109, 109, 109, 109, 109, 109, 109
-    );
-    const candles = makeDailyCandlesFromCloses(closes, {
-      startIso: "2025-01-01",
-      skipWeekends: true,
-    });
-    const preSim = simulateNorm200MeanReversion(candles, DEFAULT_NORM200_PARAMS, {
-      symbol: "US100",
-      nowEpochSeconds: BASE_NOW,
-    });
-    expect(preSim.cohorts).toHaveLength(1);
-    expect(preSim.cohorts[0].tp2TargetTime).not.toBeNull();
-    const tp2Target = preSim.cohorts[0].tp2TargetTime!;
-
-    // Remove the exact tp2Target bar to simulate a market holiday / weekend closure
-    const holidayCandles = candles.filter((c) => c.time !== tp2Target);
-    const rolledSim = simulateNorm200MeanReversion(holidayCandles, DEFAULT_NORM200_PARAMS, {
-      symbol: "US100",
-      nowEpochSeconds: BASE_NOW,
-    });
-    const c = rolledSim.cohorts[0];
-    expect(c.tp2Time!).toBeGreaterThan(tp2Target);
-    const tp2Leg = c.legs.find((l) => l.type === "tp2")!;
-    expect(tp2Leg.note).toContain("Weekend/holiday roll");
-  });
-
-  it("fills initial SL intrabar with gap-down protection and ensures SL beats TP on same bar", () => {
+  it("fills initial SL intrabar with gap-down protection and ensures SL beats pending mirror exit on same bar", () => {
     const closes = steadyWarmupPrices(230);
     // 230: dip 95 (< -1σ), 231: cross up 100.8 with Speed200 > Avg20 -> entry fills Open[232] = 100
-    // 233: gap down open=42 (< 50% SL 50) while closing high at 112 (would cross +1σ!)
-    // 234: stays at 80 (< -1σ) so no second entry triggers after the dip
-    closes.push(95.0, 100.8, 100.0, 99.0, 80.0);
+    // 233: rally above +1σ
+    // 234: cross down <= +1σ with Speed200 < Avg20 -> schedules pendingExit for bar 235
+    // 235: gap down open=42 (< 50% SL 50) -> SL MUST beat pendingExit!
+    closes.push(95.0, 100.8, 100.0, 108.0, 99.0, 99.0, 80.0);
     const overrides: Record<number, Partial<Candle>> = {
-      233: { open: 42.0, high: 115.0, low: 40.0, close: 112.0 },
+      235: { open: 42.0, high: 100.0, low: 40.0, close: 98.0 },
     };
     const candles = makeDailyCandlesFromCloses(closes, {
       startIso: "2025-01-01",
@@ -257,43 +232,34 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     const slLeg = c.legs.find((l) => l.type === "sl_initial")!;
     expect(slLeg.price).toBeCloseTo(42, 6);
     expect(slLeg.note).toContain("Gap fill");
-    expect(slLeg.note).toContain("canceled TP1");
-    expect(c.tp1Time).toBeNull();
+    expect(c.legs.find((l) => l.type === "tp")).toBeUndefined();
   });
 
-  it("moves SL to entry (breakeven) effective next bar after TP1 and cancels TP2/TP3 if hit", () => {
+  it("does NOT move SL to breakeven when z crosses above +1σ (no partial TP1)", () => {
     const closes = steadyWarmupPrices(230);
-    closes.push(95.0, 100.8, 100.2, 105.0, 108.0, 108.0, 108.0, 108.0, 108.0, 108.0);
+    closes.push(95.0, 100.8, 100.2, 108.0, 108.0, 108.0, 108.0, 108.0);
     const candles = makeDailyCandlesFromCloses(closes, { startIso: "2025-01-01" });
-    const baseSim = simulateNorm200MeanReversion(candles, DEFAULT_NORM200_PARAMS, {
+    // Dip slightly below entry (NOT below 50% initial SL) while z > +1σ
+    candles[235].low = 95.0;
+    candles[235].open = 107.0;
+    candles[235].close = 108.0;
+
+    const sim = simulateNorm200MeanReversion(candles, DEFAULT_NORM200_PARAMS, {
       symbol: "US500",
       nowEpochSeconds: BASE_NOW,
     });
-    expect(baseSim.cohorts).toHaveLength(1);
-    const tp1Idx = baseSim.cohorts[0].tp1BarIndex!;
-    const entryPrice = baseSim.cohorts[0].entryPrice;
-
-    // On bar after TP1, drop low below entryPrice
-    candles[tp1Idx + 1].low = entryPrice - 1.5;
-    candles[tp1Idx + 1].open = entryPrice + 2;
-    candles[tp1Idx + 1].close = entryPrice + 0.5;
-
-    const beSim = simulateNorm200MeanReversion(candles, DEFAULT_NORM200_PARAMS, {
-      symbol: "US500",
-      nowEpochSeconds: BASE_NOW,
-    });
-    const c = beSim.cohorts[0];
-    expect(c.status).toBe("closed_breakeven");
-    const beLeg = c.legs.find((l) => l.type === "sl_breakeven")!;
-    expect(beLeg.price).toBeCloseTo(entryPrice, 6);
-    expect(beLeg.grossPnlDollars).toBeCloseTo(0, 6);
-    expect(beLeg.note).toContain("canceled TP2 (+7d 25%)");
-    expect(c.totalPnlDollars).toBeGreaterThan(0);
+    expect(sim.cohorts).toHaveLength(1);
+    const c = sim.cohorts[0];
+    expect(c.status).toBe("open");
+    expect(c.stopPhase).toBe("initial");
+    expect(c.activeStopPrice).toBeCloseTo(c.entryPrice * 0.5, 6);
+    expect(c.remainingPct).toBe(100);
+    expect(sim.status.label).toBe("OPEN ×1");
   });
 
-  it("exits open pre-TP1 cohort via configurable time stop at Open[i+1]", () => {
+  it("exits open cohort via configurable time stop at Open[i+1]", () => {
     const closes = steadyWarmupPrices(230);
-    // 230: dip 95, 231: cross up 100.8 (Speed200 > Avg20) -> entry fills Open[232] = 99; then stays flat at 99 (< +1σ)
+    // 230: dip 95, 231: cross up 100.8 (Speed200 > Avg20) -> entry fills Open[232] = 99; then stays flat at 99
     closes.push(95.0, 100.8, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0, 99.0);
     const candles = makeDailyCandlesFromCloses(closes, {
       startIso: "2025-01-01",
@@ -566,26 +532,25 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     expect(simReentered.cohorts[0].entrySignalBarIndex).toBe(255);
   });
 
-  it("allows valid entry when Speed200 > Avg20 confirms while >= +1σ and triggers TP1 only on a future +1σ cross-up", () => {
+  it("allows valid entry when Speed200 > Avg20 confirms while >= +1σ and triggers mirror exit only on a future +1σ cross-down with Speed200 < Avg20", () => {
     const closes = steadyWarmupPrices(230);
-    // 230: 95 (< -1σ), 231: 99 (crosses up -1σ, awaiting_speed), 232: 105 (>= +1σ & Speed200 > Avg20 simultaneously!)
-    // Enters at Open[233]=108 in open_pre_tp1; stays >= +1σ on 233 -> no immediate TP1;
-    // then dips < +1σ (100.5) -> recovers >= +1σ (109) to trigger TP1!
     closes.push(
       95.0,  // 230: < -1σ
       99.0,  // 231: cross up -1σ, awaiting_speed
-      105.0, // 232: >= +1σ AND Speed200 > Avg20 before dropping < +1σ -> valid entry!
-      108.0, // 233: entry fills Open[233]=108 (stays >= +1σ -> pre-TP1)
-      100.5, // 234: dips < +1σ
-      109.0, // 235: fresh cross up >= +1σ -> triggers TP1!
-      110, 110, 110, 110, 110, 110, 110, 110, 110, 110,
-      110, 110, 110, 110, 110, 110, 110, 110, 110, 110
+      105.0, // 232: >= +1σ AND Speed200 > Avg20 -> valid entry!
+      108.0, // 233: entry fills Open[233]=108 (stays >= +1σ)
+      99.5,  // 234: crosses down <= +1σ
+      99.0,  // 235: stays <= +1σ
+      99.0,  // 236
+      99.0,  // 237
+      99.0,  // 238
+      99.0   // 239
     );
     const candles = makeDailyCandlesFromCloses(closes, { startIso: "2025-01-01" });
     const zMap = getZScores(candles);
     expect(zMap.get(candles[232].time)!).toBeGreaterThanOrEqual(1);
-    expect(zMap.get(candles[234].time)!).toBeLessThan(1);
-    expect(zMap.get(candles[235].time)!).toBeGreaterThanOrEqual(1);
+    expect(zMap.get(candles[233].time)!).toBeGreaterThan(1);
+    expect(zMap.get(candles[234].time)!).toBeLessThanOrEqual(1);
 
     const sim = simulateNorm200MeanReversion(candles, DEFAULT_NORM200_PARAMS, {
       symbol: "XAUUSD",
@@ -595,9 +560,119 @@ describe("Norm200 ±1σ Staged Mean Reversion Strategy Engine", () => {
     const c = sim.cohorts[0];
     expect(c.entrySignalBarIndex).toBe(232);
     expect(c.entryBarIndex).toBe(233);
-    // Did NOT fire TP1 on bar 233 while staying above +1σ; fired TP1 after dipping < +1σ and recrossing >= +1σ on bar 235
-    expect(c.tp1BarIndex).toBe(236);
-    expect(c.status).toBe("closed_full_tp");
+    expect(c.status).toBe("closed_tp");
+    expect(c.exitBarIndex).toBeGreaterThan(234);
+    expect(c.legs).toHaveLength(2);
+    expect(c.legs[1].type).toBe("tp");
+    expect(c.legs[1].pctOfInitial).toBe(100);
+  });
+
+  it("handles awaitingExitSpeed (WAIT EXIT SPD), delayed confirmation, > +1σ invalidation, and EXIT NEXT OPEN status", () => {
+    const base = steadyWarmupPrices(230);
+    // Warmup control: bar 34..36 high/low keeps Speed200 >= Avg20 during cross-down on bar 234
+    base.push(
+      95.0,  // 230: dip < -1σ
+      100.8, // 231: cross up -1σ with Speed200 > Avg20 -> pending entry
+      101.0, // 232: entry fills Open[232]
+      106.0, // 233: rally > +1σ
+      101.0  // 234: pullback <= +1σ (cross down!) while checking speed
+    );
+    // Force Speed200 >= Avg20 on bar 234 by dropping bar 34 (SMA200 rises when bar 34 drops off)
+    base[34] = 75.0;
+    const waitCandles = makeDailyCandlesFromCloses(base, {
+      startIso: "2025-01-01",
+      overrides: { 234: { flags: ["roll_suspect"] } },
+    });
+    const waitSim = simulateNorm200MeanReversion(waitCandles, DEFAULT_NORM200_PARAMS, {
+      symbol: "US500",
+      nowEpochSeconds: BASE_NOW,
+    });
+    expect(waitSim.cohorts).toHaveLength(1);
+    expect(waitSim.cohorts[0].status).toBe("open");
+    expect(waitSim.status.code).toBe("open");
+    expect(waitSim.status.awaitingExitSpeed).toBe(true);
+    expect(waitSim.status.exitPendingNextOpen).toBe(false);
+    expect(waitSim.status.label).toBe("OPEN ×1 • WAIT EXIT SPD");
+
+    // Branch A: Bounce back > +1σ on bar 235 -> invalidates awaitingExitSpeed; cohort stays open
+    const invalidatedCandles = makeDailyCandlesFromCloses([...base, 108.0], {
+      startIso: "2025-01-01",
+      overrides: { 234: { flags: ["roll_suspect"] } },
+    });
+    const zInv = getZScores(invalidatedCandles);
+    expect(zInv.get(invalidatedCandles[235].time)!).toBeGreaterThan(1);
+    const invSim = simulateNorm200MeanReversion(invalidatedCandles, DEFAULT_NORM200_PARAMS, {
+      symbol: "US500",
+      nowEpochSeconds: BASE_NOW,
+    });
+    expect(invSim.cohorts[0].status).toBe("open");
+    expect(invSim.status.awaitingExitSpeed).toBe(false);
+    expect(invSim.status.exitPendingNextOpen).toBe(false);
+    expect(invSim.status.label).toBe("OPEN ×1");
+
+    // Branch B: Stay <= +1σ on bar 235 while bar 35 is high (135) -> Speed200 < Avg20 confirms!
+    const confirmCloses = [...base, 100.5];
+    confirmCloses[35] = 135.0;
+    const confirmCandles = makeDailyCandlesFromCloses(confirmCloses, {
+      startIso: "2025-01-01",
+      overrides: { 234: { flags: ["roll_suspect"] } },
+    });
+    const pendingSim = simulateNorm200MeanReversion(confirmCandles, DEFAULT_NORM200_PARAMS, {
+      symbol: "US500",
+      nowEpochSeconds: BASE_NOW,
+    });
+    expect(pendingSim.cohorts[0].status).toBe("open");
+    expect(pendingSim.status.awaitingExitSpeed).toBe(false);
+    expect(pendingSim.status.exitPendingNextOpen).toBe(true);
+    expect(pendingSim.status.label).toBe("OPEN ×1 • EXIT NEXT OPEN");
+
+    // Next bar executes the delayed mirror exit at Open[236] and merges cross-bar flags
+    const filledCandles = makeDailyCandlesFromCloses([...confirmCloses, 102.0], {
+      startIso: "2025-01-01",
+      overrides: {
+        234: { flags: ["roll_suspect"] },
+        236: { open: 101.75 },
+      },
+    });
+    const filledSim = simulateNorm200MeanReversion(filledCandles, DEFAULT_NORM200_PARAMS, {
+      symbol: "US500",
+      nowEpochSeconds: BASE_NOW,
+    });
+    expect(filledSim.cohorts[0].status).toBe("closed_tp");
+    expect(filledSim.cohorts[0].exitBarIndex).toBe(236);
+    expect(filledSim.cohorts[0].legs[1].price).toBeCloseTo(101.75, 6);
+    expect(filledSim.cohorts[0].legs[1].triggerReason).toContain("-> Speed200 < Avg20");
+    expect(filledSim.cohorts[0].hasFlaggedBar).toBe(true);
+  });
+
+  it("invalidates awaitingExitSpeed on <= -1σ -> > -1σ bounce before Speed200 < Avg20", () => {
+    const closes = steadyWarmupPrices(230);
+    closes.push(
+      95.0,  // 230: dip < -1σ
+      100.8, // 231: cross up -1σ
+      101.0, // 232: entry fills
+      106.0, // 233: > +1σ
+      101.0, // 234: cross down <= +1σ while Speed200 >= Avg20 -> awaitingExitSpeed
+      94.0,  // 235: touches <= -1σ while Speed200 >= Avg20 -> touchedLower1s = true
+      99.5   // 236: bounces > -1σ (<= +1σ) while Speed200 < Avg20 turns true -> INVALIDATED!
+    );
+    closes[34] = 75.0;
+    closes[35] = 75.0;
+    closes[36] = 135.0;
+    const candles = makeDailyCandlesFromCloses(closes, { startIso: "2025-01-01" });
+    const zMap = getZScores(candles);
+    expect(zMap.get(candles[234].time)!).toBeLessThanOrEqual(1);
+    expect(zMap.get(candles[235].time)!).toBeLessThanOrEqual(-1);
+    expect(zMap.get(candles[236].time)!).toBeGreaterThan(-1);
+    expect(zMap.get(candles[236].time)!).toBeLessThanOrEqual(1);
+
+    const sim = simulateNorm200MeanReversion(candles, DEFAULT_NORM200_PARAMS, {
+      symbol: "US500",
+      nowEpochSeconds: BASE_NOW,
+    });
+    expect(sim.cohorts[0].status).toBe("open");
+    expect(sim.status.awaitingExitSpeed).toBe(false);
+    expect(sim.status.exitPendingNextOpen).toBe(false);
   });
 
   it("reports OPEN ×1 • WAIT SPEED when holding an open cohort and a re-armed -1σ setup awaits speed", () => {

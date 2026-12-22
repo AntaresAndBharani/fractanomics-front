@@ -206,10 +206,9 @@ describe("InfoGuideDrawer", () => {
             active: true,
             strategyName: "Norm200 ±1σ",
             drifted: true,
-            statusLabel: "OPEN ×2 • TP2 2026-12-18",
+            statusLabel: "OPEN ×2 • WAIT EXIT SPD",
             latestZScore: -0.45,
             openCohortCount: 2,
-            nextScheduledExitIsoDate: "2026-12-18",
           },
         }}
       />
@@ -217,8 +216,7 @@ describe("InfoGuideDrawer", () => {
 
     const strategySnap = screen.getByTestId("guide-live-strategy");
     expect(strategySnap).toHaveTextContent("Strategy: Norm200 ±1σ (1D sim)");
-    expect(strategySnap).toHaveTextContent("OPEN ×2");
-    expect(strategySnap).toHaveTextContent("Exit 2026-12-18");
+    expect(strategySnap).toHaveTextContent("OPEN ×2 • WAIT EXIT SPD");
 
     await user.click(screen.getByTestId("guide-tab-strategy"));
     expect(onTabChange).toHaveBeenCalledWith("strategy");
@@ -234,10 +232,12 @@ describe("InfoGuideDrawer", () => {
     );
 
     const rulebook = screen.getByTestId("guide-strategy-rulebook");
-    expect(rulebook).toHaveTextContent("Norm200 ±1σ Staged Mean Reversion — Strategy Rulebook");
+    expect(rulebook).toHaveTextContent("Norm200 ±1σ Mean Reversion — Strategy Rulebook");
     expect(rulebook).toHaveTextContent("Speed200 > SMA(Speed200, 20)");
+    expect(rulebook).toHaveTextContent("Speed200 < SMA(Speed200, 20)");
     expect(rulebook).toHaveTextContent("WAIT SPEED200");
-    expect(rulebook).toHaveTextContent("SL always beats TP");
+    expect(rulebook).toHaveTextContent("WAIT EXIT SPD");
+    expect(rulebook).toHaveTextContent("SL always beats the mirror exit");
     expect(rulebook).toHaveTextContent("roll_suspect");
     expect(rulebook).toHaveTextContent("Buy & Hold Profit");
     expect(rulebook).toHaveTextContent("Fee % per buy");

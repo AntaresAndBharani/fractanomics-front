@@ -769,8 +769,8 @@ export function WatchlistStrategyStatsView({
                     : `${globalStats.winRatePct.toFixed(1)}%`}
                 </div>
                 <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 break-words">
-                  {globalStats.fullTpCount}W • {globalStats.breakevenStopCount}BE •{" "}
-                  {globalStats.timeStopCount}TS • {globalStats.initialSlCount}SL
+                  {globalStats.tpExitCount}TP • {globalStats.timeStopCount}TS •{" "}
+                  {globalStats.initialSlCount}SL
                 </div>
               </div>
 

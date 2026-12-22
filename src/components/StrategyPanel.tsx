@@ -34,8 +34,7 @@ type LedgerFilter =
   | "all"
   | "open"
   | "overlapping"
-  | "full_tp"
-  | "breakeven"
+  | "tp"
   | "time_stop"
   | "sl"
   | "flagged";
@@ -74,29 +73,17 @@ function statusMeta(status: CohortStatus): {
   badgeClass: string;
 } {
   switch (status) {
-    case "open_pre_tp1":
+    case "open":
       return {
-        label: "Open Pre-TP1",
+        label: "Open",
         badgeClass:
           "bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border-cyan-500/40",
       };
-    case "open_post_tp1":
+    case "closed_tp":
       return {
-        label: "Open (BE)",
-        badgeClass:
-          "bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-500/40",
-      };
-    case "closed_full_tp":
-      return {
-        label: "Full TP",
+        label: "TP Exit",
         badgeClass:
           "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-500/40",
-      };
-    case "closed_breakeven":
-      return {
-        label: "Breakeven",
-        badgeClass:
-          "bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-500/40",
       };
     case "closed_time_stop":
       return {
@@ -124,13 +111,11 @@ function matchesFilter(cohort: TradeCohort, filter: LedgerFilter): boolean {
     case "all":
       return true;
     case "open":
-      return cohort.status === "open_pre_tp1" || cohort.status === "open_post_tp1";
+      return cohort.status === "open";
     case "overlapping":
       return cohort.overlapsAnyOther;
-    case "full_tp":
-      return cohort.status === "closed_full_tp";
-    case "breakeven":
-      return cohort.status === "closed_breakeven";
+    case "tp":
+      return cohort.status === "closed_tp";
     case "time_stop":
       return cohort.status === "closed_time_stop";
     case "sl":
@@ -224,8 +209,7 @@ export function StrategyPanel({
       all: cohorts.length,
       open: cohorts.filter((c) => matchesFilter(c, "open")).length,
       overlapping: cohorts.filter((c) => matchesFilter(c, "overlapping")).length,
-      full_tp: cohorts.filter((c) => matchesFilter(c, "full_tp")).length,
-      breakeven: cohorts.filter((c) => matchesFilter(c, "breakeven")).length,
+      tp: cohorts.filter((c) => matchesFilter(c, "tp")).length,
       time_stop: cohorts.filter((c) => matchesFilter(c, "time_stop")).length,
       sl: cohorts.filter((c) => matchesFilter(c, "sl")).length,
       flagged: cohorts.filter((c) => matchesFilter(c, "flagged")).length,
@@ -405,18 +389,15 @@ export function StrategyPanel({
           </span>
           <span
             className={`px-2 py-0.5 rounded-full border font-mono text-[11px] ${
-              status.code === "awaiting_speed"
-                ? "border-violet-500/50 bg-violet-50 dark:bg-violet-950/45 text-violet-800 dark:text-violet-200"
-                : "border-cyan-500/40 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-200"
+              status.exitPendingNextOpen
+                ? "border-emerald-500/50 bg-emerald-50 dark:bg-emerald-950/45 text-emerald-800 dark:text-emerald-200"
+                : status.code === "awaiting_speed" || status.awaitingExitSpeed
+                  ? "border-violet-500/50 bg-violet-50 dark:bg-violet-950/45 text-violet-800 dark:text-violet-200"
+                  : "border-cyan-500/40 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-200"
             }`}
           >
             {status.label}
           </span>
-          {status.nextScheduledExitIsoDate && (
-            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-              Scheduled: {status.nextScheduledExitIsoDate}
-            </span>
-          )}
           {editingStartDate ? (
             <div className="inline-flex items-center gap-1">
               <label htmlFor="quick-start-date-input" className="sr-only">
@@ -623,8 +604,7 @@ export function StrategyPanel({
             {kpis.closedCohorts === 0 ? "—" : `${kpis.winRatePct.toFixed(1)}%`}
           </div>
           <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            {kpis.fullTpCount}W • {kpis.breakevenStopCount}BE • {kpis.timeStopCount}TS •{" "}
-            {kpis.initialSlCount}SL
+            {kpis.tpExitCount}TP • {kpis.timeStopCount}TS • {kpis.initialSlCount}SL
           </div>
         </div>
 
@@ -820,8 +800,7 @@ export function StrategyPanel({
                       { id: "all", label: "All" },
                       { id: "open", label: "Open" },
                       { id: "overlapping", label: "Overlapping" },
-                      { id: "full_tp", label: "Full TP" },
-                      { id: "breakeven", label: "Breakeven" },
+                      { id: "tp", label: "TP Exit" },
                       { id: "time_stop", label: "Time Stop" },
                       { id: "sl", label: "Stopped" },
                       { id: "flagged", label: "Flagged" },

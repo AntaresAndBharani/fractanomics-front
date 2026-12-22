@@ -799,17 +799,13 @@ export function computePortfolioAnalytics({
         const markerKind: PortfolioChartMarker["kind"] =
           ev.kind === "entry"
             ? "entry"
-            : ev.kind === "tp1"
-              ? "tp1"
-              : ev.kind === "tp2"
-                ? "tp2"
-                : ev.kind === "tp3"
-                  ? "tp3"
-                  : ev.kind === "time_stop"
-                    ? "time_stop"
-                    : ev.kind === "portfolio_exit"
-                      ? "portfolio_exit"
-                      : "sl";
+            : ev.kind === "tp"
+              ? "tp"
+              : ev.kind === "time_stop"
+                ? "time_stop"
+                : ev.kind === "portfolio_exit"
+                  ? "portfolio_exit"
+                  : "sl";
         const key = `${ev.isoDate}:${markerKind}:${interval.symbol}`;
         const existing = markerAccumulator.get(key);
         if (existing) {
@@ -830,12 +826,8 @@ export function computePortfolioAnalytics({
       activeSymbolsSet.add(interval.symbol);
 
       const allCohorts = sim ? sim.cohorts : [];
-      const openCohortObjs = allCohorts.filter(
-        (c) => c.status === "open_pre_tp1" || c.status === "open_post_tp1"
-      );
-      const closedCohortsInInterval = allCohorts.filter(
-        (c) => c.status !== "open_pre_tp1" && c.status !== "open_post_tp1"
-      );
+      const openCohortObjs = allCohorts.filter((c) => c.status === "open");
+      const closedCohortsInInterval = allCohorts.filter((c) => c.status !== "open");
 
       const valuationPrice =
         livePrice !== null ? livePrice : lastClosedPrice;
@@ -918,8 +910,7 @@ export function computePortfolioAnalytics({
       });
 
       for (const cohort of allCohorts) {
-        const isOpen =
-          cohort.status === "open_pre_tp1" || cohort.status === "open_post_tp1";
+        const isOpen = cohort.status === "open";
         const effectiveUnrealized = isOpen
           ? valuationPrice !== null
             ? (valuationPrice - cohort.entryPrice) * cohort.remainingQty
@@ -1329,9 +1320,7 @@ export function computePortfolioAnalytics({
 
   const markerLabelByKind: Record<PortfolioChartMarker["kind"], string> = {
     entry: "Entry",
-    tp1: "TP1",
-    tp2: "TP2",
-    tp3: "TP3",
+    tp: "TP Exit",
     sl: "SL",
     time_stop: "Time Stop",
     portfolio_exit: "Portfolio Exit",

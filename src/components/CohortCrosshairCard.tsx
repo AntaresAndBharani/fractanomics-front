@@ -19,14 +19,10 @@ interface CohortCrosshairCardProps {
 
 function formatStatusLabel(status: TradeCohort["status"]): string {
   switch (status) {
-    case "open_pre_tp1":
-      return "Open (Pre-TP1)";
-    case "open_post_tp1":
-      return "Open (BE Protected)";
-    case "closed_full_tp":
-      return "Full TP";
-    case "closed_breakeven":
-      return "Breakeven";
+    case "open":
+      return "Open";
+    case "closed_tp":
+      return "TP Exit";
     case "closed_sl":
       return "Initial SL";
     case "closed_time_stop":

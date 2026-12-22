@@ -879,7 +879,12 @@ describe("App Trading Terminal", () => {
       110,
       110,
       110,
-      110
+      110,
+      99.5,
+      99.0,
+      99.0,
+      99.0,
+      99.0
     );
     return closes.map((close, i) => ({
       time: startSec + i * 86400,
@@ -1023,13 +1028,11 @@ describe("App Trading Terminal", () => {
     await user.click(screen.getByTestId("ledger-row-T1"));
     expect(mockTimeScale.setVisibleLogicalRange).toHaveBeenCalled();
 
-    // Expanding legs shows all 4 execution steps
+    // Expanding legs shows both entry and single-leg mirror exit steps
     await user.click(screen.getByTestId("ledger-expand-T1"));
     const legsRow = screen.getByTestId("ledger-legs-T1");
     expect(legsRow).toHaveTextContent("ENTRY (100%)");
-    expect(legsRow).toHaveTextContent("TP1 (50%)");
-    expect(legsRow).toHaveTextContent("TP2 (25%)");
-    expect(legsRow).toHaveTextContent("TP3 (25%)");
+    expect(legsRow).toHaveTextContent("TP EXIT (100%)");
 
     // Clicking a signal bar pins CohortCrosshairCard, and clicking empty chart space clears it
     const chartInstance = mockCreateChart.mock.results.slice(-1)[0]?.value as

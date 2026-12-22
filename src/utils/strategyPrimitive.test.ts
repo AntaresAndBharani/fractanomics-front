@@ -5,7 +5,7 @@ import type {
   Time,
 } from "lightweight-charts";
 import { describe, expect, it, vi } from "vitest";
-import type { ScheduledExitProjection } from "../strategies/types";
+import type { StrategyChartEvent, TradeCohort } from "../strategies/types";
 import type { Candle } from "../types/market";
 import {
   DEFAULT_STRATEGY_LAYER_VISIBILITY,
@@ -15,6 +15,7 @@ import {
 function createCanvasMock() {
   const fillTextCalls: string[] = [];
   const moveToCalls: Array<[number, number]> = [];
+  const lineToCalls: Array<[number, number]> = [];
   const ctx = {
     save: vi.fn(),
     restore: vi.fn(),
@@ -23,7 +24,7 @@ function createCanvasMock() {
     rect: vi.fn(),
     clip: vi.fn(),
     moveTo: vi.fn((x: number, y: number) => moveToCalls.push([x, y])),
-    lineTo: vi.fn(),
+    lineTo: vi.fn((x: number, y: number) => lineToCalls.push([x, y])),
     quadraticCurveTo: vi.fn(),
     arc: vi.fn(),
     fillRect: vi.fn(),
@@ -53,14 +54,13 @@ function createCanvasMock() {
       });
     },
   };
-  return { target, fillTextCalls, moveToCalls };
+  return { target, fillTextCalls, moveToCalls, lineToCalls };
 }
 
 describe("StrategyPricePrimitive", () => {
-  it("always returns null from autoscaleInfo and suppresses future guides when last candle is off-screen right (historical zoom)", () => {
+  it("always returns null from autoscaleInfo and renders single Initial SL line and EXIT marker without future guides", () => {
     const t0 = 1764000000;
     const t1 = t0 + 86400;
-    const tFuture = t1 + 7 * 86400;
     const candles: Candle[] = [
       { time: t0, open: 100, high: 102, low: 99, close: 101, volume: 1000 },
       { time: t1, open: 101, high: 103, low: 100, close: 102, volume: 1000 },
@@ -69,19 +69,58 @@ describe("StrategyPricePrimitive", () => {
       [t0, "2025-11-24" as Time],
       [t1, "2025-11-25" as Time],
     ]);
-    const scheduledProjections: ScheduledExitProjection[] = [
+    const cohorts: TradeCohort[] = [
+      {
+        id: "T1",
+        cohortNumber: 1,
+        status: "closed_tp",
+        entrySignalTime: t0,
+        entrySignalIsoDate: "2025-11-24",
+        entrySignalBarIndex: 0,
+        entryTime: t0,
+        entryIsoDate: "2025-11-24",
+        entryBarIndex: 0,
+        entryPrice: 100,
+        entryAllocation: 100,
+        initialQty: 1,
+        remainingQty: 0,
+        remainingPct: 0,
+        initialStopPrice: 50,
+        activeStopPrice: 50,
+        stopPhase: "closed",
+        overlappingCountAtEntry: 1,
+        overlapsAnyOther: false,
+        exitTime: t1,
+        exitIsoDate: "2025-11-25",
+        exitBarIndex: 1,
+        realizedPnlDollars: 2,
+        unrealizedPnlDollars: 0,
+        totalPnlDollars: 2,
+        totalFeesDollars: 0,
+        roiPct: 2,
+        hasFlaggedBar: false,
+        flaggedReasons: [],
+        legs: [],
+      },
+    ];
+    const events: StrategyChartEvent[] = [
       {
         cohortId: "T1",
-        kind: "tp2",
-        targetTime: tFuture,
-        targetIsoDate: "2025-12-02",
-        pctOfInitial: 25,
+        kind: "tp",
+        time: t1,
+        isoDate: "2025-11-25",
+        barIndex: 1,
+        price: 102,
+        signalTime: t0,
+        signalIsoDate: "2025-11-24",
+        normValue: 1.01,
+        zScore: 0.95,
+        barFlags: [],
       },
     ];
 
-    let mockedLastX = 760;
     const timeScale = {
-      timeToCoordinate: vi.fn((t: Time) => (t === "2025-11-25" ? mockedLastX : mockedLastX - 10)),
+      timeToCoordinate: vi.fn((t: Time) => (t === "2025-11-25" ? 300 : 200)),
       getVisibleRange: vi.fn(() => null),
       getVisibleLogicalRange: vi.fn(() => ({ from: 0, to: 10 })),
     };
@@ -95,9 +134,8 @@ describe("StrategyPricePrimitive", () => {
 
     const primitive = new StrategyPricePrimitive({
       enabled: true,
-      cohorts: [],
-      events: [],
-      scheduledProjections,
+      cohorts,
+      events,
       candles,
       isoDateByTime: isoMap,
       lastClosedIsoDate: "2025-11-25",
@@ -114,28 +152,31 @@ describe("StrategyPricePrimitive", () => {
     });
 
     expect(primitive.autoscaleInfo()).toBeNull();
+    expect(DEFAULT_STRATEGY_LAYER_VISIBILITY).toEqual({
+      showMarkers: true,
+      showSlLines: true,
+    });
 
     const bottomView = primitive.paneViews()[0];
+    const topView = primitive.paneViews()[1];
     expect(bottomView).toBeDefined();
+    expect(topView).toBeDefined();
 
-    // When last bar is near the visible right edge, guide renders cleanly
-    const visibleDraw = createCanvasMock();
+    const bottomDraw = createCanvasMock();
     bottomView.renderer()?.draw(
-      visibleDraw.target as unknown as Parameters<
+      bottomDraw.target as unknown as Parameters<
         NonNullable<ReturnType<typeof bottomView.renderer>>["draw"]
       >[0]
     );
-    expect(visibleDraw.fillTextCalls).toContain("T1 TP2 (12-02)");
+    expect(bottomDraw.moveToCalls).toContainEqual([200, 200]);
+    expect(bottomDraw.lineToCalls).toContainEqual([300, 200]);
 
-    // When zoomed back into an earlier decade, last bar is off-screen right (lastX >> width + 40)
-    mockedLastX = 180000;
-    const historicalDraw = createCanvasMock();
-    bottomView.renderer()?.draw(
-      historicalDraw.target as unknown as Parameters<
-        NonNullable<ReturnType<typeof bottomView.renderer>>["draw"]
+    const topDraw = createCanvasMock();
+    topView.renderer()?.draw(
+      topDraw.target as unknown as Parameters<
+        NonNullable<ReturnType<typeof topView.renderer>>["draw"]
       >[0]
     );
-    expect(historicalDraw.fillTextCalls).not.toContain("T1 TP2 (12-02)");
-    expect(historicalDraw.moveToCalls).toHaveLength(0);
+    expect(topDraw.fillTextCalls).toContain("T1 EXIT");
   });
 });
