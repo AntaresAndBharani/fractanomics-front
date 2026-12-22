@@ -888,4 +888,110 @@ describe("Watchlist strategy status & deduplicated 1D cache", () => {
     await user.click(screen.getByTestId("live-search-portfolio-TSLA"));
     expect(onAddSearchResultToPortfolio).toHaveBeenCalledWith(expect.objectContaining({ symbol: "TSLA" }));
   });
+
+  it("renders Market Stats and Drilled-Down Constituents Stats buttons, isolates active aria-pressed state, and emits onMarketSelectionChange", async () => {
+    const user = userEvent.setup();
+    const onOpenWatchlistStats = vi.fn();
+    const onOpenMarketStats = vi.fn();
+    const onMarketSelectionChange = vi.fn();
+
+    const catalog = [
+      {
+        symbol: "US500",
+        name: "S&P 500",
+        category: "US Equities",
+        group: "indices" as const,
+        asset_class: "equity_index" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "^GSPC",
+      },
+      {
+        symbol: "BTCUSD",
+        name: "Bitcoin",
+        category: "Crypto",
+        group: "crypto" as const,
+        asset_class: "crypto_spot" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "binance",
+        upstream_symbol: "BTCUSDT",
+      },
+      {
+        symbol: "AAPL",
+        name: "Apple Inc.",
+        category: "United States Equity",
+        group: "stocks" as const,
+        asset_class: "equity" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo",
+        upstream_symbol: "AAPL",
+        indices: ["US500"],
+      },
+    ];
+
+    function Wrapper({
+      statsActive = false,
+      statsScope = null,
+    }: {
+      statsActive?: boolean;
+      statsScope?: string | null;
+    }) {
+      const [tab, setTab] = useState<
+        "pinned" | "stocks" | "portfolio" | "indices" | "commodities" | "etfs" | "crypto" | "crypto_etfs"
+      >("indices");
+      const [idx, setIdx] = useState("US500");
+      return (
+        <WatchlistRail
+          instruments={[]}
+          catalog={catalog}
+          watchlists={[{ id: "wl-1", name: "Global", symbols: ["US500"], isDefault: true }]}
+          activeWatchlistId="wl-1"
+          activeTab={tab}
+          onTabChange={setTab}
+          selectedStockIndex={idx}
+          onSelectStockIndex={setIdx}
+          onViewIndexStocks={(s) => {
+            setIdx(s);
+            setTab("stocks");
+          }}
+          watchlistStatsActive={statsActive}
+          activeStatsScope={statsScope}
+          onOpenWatchlistStats={onOpenWatchlistStats}
+          onOpenMarketStats={onOpenMarketStats}
+          onMarketSelectionChange={onMarketSelectionChange}
+          activeSymbol="US500"
+          loading={false}
+          error={null}
+          onSelectSymbol={vi.fn()}
+        />
+      );
+    }
+
+    const { rerender } = render(<Wrapper statsActive={true} statsScope="tab:indices" />);
+
+    const marketBtn = screen.getByTestId("market-stats-btn");
+    expect(marketBtn).toHaveAttribute("aria-pressed", "true");
+    await user.click(marketBtn);
+    expect(onOpenMarketStats).toHaveBeenCalledWith("tab:indices");
+
+    // Switching quick market chip updates market and emits onMarketSelectionChange
+    await user.click(screen.getByTestId("quick-chip-tab:crypto"));
+    expect(onMarketSelectionChange).toHaveBeenCalledWith("tab:crypto");
+
+    rerender(<Wrapper statsActive={true} statsScope="tab:crypto" />);
+    expect(screen.getByTestId("market-stats-btn")).toHaveAttribute("aria-pressed", "true");
+
+    // Switching to Watchlists tab: watchlist-stats-btn must NOT be pressed when activeStatsScope is a market scope
+    await user.click(screen.getByTestId("watchlist-tab-pinned"));
+    expect(screen.getByTestId("watchlist-stats-btn")).toHaveAttribute("aria-pressed", "false");
+
+    // Drill down into US500 -> constituents-stats-btn appears and triggers index:US500
+    await user.click(screen.getByTestId("view-stocks-US500"));
+    const constituentsBtn = screen.getByTestId("constituents-stats-btn");
+    await user.click(constituentsBtn);
+    expect(onOpenMarketStats).toHaveBeenCalledWith("index:US500");
+  });
 });

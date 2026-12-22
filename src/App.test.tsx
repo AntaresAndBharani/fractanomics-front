@@ -1587,4 +1587,126 @@ describe("App Trading Terminal", () => {
     expect(searchInput).not.toHaveFocus();
     window.localStorage.clear();
   });
+
+  it("opens Market Strategy Stats from Markets sidebar, live-syncs on market chip click, preserves Watchlist Stats on bare tab switch, and restores URL scope", async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    window.history.replaceState(null, "", "/");
+
+    const catalogPayload = {
+      count: 3,
+      groups: ["indices", "crypto", "stocks"],
+      instruments: [
+        {
+          symbol: "US500",
+          name: "S&P 500",
+          category: "Equity Index",
+          group: "indices",
+          asset_class: "equity_index",
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "^GSPC",
+          curated: true,
+        },
+        {
+          symbol: "BTCUSD",
+          name: "Bitcoin",
+          category: "Crypto",
+          group: "crypto",
+          asset_class: "crypto_spot",
+          currency: "USD",
+          decimals: 2,
+          provider: "binance",
+          upstream_symbol: "BTCUSDT",
+          curated: true,
+        },
+        {
+          symbol: "AAPL",
+          name: "Apple Inc.",
+          category: "United States Equity",
+          group: "stocks",
+          asset_class: "equity",
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "AAPL",
+          indices: ["US500"],
+          curated: true,
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/markets/catalog") {
+        return Promise.resolve(
+          new Response(JSON.stringify(catalogPayload), { status: 200 })
+        );
+      }
+      if (url.includes("/candles")) {
+        const match = url.match(/\/markets\/([^/]+)\/candles/);
+        const sym = match ? decodeURIComponent(match[1]) : "US500";
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              makeCandlesPayload(sym, "1D", { candles: makeStrategyBars() })
+            ),
+            { status: 200 }
+          )
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 })
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { unmount } = render(<App />);
+
+    // Wait for catalog & click Markets tab -> Market Stats button appears
+    await user.click(screen.getByTestId("sidebar-scope-markets"));
+    await waitFor(() => {
+      expect(screen.getByTestId("market-stats-btn")).toBeInTheDocument();
+    });
+
+    // Click Market Stats on Indices -> opens Market Strategy Stats with scope=tab:indices
+    await user.click(screen.getByTestId("market-stats-btn"));
+    expect(
+      screen.getByRole("heading", { name: "Market Strategy Stats" })
+    ).toBeInTheDocument();
+    expect(window.location.search).toContain("view=watchlist-stats");
+    expect(window.location.search).toContain("scope=tab%3Aindices");
+
+    // Clicking US500 quick chip live-updates Market Stats to index:US500
+    await user.click(screen.getByTestId("quick-chip-index:US500"));
+    await waitFor(() => {
+      expect(window.location.search).toContain("scope=index%3AUS500");
+      expect(screen.getByTestId("watchlist-stats-row-AAPL")).toBeInTheDocument();
+    });
+
+    // Reloading at ?view=watchlist-stats&scope=index:US500 restores Market Stats
+    unmount();
+    render(<App />);
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: "Market Strategy Stats" })
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("watchlist-stats-row-AAPL")).toBeInTheDocument();
+    });
+
+    // Switching to Watchlist Stats, then clicking bare Markets tab keeps Watchlist Stats open
+    await user.click(screen.getByTestId("watchlist-tab-pinned"));
+    await user.click(screen.getByTestId("watchlist-stats-btn"));
+    expect(
+      screen.getByRole("heading", { name: "Watchlist Strategy Stats" })
+    ).toBeInTheDocument();
+    await user.click(screen.getByTestId("sidebar-scope-markets"));
+    expect(
+      screen.getByRole("heading", { name: "Watchlist Strategy Stats" })
+    ).toBeInTheDocument();
+
+    window.history.replaceState(null, "", "/");
+    window.localStorage.clear();
+  });
 });

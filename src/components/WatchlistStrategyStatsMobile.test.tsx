@@ -169,4 +169,60 @@ describe("WatchlistStrategyStatsView mobile redesign (Phase 2 PR B)", () => {
     const nextRows = screen.getAllByTestId(/^watchlist-stats-row-/).map((el) => el.getAttribute("data-testid"));
     expect(nextRows).toEqual([...prevRows].reverse());
   });
+
+  it("paginates mobile cards by 50 items for large markets and expands on Show more / Show all", async () => {
+    const user = userEvent.setup();
+    const symbols = Array.from({ length: 120 }, (_, i) => `SYM${String(i + 1).padStart(3, "0")}`);
+    const candleMap: Record<string, CandlesResponse> = {};
+    for (const sym of symbols) {
+      candleMap[sym] = makeCandles(sym, "USD", 260, 0.1);
+    }
+    const cache = makeCache(candleMap);
+
+    render(
+      <WatchlistStrategyStatsView
+        watchlists={[{ id: "wl-1", name: "Default", symbols: ["US500"], isDefault: true }]}
+        activeWatchlistId="wl-1"
+        onSelectWatchlist={vi.fn()}
+        marketDirectoryItems={[
+          {
+            id: "index:US500",
+            section: "stocks_by_index",
+            shortCode: "US500",
+            label: "S&P 500",
+            fullLabel: "US500 · S&P 500",
+            count: symbols.length,
+            indexSymbol: "US500",
+          },
+        ]}
+        resolveMarketSymbols={() => symbols}
+        activeStatsScope="index:US500"
+        strategyId="norm200_1s"
+        strategyEnabled={true}
+        params={DEFAULT_NORM200_PARAMS}
+        onUpdateStrategyParams={vi.fn()}
+        getMeta={(sym) => ({ symbol: sym, name: sym, currency: "USD", decimals: 2 })}
+        candleCache={cache}
+        refreshTick={0}
+        onBackToChart={vi.fn()}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("watchlist-stats-mobile-pagination")).toBeInTheDocument();
+    });
+
+    expect(screen.getAllByTestId(/^watchlist-stats-row-/)).toHaveLength(50);
+    expect(screen.getByTestId("watchlist-stats-mobile-pagination")).toHaveTextContent(
+      "Showing 50 of 120 assets"
+    );
+
+    await user.click(screen.getByTestId("watchlist-stats-mobile-show-more"));
+    expect(screen.getAllByTestId(/^watchlist-stats-row-/)).toHaveLength(100);
+
+    await user.click(screen.getByTestId("watchlist-stats-mobile-show-all"));
+    expect(screen.getAllByTestId(/^watchlist-stats-row-/)).toHaveLength(120);
+    expect(screen.queryByTestId("watchlist-stats-mobile-pagination")).not.toBeInTheDocument();
+  });
 });

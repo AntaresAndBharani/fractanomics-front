@@ -150,6 +150,45 @@ export function parseTerminalPaneMode(search: string): TerminalPaneMode {
   return "chart";
 }
 
+const VALID_STATS_MARKET_TABS = new Set([
+  "indices",
+  "crypto",
+  "commodities",
+  "etfs",
+  "crypto_etfs",
+]);
+const STATS_SCOPE_INDEX_RE = /^[A-Z0-9._^-]{1,24}$/;
+
+export function sanitizeStatsScope(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed === "__all__") {
+    return "__all__";
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("tab:")) {
+    const tab = lower.slice(4);
+    return VALID_STATS_MARKET_TABS.has(tab) ? `tab:${tab}` : null;
+  }
+  if (lower.startsWith("index:")) {
+    const idx = trimmed.slice(6).trim().toUpperCase();
+    if (!idx || idx.includes("..") || !STATS_SCOPE_INDEX_RE.test(idx)) {
+      return null;
+    }
+    return `index:${idx}`;
+  }
+  return null;
+}
+
+export function parseStatsScope(search: string): string | null {
+  if (parseTerminalPaneMode(search) !== "watchlist-stats") {
+    return null;
+  }
+  const params = new URLSearchParams(search);
+  return sanitizeStatsScope(params.get("scope"));
+}
+
 export function extractAndStripPairFromUrl(
   pathname: string,
   search: string,
@@ -211,11 +250,18 @@ export function terminalUrlStateToParams(
 
 export function buildTerminalHref(
   state: TerminalStrategyUrlState,
-  terminalView: TerminalPaneMode = "chart"
+  terminalView: TerminalPaneMode = "chart",
+  statsScope?: string | null
 ): string {
   const params = new URLSearchParams();
   if (terminalView === "portfolio" || terminalView === "watchlist-stats") {
     params.set("view", terminalView);
+  }
+  if (terminalView === "watchlist-stats") {
+    const cleanScope = sanitizeStatsScope(statsScope);
+    if (cleanScope) {
+      params.set("scope", cleanScope);
+    }
   }
   if (state.strategyId) {
     const normalized = sanitizeNorm200Params({
@@ -328,12 +374,14 @@ export function buildLocationHref(
   comparator: ComparatorUrlState,
   catalogSymbols?: readonly string[],
   terminalStrategy?: TerminalStrategyUrlState,
-  terminalView: TerminalPaneMode = "chart"
+  terminalView: TerminalPaneMode = "chart",
+  statsScope?: string | null
 ): string {
   if (view === "terminal") {
     return buildTerminalHref(
       terminalStrategy ?? DEFAULT_TERMINAL_STRATEGY_STATE,
-      terminalView
+      terminalView,
+      statsScope
     );
   }
 

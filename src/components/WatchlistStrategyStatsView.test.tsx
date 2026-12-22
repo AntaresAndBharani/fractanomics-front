@@ -308,4 +308,92 @@ describe("WatchlistStrategyStatsView", () => {
     await user.keyboard("{Enter}");
     expect(onInspectSymbol).toHaveBeenCalledWith("US500");
   });
+
+  it("renders grouped Watchlist + Market scope options, resolves market symbols, and updates title/empty copy", async () => {
+    const user = userEvent.setup();
+    const onSelectStatsScope = vi.fn();
+    const onSelectWatchlist = vi.fn();
+    const cache = makeCache({
+      AAPL: makeCandles("AAPL", "USD", 260, 0.25),
+      MSFT: makeCandles("MSFT", "USD", 260, 0.2),
+      US500: makeCandles("US500", "USD", 260, 0.15),
+    });
+
+    const marketDirectoryItems = [
+      {
+        id: "tab:indices",
+        section: "asset_classes" as const,
+        shortCode: "Indices",
+        label: "Global Indices",
+        fullLabel: "Indices · Global Benchmarks",
+        count: 1,
+      },
+      {
+        id: "index:US500",
+        section: "stocks_by_index" as const,
+        shortCode: "US500",
+        label: "S&P 500",
+        fullLabel: "US500 · S&P 500",
+        count: 2,
+        country: "United States",
+        indexSymbol: "US500",
+      },
+      {
+        id: "tab:etfs",
+        section: "asset_classes" as const,
+        shortCode: "ETFs",
+        label: "ETFs",
+        fullLabel: "ETFs · Index & Sector",
+        count: 0,
+      },
+    ];
+
+    const resolveMarketSymbols = (id: string) => {
+      if (id === "index:US500") return ["AAPL", "MSFT"];
+      if (id === "tab:indices") return ["US500"];
+      return [];
+    };
+
+    render(
+      <WatchlistStrategyStatsView
+        watchlists={[WATCHLISTS[0]]}
+        activeWatchlistId="wl-usd"
+        onSelectWatchlist={onSelectWatchlist}
+        marketDirectoryItems={marketDirectoryItems}
+        resolveMarketSymbols={resolveMarketSymbols}
+        activeStatsScope="index:US500"
+        onSelectStatsScope={onSelectStatsScope}
+        strategyId="norm200_1s"
+        strategyEnabled={false}
+        params={DEFAULT_NORM200_PARAMS}
+        onUpdateStrategyParams={vi.fn()}
+        getMeta={(sym) => ({ symbol: sym, name: sym, currency: "USD", decimals: 2 })}
+        candleCache={cache}
+        refreshTick={0}
+        onBackToChart={vi.fn()}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("heading", { name: "Market Strategy Stats" })).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-stats-row-AAPL")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-stats-row-MSFT")).toBeInTheDocument();
+    expect(onSelectWatchlist).not.toHaveBeenCalled();
+
+    const scopeSelect = screen.getByTestId("watchlist-stats-scope-select");
+    expect(scopeSelect.querySelectorAll("optgroup")).toHaveLength(3);
+
+    // Switch to empty market -> shows market-specific empty copy
+    await user.selectOptions(scopeSelect, "tab:etfs");
+    expect(onSelectStatsScope).toHaveBeenCalledWith("tab:etfs");
+    expect(screen.getByTestId("watchlist-stats-empty")).toHaveTextContent(
+      "No assets in this market"
+    );
+
+    // Switch back to watchlist -> updates heading to Watchlist Strategy Stats
+    await user.selectOptions(scopeSelect, "wl-usd");
+    expect(onSelectStatsScope).toHaveBeenCalledWith("wl-usd");
+    expect(onSelectWatchlist).toHaveBeenCalledWith("wl-usd");
+    expect(screen.getByRole("heading", { name: "Watchlist Strategy Stats" })).toBeInTheDocument();
+  });
 });

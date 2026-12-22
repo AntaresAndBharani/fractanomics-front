@@ -1,4 +1,8 @@
-import type { CatalogInstrument } from "../types/market";
+import type {
+  CatalogGroup,
+  CatalogInstrument,
+  InstrumentSummary,
+} from "../types/market";
 
 export const STOCK_PAGE_SIZE = 40;
 
@@ -115,6 +119,61 @@ export interface MarketDirectoryItem {
   indexSymbol?: string;
 }
 
+export type AssetClassMarketTab =
+  | "indices"
+  | "crypto"
+  | "commodities"
+  | "etfs"
+  | "crypto_etfs";
+
+export const ASSET_CLASS_MARKET_DEFS: ReadonlyArray<{
+  id: `tab:${AssetClassMarketTab}`;
+  tab: AssetClassMarketTab;
+  shortCode: string;
+  label: string;
+  fullLabel: string;
+}> = [
+  {
+    id: "tab:indices",
+    tab: "indices",
+    shortCode: "Indices",
+    label: "Global Indices",
+    fullLabel: "Indices · Global Benchmarks",
+  },
+  {
+    id: "tab:crypto",
+    tab: "crypto",
+    shortCode: "Crypto",
+    label: "Crypto",
+    fullLabel: "Crypto · Spot Pairs",
+  },
+  {
+    id: "tab:commodities",
+    tab: "commodities",
+    shortCode: "Commodities",
+    label: "Commodities",
+    fullLabel: "Commodities · Futures",
+  },
+  {
+    id: "tab:etfs",
+    tab: "etfs",
+    shortCode: "ETFs",
+    label: "ETFs",
+    fullLabel: "ETFs · Index & Sector",
+  },
+  {
+    id: "tab:crypto_etfs",
+    tab: "crypto_etfs",
+    shortCode: "Crypto ETFs",
+    label: "Crypto ETFs",
+    fullLabel: "Crypto ETFs · Spot ETPs",
+  },
+];
+
+const ASSET_CLASS_TAB_SET = new Set<string>(
+  ASSET_CLASS_MARKET_DEFS.map((d) => d.tab)
+);
+
 const INDEX_LABEL_MAP: Record<string, { label: string; country: string }> = (() => {
   const map: Record<string, { label: string; country: string }> = {};
   for (const grp of STOCK_INDEX_COUNTRY_GROUPS) {
@@ -155,4 +214,138 @@ export function buildStockIndexDirectoryItems(
     }
   }
   return items;
+}
+
+export function countMarketGroups(
+  catalog: readonly CatalogInstrument[],
+  instruments: readonly InstrumentSummary[] = []
+): Record<CatalogGroup, number> {
+  const counts: Record<CatalogGroup, number> = {
+    indices: 0,
+    stocks: 0,
+    commodities: 0,
+    etfs: 0,
+    crypto: 0,
+    crypto_etfs: 0,
+  };
+  const seen = new Set<string>();
+  for (const item of catalog) {
+    const sym = item.symbol.trim().toUpperCase();
+    if (!sym || seen.has(sym)) continue;
+    seen.add(sym);
+    counts[item.group] = (counts[item.group] ?? 0) + 1;
+  }
+  for (const inst of instruments) {
+    const sym = inst.symbol.trim().toUpperCase();
+    if (!sym || seen.has(sym)) continue;
+    seen.add(sym);
+    const grp = inst.group ?? "indices";
+    counts[grp] = (counts[grp] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function buildMarketDirectoryItems(
+  constituentsByIndex: ReadonlyMap<string, readonly CatalogInstrument[]>,
+  groupCounts: Readonly<Partial<Record<CatalogGroup, number>>>
+): MarketDirectoryItem[] {
+  const stockItems = buildStockIndexDirectoryItems(constituentsByIndex);
+  const assetClassItems: MarketDirectoryItem[] = ASSET_CLASS_MARKET_DEFS.map(
+    (def) => ({
+      id: def.id,
+      section: "asset_classes",
+      shortCode: def.shortCode,
+      label: def.label,
+      fullLabel: def.fullLabel,
+      count: groupCounts[def.tab] ?? 0,
+    })
+  );
+  return [...stockItems, ...assetClassItems];
+}
+
+export function isMarketScopeId(
+  scopeId: string | null | undefined
+): boolean {
+  if (!scopeId) return false;
+  return scopeId.startsWith("tab:") || scopeId.startsWith("index:");
+}
+
+export function getActiveMarketScopeId(
+  tab: string,
+  selectedStockIndex: string
+): string | null {
+  if (tab === "stocks") {
+    const clean = selectedStockIndex.trim().toUpperCase();
+    return clean ? `index:${clean}` : null;
+  }
+  if (ASSET_CLASS_TAB_SET.has(tab)) {
+    return `tab:${tab}`;
+  }
+  return null;
+}
+
+export function resolveMarketScopeSymbols(
+  scopeId: string,
+  catalog: readonly CatalogInstrument[],
+  constituentsByIndex: ReadonlyMap<string, readonly CatalogInstrument[]>,
+  instruments: readonly InstrumentSummary[] = []
+): string[] {
+  if (scopeId.startsWith("index:")) {
+    const indexKey = scopeId.slice(6).trim().toUpperCase();
+    if (!indexKey) return [];
+    const members = constituentsByIndex.get(indexKey) ?? [];
+    const sorted = [...members].sort((a, b) => {
+      const am =
+        typeof a.market_cap === "number" &&
+        Number.isFinite(a.market_cap) &&
+        a.market_cap >= 0
+          ? a.market_cap
+          : -1;
+      const bm =
+        typeof b.market_cap === "number" &&
+        Number.isFinite(b.market_cap) &&
+        b.market_cap >= 0
+          ? b.market_cap
+          : -1;
+      if (am !== bm) return bm - am;
+      return a.symbol.localeCompare(b.symbol);
+    });
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of sorted) {
+      const sym = item.symbol.trim().toUpperCase();
+      if (sym && !seen.has(sym)) {
+        seen.add(sym);
+        out.push(sym);
+      }
+    }
+    return out;
+  }
+
+  if (scopeId.startsWith("tab:")) {
+    const tab = scopeId.slice(4).trim().toLowerCase();
+    if (!ASSET_CLASS_TAB_SET.has(tab)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of catalog) {
+      if (item.group !== tab) continue;
+      const sym = item.symbol.trim().toUpperCase();
+      if (sym && !seen.has(sym)) {
+        seen.add(sym);
+        out.push(sym);
+      }
+    }
+    for (const inst of instruments) {
+      const grp = inst.group ?? "indices";
+      if (grp !== tab) continue;
+      const sym = inst.symbol.trim().toUpperCase();
+      if (sym && !seen.has(sym)) {
+        seen.add(sym);
+        out.push(sym);
+      }
+    }
+    return out;
+  }
+
+  return [];
 }

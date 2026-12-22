@@ -6,10 +6,12 @@ import {
   buildTerminalHref,
   extractAndStripPairFromUrl,
   parseLocationState,
+  parseStatsScope,
   parseStdDevParam,
   parseTerminalPaneMode,
   parseTerminalStrategyParams,
   resolveSelectedAssets,
+  sanitizeStatsScope,
 } from "./urlState";
 
 const CATALOG = ["US500", "US100", "XAUUSD", "XAGUSD", "BTCUSD"] as const;
@@ -190,6 +192,26 @@ describe("urlState utilities", () => {
         "watchlist-stats"
       )
     ).toBe("/?view=watchlist-stats");
+    expect(
+      buildTerminalHref(
+        DEFAULT_TERMINAL_STRATEGY_STATE,
+        "watchlist-stats",
+        "index:US500"
+      )
+    ).toBe("/?view=watchlist-stats&scope=index%3AUS500");
+    expect(
+      buildTerminalHref(DEFAULT_TERMINAL_STRATEGY_STATE, "chart", "index:US500")
+    ).toBe("/");
+    expect(parseStatsScope("?view=watchlist-stats&scope=index:us500")).toBe(
+      "index:US500"
+    );
+    expect(parseStatsScope("?view=watchlist-stats&scope=tab:crypto_etfs")).toBe(
+      "tab:crypto_etfs"
+    );
+    expect(parseStatsScope("?view=watchlist-stats&scope=__all__")).toBe("__all__");
+    expect(parseStatsScope("?view=chart&scope=index:US500")).toBeNull();
+    expect(sanitizeStatsScope("tab:invalid")).toBeNull();
+    expect(sanitizeStatsScope("index:../bad")).toBeNull();
 
     // Default active strategy omits default parameter values (alloc=100)
     expect(DEFAULT_TERMINAL_STRATEGY_STATE.alloc).toBe(100);
