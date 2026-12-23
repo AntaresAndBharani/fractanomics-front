@@ -74,6 +74,7 @@ export function BuyHoldHorizonSheet({
     activeReturnPct
   );
   const isMatched = activeStartDate === active.requested_start_date;
+  const startYear = active.requested_start_date.slice(0, 4);
   const xirrLabel =
     active.status !== "ready"
       ? "—"
@@ -104,7 +105,7 @@ export function BuyHoldHorizonSheet({
               {active.horizon_label} · Buy &amp; Hold Profit
             </h3>
             <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-              Requested {active.requested_start_date}
+              Since {active.requested_start_date}
               {active.end_date ? ` → ${active.end_date}` : ""}
             </div>
           </div>
@@ -157,7 +158,7 @@ export function BuyHoldHorizonSheet({
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] p-2.5">
               <div className="text-[10px] uppercase text-slate-500 dark:text-slate-400">
-                B&amp;H Profit
+                B&amp;H Profit (Since {startYear})
               </div>
               <div
                 className={`font-mono font-bold tabular-nums text-sm ${
@@ -225,6 +226,60 @@ export function BuyHoldHorizonSheet({
                 )}
               </div>
             </div>
+
+            {active.status === "ready" && (
+              <div
+                data-testid="bh-horizon-sheet-start-year"
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] p-2.5 col-span-2 space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] uppercase text-slate-500 dark:text-slate-400 font-medium">
+                    {startYear} Only (Standalone B&amp;H)
+                  </span>
+                  {active.start_year_end_date && (
+                    <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500">
+                      {active.requested_start_date} → {active.start_year_end_date}
+                    </span>
+                  )}
+                </div>
+                {active.horizon_id === "ytd" ? (
+                  <div className="text-[11px] italic text-slate-500 dark:text-slate-400">
+                    Current year — standalone {startYear} matches YTD cumulative profit above.
+                  </div>
+                ) : typeof active.start_year_entries_count !== "number" ? (
+                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    —
+                  </div>
+                ) : active.start_year_entries_count > 0 ? (
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span
+                      className={`font-mono font-bold tabular-nums text-sm ${
+                        active.start_year_bh_profit > 0
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : active.start_year_bh_profit < 0
+                            ? "text-rose-600 dark:text-rose-400"
+                            : "text-slate-900 dark:text-slate-100"
+                      }`}
+                    >
+                      {Number.isFinite(active.start_year_bh_profit)
+                        ? formatMoney(active.start_year_bh_profit, currencyCode, isMultiCurrency, true)
+                        : "—"}
+                    </span>
+                    <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      {active.start_year_return_pct != null &&
+                      Number.isFinite(active.start_year_return_pct)
+                        ? formatSignedPercent(active.start_year_return_pct)
+                        : "—"}{" "}
+                      · {active.start_year_entries_count} entries
+                    </span>
+                  </div>
+                ) : (
+                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    0 entries in {startYear}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#101725] p-2.5 col-span-2 flex items-center justify-between gap-2">
               <span className="text-slate-500 dark:text-slate-400">

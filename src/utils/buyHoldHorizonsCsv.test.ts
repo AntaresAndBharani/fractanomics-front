@@ -25,6 +25,13 @@ const SAMPLE_HORIZONS: BuyHoldHorizonResult[] = [
     bh_profit: 120,
     total_return_pct: 12,
     xirr_pct: null,
+    start_year_end_date: "2026-12-22",
+    start_year_entries_count: 10,
+    start_year_capital_deployed: 1000,
+    start_year_entry_fees: 0,
+    start_year_current_value: 1120,
+    start_year_bh_profit: 120,
+    start_year_return_pct: 12,
     eligible_count: 50,
     market_total_assets: 50,
     excluded_count: 0,
@@ -49,6 +56,13 @@ const SAMPLE_HORIZONS: BuyHoldHorizonResult[] = [
     bh_profit: 1596,
     total_return_pct: 39.9,
     xirr_pct: 18.5,
+    start_year_end_date: "2024-12-31",
+    start_year_entries_count: 12,
+    start_year_capital_deployed: 1200,
+    start_year_entry_fees: 1.2,
+    start_year_current_value: 1441.2,
+    start_year_bh_profit: 240,
+    start_year_return_pct: 20,
     eligible_count: 48,
     market_total_assets: 50,
     excluded_count: 2,
@@ -73,6 +87,13 @@ const SAMPLE_HORIZONS: BuyHoldHorizonResult[] = [
     bh_profit: 0,
     total_return_pct: null,
     xirr_pct: null,
+    start_year_end_date: null,
+    start_year_entries_count: 0,
+    start_year_capital_deployed: 0,
+    start_year_entry_fees: 0,
+    start_year_current_value: 0,
+    start_year_bh_profit: 0,
+    start_year_return_pct: null,
     eligible_count: 0,
     market_total_assets: 50,
     excluded_count: 0,
@@ -83,7 +104,7 @@ const SAMPLE_HORIZONS: BuyHoldHorizonResult[] = [
 ];
 
 describe("buyHoldHorizonsCsv", () => {
-  it("emits exact 24-column UTF-8 CSV without BOM and skips pending rows", () => {
+  it("emits exact 29-column UTF-8 CSV without BOM and skips pending rows", () => {
     const csv = buildBuyHoldHorizonsCsv({
       horizons: SAMPLE_HORIZONS,
       strategyId: "norm200_1s",
@@ -101,9 +122,11 @@ describe("buyHoldHorizonsCsv", () => {
     expect(lines.length).toBe(3); // header + ytd + y2 (pending y20 skipped)
     const headerCols = lines[0].split(",");
     expect(headerCols).toEqual([...BUY_HOLD_HORIZONS_CSV_HEADERS]);
-    expect(headerCols.length).toBe(24);
+    expect(headerCols.length).toBe(29);
     expect(lines[2]).toContain("3.5"); // delta XIRR = 18.5 - 15.0
     expect(lines[2]).toContain("29.9"); // delta return = 39.9 - 10.0
+    expect(lines[2].endsWith("2024-12-31,12,1200,240,20")).toBe(true);
+    expect(lines[1].endsWith("2026-12-22,10,1000,120,12")).toBe(true);
   });
 
   it("builds spec-compliant filename", () => {
@@ -125,7 +148,7 @@ describe("buyHoldHorizonsCsv", () => {
     expect(d.deltaReturnPp).toBeNull();
   });
 
-  it("tags filename and market_id when ruleTag is provided while preserving 24 columns", () => {
+  it("tags filename and market_id when ruleTag is provided while preserving 29 columns", () => {
     const name = buildBuyHoldHorizonsCsvFilename({
       marketId: "index:US100",
       ruleTag: "top_25pct_excl1",
@@ -153,7 +176,7 @@ describe("buyHoldHorizonsCsv", () => {
     const lines = csv.split("\n");
     const headerCols = lines[0].split(",");
     expect(headerCols).toEqual([...BUY_HOLD_HORIZONS_CSV_HEADERS]);
-    expect(headerCols.length).toBe(24);
+    expect(headerCols.length).toBe(29);
     expect(lines[1]).toContain("index:US100|top_25pct_excl1");
   });
 });
