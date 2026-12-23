@@ -26,6 +26,11 @@ export const BUY_HOLD_HORIZONS_CSV_HEADERS = [
   "eligible_count",
   "market_total_assets",
   "excluded_count",
+  "start_year_end_date",
+  "start_year_entries_count",
+  "start_year_capital_deployed",
+  "start_year_bh_profit",
+  "start_year_return_pct",
 ] as const;
 
 export interface BuyHoldHorizonsCsvInput {
@@ -132,6 +137,11 @@ export function buildBuyHoldHorizonsCsv(input: BuyHoldHorizonsCsvInput): string 
         h.eligible_count,
         h.market_total_assets,
         h.excluded_count,
+        h.start_year_end_date ?? "",
+        h.start_year_entries_count,
+        h.start_year_capital_deployed,
+        h.start_year_bh_profit,
+        h.start_year_return_pct ?? "",
       ])
     );
   }

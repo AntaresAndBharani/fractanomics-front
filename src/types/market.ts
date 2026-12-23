@@ -251,6 +251,13 @@ export interface BuyHoldHorizonResult {
   bh_profit: number;
   total_return_pct: number | null;
   xirr_pct: number | null;
+  start_year_end_date: string | null;
+  start_year_entries_count: number;
+  start_year_capital_deployed: number;
+  start_year_entry_fees: number;
+  start_year_current_value: number;
+  start_year_bh_profit: number;
+  start_year_return_pct: number | null;
   eligible_count: number;
   market_total_assets: number;
   excluded_count: number;

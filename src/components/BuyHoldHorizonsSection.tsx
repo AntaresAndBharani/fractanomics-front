@@ -35,6 +35,7 @@ type HorizonSortKey =
   | "profit"
   | "returnPct"
   | "xirrPct"
+  | "startYearProfit"
   | "delta"
   | "excluded";
 
@@ -123,6 +124,13 @@ function formatXirrCell(h: BuyHoldHorizonResult): string {
   }
   if (h.xirr_pct === null || !Number.isFinite(h.xirr_pct)) return "—";
   return `${formatSignedPercent(h.xirr_pct)}/yr`;
+}
+
+function formatCompactSignedPercent(value: number): string {
+  const rounded = Number(value.toFixed(1));
+  const normalized = Object.is(rounded, -0) ? 0 : rounded;
+  const sign = normalized > 0 ? "+" : "";
+  return `${sign}${normalized.toFixed(1)}%`;
 }
 
 export function BuyHoldHorizonsSection({
@@ -220,6 +228,14 @@ export function BuyHoldHorizonsSection({
             return h.status === "ready" ? h.total_return_pct : null;
           case "xirrPct":
             return h.status === "ready" ? h.xirr_pct : null;
+          case "startYearProfit":
+            return h.status === "ready" &&
+              h.horizon_id !== "ytd" &&
+              typeof h.start_year_entries_count === "number" &&
+              h.start_year_entries_count > 0 &&
+              Number.isFinite(h.start_year_bh_profit)
+              ? h.start_year_bh_profit
+              : null;
           case "delta": {
             const d = computeHorizonDeltas(h, activeXirrPct, activeReturnPct);
             return d.deltaXirrPp ?? d.deltaReturnPp;
@@ -365,9 +381,15 @@ export function BuyHoldHorizonsSection({
                   </button>
                 </div>
                 <p>
-                  Evaluates cumulative Buy &amp; Hold Profit across fixed Jan-1 start years
-                  (YTD, Y-1, Y-2, Y-3, Y-5, Y-10, Y-20) to the latest closed daily bar,
-                  independent of the top Start Date filter.
+                  <strong>Cumulative (&ldquo;Since YYYY&rdquo;):</strong> Evaluates cumulative Buy
+                  &amp; Hold Profit across fixed Jan-1 start years (YTD, Y-1, Y-2, Y-3, Y-5, Y-10,
+                  Y-20) to the latest closed daily bar, independent of the top Start Date filter.
+                </p>
+                <p>
+                  <strong>Start Year Only:</strong> Standalone calendar-year Buy &amp; Hold profit
+                  strictly from Jan 1 to Dec 31 of that horizon&rsquo;s start year, marked to each
+                  asset&rsquo;s last trading day close of that year (same eligible cohort). Omitted
+                  on YTD since it matches cumulative YTD profit.
                 </p>
                 <p>
                   <strong>Strict pre-start history gate:</strong> an asset is eligible for a
@@ -488,6 +510,7 @@ export function BuyHoldHorizonsSection({
         <div className="horizons-tile-grid" data-testid="bh-horizons-tiles">
           {horizons.map((h, idx) => {
             const isMatched = activeStartDate === h.requested_start_date;
+            const startYear = h.requested_start_date.slice(0, 4);
             const { deltaXirrPp, deltaReturnPp } = computeHorizonDeltas(
               h,
               activeXirrPct,
@@ -501,6 +524,12 @@ export function BuyHoldHorizonsSection({
                   : h.bh_profit < 0
                     ? "text-rose-600 dark:text-rose-400"
                     : "text-slate-900 dark:text-slate-100";
+            const startYearProfitColor =
+              h.start_year_bh_profit > 0
+                ? "text-emerald-600 dark:text-emerald-400"
+                : h.start_year_bh_profit < 0
+                  ? "text-rose-600 dark:text-rose-400"
+                  : "text-slate-700 dark:text-slate-300";
 
             if (h.status === "error") {
               return (
@@ -509,12 +538,22 @@ export function BuyHoldHorizonsSection({
                   data-testid={`bh-horizon-tile-${h.horizon_id}`}
                   className="rounded-lg border border-rose-300/80 dark:border-rose-800/80 bg-white dark:bg-[#131b2b] p-2.5 flex flex-col justify-between gap-1.5 min-w-0"
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[11px] font-mono font-semibold text-slate-800 dark:text-slate-200">
-                      {h.horizon_label}
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-400">
-                      {h.requested_start_date.slice(0, 4)}
+                  <div className="flex items-center justify-between gap-1 min-w-0">
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className="text-[11px] font-mono font-semibold text-slate-800 dark:text-slate-200 shrink-0">
+                        {h.horizon_label}
+                      </span>
+                      {isMatched && (
+                        <span
+                          data-testid={`bh-horizon-match-${h.horizon_id}`}
+                          className="px-1 py-0.2 rounded bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 text-[9px] font-semibold uppercase shrink-0"
+                        >
+                          Match
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-400 truncate">
+                      Since {startYear}
                     </span>
                   </div>
                   <div className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
@@ -533,6 +572,17 @@ export function BuyHoldHorizonsSection({
               );
             }
 
+            const hasStartYearData = typeof h.start_year_entries_count === "number";
+            const startYearRange = h.start_year_end_date
+              ? `${h.requested_start_date} → ${h.start_year_end_date}`
+              : h.requested_start_date;
+            const startYearTooltip =
+              h.horizon_id === "ytd" || !hasStartYearData
+                ? ""
+                : h.start_year_entries_count > 0
+                  ? ` | ${startYear} only (${startYearRange}): ${Number.isFinite(h.start_year_bh_profit) ? formatFullMoney(h.start_year_bh_profit, currencyCode, isMultiCurrency) : "—"} (${h.start_year_return_pct != null && Number.isFinite(h.start_year_return_pct) ? formatSignedPercent(h.start_year_return_pct) : "—"}, ${h.start_year_entries_count} entries)`
+                  : ` | ${startYear} only (${startYearRange}): 0 entries`;
+
             return (
               <button
                 key={h.horizon_id}
@@ -547,8 +597,8 @@ export function BuyHoldHorizonsSection({
                 data-testid={`bh-horizon-tile-${h.horizon_id}`}
                 title={
                   h.status === "ready"
-                    ? `${h.horizon_label} (${h.requested_start_date} → ${h.end_date ?? ""}): ${formatFullMoney(h.bh_profit, currencyCode, isMultiCurrency)} · ${h.entries_count} entries · ${h.eligible_count}/${h.market_total_assets} eligible`
-                    : `${h.horizon_label} (${h.requested_start_date})`
+                    ? `${h.horizon_label} (Since ${h.requested_start_date}${h.end_date ? ` → ${h.end_date}` : ""}): ${formatFullMoney(h.bh_profit, currencyCode, isMultiCurrency)} · ${h.entries_count} entries · ${h.eligible_count}/${h.market_total_assets} eligible${startYearTooltip}`
+                    : `${h.horizon_label} (Since ${h.requested_start_date})`
                 }
                 className={`text-left rounded-lg border p-2.5 min-w-0 bg-white dark:bg-[#131b2b] hover:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 transition-colors space-y-1 ${
                   isMatched
@@ -556,28 +606,30 @@ export function BuyHoldHorizonsSection({
                     : "border-slate-200 dark:border-slate-800"
                 }`}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] font-mono font-semibold text-slate-800 dark:text-slate-100">
-                    {h.horizon_label}
+                <div className="flex items-center justify-between gap-1 min-w-0">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <span className="text-[11px] font-mono font-semibold text-slate-800 dark:text-slate-100 shrink-0">
+                      {h.horizon_label}
+                    </span>
+                    {isMatched && (
+                      <span
+                        data-testid={`bh-horizon-match-${h.horizon_id}`}
+                        className="px-1 py-0.2 rounded bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 text-[9px] font-semibold uppercase shrink-0"
+                      >
+                        Match
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] font-mono text-slate-400 truncate">
+                    Since {startYear}
                   </span>
-                  {isMatched ? (
-                    <span
-                      data-testid={`bh-horizon-match-${h.horizon_id}`}
-                      className="px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 text-[9px] font-semibold uppercase"
-                    >
-                      Match
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-mono text-slate-400">
-                      {h.requested_start_date.slice(0, 4)}
-                    </span>
-                  )}
                 </div>
 
                 {h.status === "pending" ? (
                   <div className="space-y-1.5 py-1">
                     <div className="h-4 w-20 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" />
                     <div className="h-3 w-16 rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                    <div className="h-3 w-full rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
                   </div>
                 ) : h.status === "no_eligible_assets" ? (
                   <div className="space-y-0.5 py-0.5">
@@ -604,16 +656,65 @@ export function BuyHoldHorizonsSection({
                     >
                       {formatAbbreviatedMoney(h.bh_profit, currencyCode, isMultiCurrency)}
                     </div>
-                    <div className="flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      <span>
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 min-w-0">
+                      <span className="shrink-0">
                         {h.total_return_pct !== null
                           ? formatSignedPercent(h.total_return_pct)
                           : "—"}
                       </span>
                       <span className="truncate">{formatXirrCell(h)}</span>
                     </div>
-                    <div className="flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
-                      <span>
+                    <div
+                      data-testid={`bh-horizon-sy-${h.horizon_id}`}
+                      className="pt-1 mt-0.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums min-w-0"
+                    >
+                      {h.horizon_id === "ytd" ? (
+                        <span className="text-slate-400 dark:text-slate-500 italic truncate">
+                          Current year (YTD)
+                        </span>
+                      ) : !hasStartYearData ? (
+                        <>
+                          <span className="text-slate-400 dark:text-slate-500 shrink-0">
+                            {startYear}:
+                          </span>
+                          <span className="text-slate-400 dark:text-slate-500 truncate">—</span>
+                        </>
+                      ) : h.start_year_entries_count > 0 ? (
+                        <>
+                          <div className="flex items-center gap-0.5 min-w-0">
+                            <span className="text-slate-400 dark:text-slate-500 shrink-0">
+                              {startYear}:
+                            </span>
+                            <span className={`font-semibold truncate ${startYearProfitColor}`}>
+                              {Number.isFinite(h.start_year_bh_profit)
+                                ? formatAbbreviatedMoney(
+                                    h.start_year_bh_profit,
+                                    currencyCode,
+                                    isMultiCurrency
+                                  )
+                                : "—"}
+                            </span>
+                          </div>
+                          {h.start_year_return_pct != null &&
+                            Number.isFinite(h.start_year_return_pct) && (
+                              <span className="text-slate-400 dark:text-slate-500 shrink-0">
+                                {formatCompactSignedPercent(h.start_year_return_pct)}
+                              </span>
+                            )}
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-slate-400 dark:text-slate-500 shrink-0">
+                            {startYear}:
+                          </span>
+                          <span className="text-slate-400 dark:text-slate-500 truncate">
+                            0 entries
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums text-slate-400 dark:text-slate-500 min-w-0">
+                      <span className="truncate">
                         {deltaXirrPp !== null
                           ? `Δ ${deltaXirrPp >= 0 ? "+" : ""}${deltaXirrPp.toFixed(1)} pp`
                           : deltaReturnPp !== null
@@ -621,7 +722,7 @@ export function BuyHoldHorizonsSection({
                             : `${h.eligible_count}/${h.market_total_assets} el.`}
                       </span>
                       {h.excluded_count > 0 && (
-                        <span>{h.excluded_count} excl.</span>
+                        <span className="shrink-0">{h.excluded_count} excl.</span>
                       )}
                     </div>
                   </>
@@ -664,7 +765,7 @@ export function BuyHoldHorizonsSection({
                     onClick={() => handleSort("profit")}
                     className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 dark:hover:text-slate-100 ml-auto"
                   >
-                    <span>B&amp;H Profit</span>
+                    <span>B&amp;H Profit (Since)</span>
                     <ArrowDownUp className="w-2.5 h-2.5" aria-hidden="true" />
                   </button>
                 </th>
@@ -685,6 +786,16 @@ export function BuyHoldHorizonsSection({
                     className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 dark:hover:text-slate-100 ml-auto"
                   >
                     <span>XIRR</span>
+                    <ArrowDownUp className="w-2.5 h-2.5" aria-hidden="true" />
+                  </button>
+                </th>
+                <th className="py-2 px-2.5 text-right">
+                  <button
+                    type="button"
+                    onClick={() => handleSort("startYearProfit")}
+                    className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 dark:hover:text-slate-100 ml-auto"
+                  >
+                    <span>Start Year Only</span>
                     <ArrowDownUp className="w-2.5 h-2.5" aria-hidden="true" />
                   </button>
                 </th>
@@ -714,6 +825,7 @@ export function BuyHoldHorizonsSection({
               {sortedHorizons.map((h) => {
                 const isMatched = activeStartDate === h.requested_start_date;
                 const isHighlighted = highlightedId === h.horizon_id;
+                const startYear = h.requested_start_date.slice(0, 4);
                 const { deltaXirrPp, deltaReturnPp } = computeHorizonDeltas(
                   h,
                   activeXirrPct,
@@ -743,7 +855,7 @@ export function BuyHoldHorizonsSection({
                       </span>
                     </td>
                     <td className="py-2 px-2.5 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                      {h.effective_start_date ?? h.requested_start_date}
+                      Since {h.effective_start_date ?? h.requested_start_date}
                     </td>
                     <td
                       className={`py-2 px-2.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
@@ -782,6 +894,48 @@ export function BuyHoldHorizonsSection({
                     </td>
                     <td className="py-2 px-2.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                       {formatXirrCell(h)}
+                    </td>
+                    <td
+                      data-testid={`bh-horizon-row-sy-${h.horizon_id}`}
+                      className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap"
+                    >
+                      {h.status !== "ready" ? (
+                        <span className="text-slate-400">—</span>
+                      ) : h.horizon_id === "ytd" ? (
+                        <span className="text-slate-400 dark:text-slate-500 italic">
+                          Same as YTD
+                        </span>
+                      ) : typeof h.start_year_entries_count !== "number" ? (
+                        <span className="text-slate-400">—</span>
+                      ) : h.start_year_entries_count > 0 ? (
+                        <div className="leading-tight">
+                          <div
+                            className={`font-semibold ${
+                              h.start_year_bh_profit > 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : h.start_year_bh_profit < 0
+                                  ? "text-rose-600 dark:text-rose-400"
+                                  : "text-slate-900 dark:text-slate-100"
+                            }`}
+                          >
+                            {Number.isFinite(h.start_year_bh_profit)
+                              ? formatFullMoney(h.start_year_bh_profit, currencyCode, isMultiCurrency)
+                              : "—"}
+                          </div>
+                          <div className="text-[10px] text-slate-400 dark:text-slate-500">
+                            {startYear} ·{" "}
+                            {h.start_year_return_pct != null &&
+                            Number.isFinite(h.start_year_return_pct)
+                              ? formatSignedPercent(h.start_year_return_pct)
+                              : "—"}{" "}
+                            · {h.start_year_entries_count} ent.
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-500">
+                          {startYear} · 0 entries
+                        </span>
+                      )}
                     </td>
                     <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                       {deltaXirrPp !== null ? (
