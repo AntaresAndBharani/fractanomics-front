@@ -4,6 +4,7 @@ import { CalendarCheck2, RefreshCw, X } from "lucide-react";
 import type { BuyHoldHorizonResult, HorizonId } from "../types/market";
 import { formatMoneyInCurrency, formatPrice, formatSignedChange, formatSignedPercent } from "../utils/format";
 import { computeHorizonDeltas } from "../utils/buyHoldHorizonsCsv";
+import { acquireBodyScrollLock } from "../utils/scrollLock";
 
 export interface BuyHoldHorizonSheetProps {
   open: boolean;
@@ -50,8 +51,13 @@ export function BuyHoldHorizonSheet({
 }: BuyHoldHorizonSheetProps) {
   useEffect(() => {
     if (!open) return;
+    return acquireBodyScrollLock();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);

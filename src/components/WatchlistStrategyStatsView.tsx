@@ -514,9 +514,10 @@ export function WatchlistStrategyStatsView({
   const handleSelectAll = () => setExcludedSymbols(new Set());
   const handleDeselectAll = () => {
     const next = new Set<string>();
-    for (const raw of scopeSymbols) {
-      const clean = raw.trim().toUpperCase();
-      if (clean) next.add(clean);
+    // Keep the exact scope symbol casing: row checkboxes and universeExcludedCount
+    // look symbols up verbatim; useBuyHoldHorizons normalizes case for the API itself.
+    for (const sym of scopeSymbols) {
+      if (sym.trim()) next.add(sym);
     }
     setExcludedSymbols(next);
   };

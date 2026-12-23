@@ -23,6 +23,7 @@ import {
   formatSignedChange,
   formatSignedPercent,
 } from "../utils/format";
+import { acquireBodyScrollLock } from "../utils/scrollLock";
 import { BuyHoldHorizonSheet } from "./BuyHoldHorizonSheet";
 
 const VIEW_MODE_STORAGE_KEY = "fractanomics.horizons.viewMode";
@@ -165,17 +166,29 @@ export function BuyHoldHorizonsSection({
     writeStoredViewMode(viewMode);
   }, [viewMode]);
 
+  const excludedModalOpen = excludedModalHorizon !== null;
   useEffect(() => {
-    if (!infoOpen && !excludedModalHorizon) return;
+    if (!excludedModalOpen) return;
+    return acquireBodyScrollLock();
+  }, [excludedModalOpen]);
+
+  useEffect(() => {
+    if (!infoOpen && !excludedModalOpen) return;
+    // Capture phase + preventDefault so the topmost layer (modal/popover) closes first
+    // and the mobile sheet's Escape handler skips this keystroke.
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setInfoOpen(false);
-        setExcludedModalHorizon(null);
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        e.preventDefault();
+        if (excludedModalOpen) {
+          setExcludedModalHorizon(null);
+        } else {
+          setInfoOpen(false);
+        }
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [infoOpen, excludedModalHorizon]);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [infoOpen, excludedModalOpen]);
 
   const allUserExcluded = totalScopeAssets > 0 && userExcludedCount >= totalScopeAssets;
   const isCustomSubset = userExcludedCount > 0;
