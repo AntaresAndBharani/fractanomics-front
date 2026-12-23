@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { compactCandleTuples, expandCompactCandles } from "../api/client";
+import { STRATEGY_CACHE_VERSION } from "../strategies/registry";
 import { DEFAULT_NORM200_PARAMS } from "../strategies/types";
 import type { CandleBundleResponse, CandlesResponse } from "../types/market";
 import {
@@ -128,7 +129,7 @@ describe("strategyCache", () => {
       key,
       symbol: "AAPL",
       strategyId: "norm200_1s",
-      strategyVersion: 1,
+      strategyVersion: STRATEGY_CACHE_VERSION.norm200_1s,
       cachedAt: nowMs,
       accessedAt: nowMs,
       summary: makeSummary("AAPL", {

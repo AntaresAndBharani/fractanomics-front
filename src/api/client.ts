@@ -1,4 +1,6 @@
 import type {
+  BuyHoldHorizonsStreamFrame,
+  BuyHoldHorizonsStreamRequest,
   Candle,
   CandleBundleAssetWire,
   CandleBundleResponse,
@@ -326,3 +328,58 @@ export async function savePortfolio(
     portfolio: envelope.portfolio,
   };
 }
+
+export async function streamBuyHoldHorizons(
+  request: BuyHoldHorizonsStreamRequest,
+  onFrame: (frame: BuyHoldHorizonsStreamFrame) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const response = await fetch("/api/v1/strategies/buy-hold-horizons/stream", {
+    method: "POST",
+    headers: {
+      Accept: "application/x-ndjson",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(request),
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  if (!response.body) {
+    const text = await response.text();
+    for (const rawLine of text.split(/\r?\n/)) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) continue;
+      onFrame(JSON.parse(trimmed) as BuyHoldHorizonsStreamFrame);
+    }
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        onFrame(JSON.parse(trimmed) as BuyHoldHorizonsStreamFrame);
+      }
+    }
+    buffer += decoder.decode();
+    const trailing = buffer.trim();
+    if (trailing) {
+      onFrame(JSON.parse(trailing) as BuyHoldHorizonsStreamFrame);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+

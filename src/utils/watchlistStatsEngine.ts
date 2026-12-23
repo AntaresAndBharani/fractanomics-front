@@ -4,6 +4,12 @@ import type {
   StrategyKpis,
   StrategySimulationResult,
 } from "../strategies/types";
+import { solveXirrPct } from "./buyHoldProfitAnalytics";
+import { isoDateToEpochSeconds } from "./format";
+
+const DAY_SECONDS = 86_400;
+const CALENDAR_DAYS_PER_YEAR = 365.25;
+const MIN_POOLED_XIRR_SPAN_DAYS = 365;
 
 export interface WatchlistAssetMeta {
   symbol: string;
@@ -26,6 +32,8 @@ export interface WatchlistAssetStatSummary {
   closedCohortReturnsPct: number[];
   allCohortReturnsPct: number[];
   dailySeries: StrategyDailyPoint[];
+  buyHoldProfitCashflows?: Record<string, number>;
+  buyHoldProfitEndIsoDate?: string | null;
 }
 
 export interface WatchlistBuyHoldBenchAggregate {
@@ -43,6 +51,10 @@ export interface WatchlistBuyHoldProfitAggregate {
   currentValueDollars: number;
   entryCount: number;
   returnPct: number;
+  xirrPct: number | null;
+  capitalSpanDays: number | null;
+  firstEntryIsoDate: string | null;
+  endIsoDate: string | null;
 }
 
 export interface WatchlistGlobalStats {
@@ -117,6 +129,35 @@ export function extractWatchlistAssetSummary(
     }
   }
 
+  const bhp = sim.kpis.benchmarkBuyHoldProfit;
+  let buyHoldProfitCashflows: Record<string, number> | undefined;
+  let buyHoldProfitEndIsoDate: string | null = null;
+  if (
+    bhp.available &&
+    bhp.endIsoDate &&
+    bhp.currentValueDollars !== null &&
+    Number.isFinite(bhp.currentValueDollars) &&
+    bhp.totalInvestedDollars > 0
+  ) {
+    const feeRate = bhp.totalEntryFeesDollars / bhp.totalInvestedDollars;
+    const cfMap: Record<string, number> = {};
+    for (const cohort of sim.cohorts) {
+      if (
+        !Number.isFinite(cohort.entryAllocation) ||
+        cohort.entryAllocation <= 0 ||
+        !Number.isFinite(cohort.initialQty) ||
+        cohort.initialQty <= 0
+      ) {
+        continue;
+      }
+      const outflow = -(cohort.entryAllocation + cohort.entryAllocation * feeRate);
+      cfMap[cohort.entryIsoDate] = (cfMap[cohort.entryIsoDate] ?? 0) + outflow;
+    }
+    cfMap[bhp.endIsoDate] = (cfMap[bhp.endIsoDate] ?? 0) + bhp.currentValueDollars;
+    buyHoldProfitCashflows = cfMap;
+    buyHoldProfitEndIsoDate = bhp.endIsoDate;
+  }
+
   return {
     symbol: meta.symbol,
     name: meta.name,
@@ -131,6 +172,8 @@ export function extractWatchlistAssetSummary(
     closedCohortReturnsPct,
     allCohortReturnsPct,
     dailySeries: sim.dailySeries ? [...sim.dailySeries] : [],
+    ...(buyHoldProfitCashflows ? { buyHoldProfitCashflows } : {}),
+    buyHoldProfitEndIsoDate,
   };
 }
 
@@ -210,6 +253,9 @@ export function aggregateWatchlistStats(
   let bhpTotalEntryFeesDollars = 0;
   let bhpCurrentValueDollars = 0;
   let bhpEntryCount = 0;
+  let bhpFirstEntryIsoDate: string | null = null;
+  let bhpEndIsoDate: string | null = null;
+  const bhpPooledCashflows = new Map<string, number>();
 
   const pooledClosedReturns: number[] = [];
   const pooledAllReturns: number[] = [];
@@ -251,6 +297,23 @@ export function aggregateWatchlistStats(
       bhpTotalEntryFeesDollars += bhp.totalEntryFeesDollars;
       bhpCurrentValueDollars += bhp.currentValueDollars;
       bhpEntryCount += bhp.entryCount;
+      if (
+        bhp.startIsoDate &&
+        (!bhpFirstEntryIsoDate || bhp.startIsoDate < bhpFirstEntryIsoDate)
+      ) {
+        bhpFirstEntryIsoDate = bhp.startIsoDate;
+      }
+      const assetEndIso = s.buyHoldProfitEndIsoDate ?? bhp.endIsoDate;
+      if (assetEndIso && (!bhpEndIsoDate || assetEndIso > bhpEndIsoDate)) {
+        bhpEndIsoDate = assetEndIso;
+      }
+      if (s.buyHoldProfitCashflows) {
+        for (const [iso, amt] of Object.entries(s.buyHoldProfitCashflows)) {
+          if (Number.isFinite(amt) && amt !== 0) {
+            bhpPooledCashflows.set(iso, (bhpPooledCashflows.get(iso) ?? 0) + amt);
+          }
+        }
+      }
     }
   }
 
@@ -335,6 +398,27 @@ export function aggregateWatchlistStats(
   const exposurePct =
     evaluatedTradingDays > 0 ? (exposureDays / evaluatedTradingDays) * 100 : 0;
 
+  let bhpCapitalSpanDays: number | null = null;
+  let bhpXirrPct: number | null = null;
+  if (bhpAvailable && bhpFirstEntryIsoDate && bhpEndIsoDate && bhpPooledCashflows.size >= 2) {
+    const t0 = isoDateToEpochSeconds(bhpFirstEntryIsoDate);
+    const tEnd = isoDateToEpochSeconds(bhpEndIsoDate);
+    if (Number.isFinite(t0) && Number.isFinite(tEnd) && tEnd >= t0) {
+      bhpCapitalSpanDays = Math.floor((tEnd - t0) / DAY_SECONDS);
+      if (bhpCapitalSpanDays >= MIN_POOLED_XIRR_SPAN_DAYS) {
+        const cashflows = [...bhpPooledCashflows.entries()]
+          .filter(([, amt]) => amt !== 0 && Number.isFinite(amt))
+          .map(([iso, amount]) => ({
+            years:
+              (isoDateToEpochSeconds(iso) - t0) /
+              (DAY_SECONDS * CALENDAR_DAYS_PER_YEAR),
+            amount,
+          }));
+        bhpXirrPct = solveXirrPct(cashflows);
+      }
+    }
+  }
+
   return {
     includedCount: included.length,
     eligibleCount: eligible.length,
@@ -390,6 +474,10 @@ export function aggregateWatchlistStats(
         bhpTotalInvestedDollars > 0
           ? (bhpNetPnlDollars / bhpTotalInvestedDollars) * 100
           : 0,
+      xirrPct: bhpXirrPct,
+      capitalSpanDays: bhpCapitalSpanDays,
+      firstEntryIsoDate: bhpFirstEntryIsoDate,
+      endIsoDate: bhpEndIsoDate,
     },
     earliestDateIso: sortedDates.length > 0 ? sortedDates[0] : null,
     latestDateIso:

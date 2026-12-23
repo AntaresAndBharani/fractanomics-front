@@ -24,6 +24,8 @@ import {
 import type { PortfolioWatchlist } from "../types/portfolio";
 import type { SharedCandleCache } from "../hooks/useCandleCache";
 import { useWatchlistStatsSimulation } from "../hooks/useWatchlistStatsSimulation";
+import { useBuyHoldHorizons } from "../hooks/useBuyHoldHorizons";
+import { BuyHoldHorizonsSection } from "./BuyHoldHorizonsSection";
 import {
   formatAllocationChip,
   formatMoneyInCurrency,
@@ -412,6 +414,26 @@ export function WatchlistStrategyStatsView({
     [hydratedSummaries, excludedSymbols, params.allocation]
   );
 
+  const horizonsState = useBuyHoldHorizons({
+    enabled: scopeSymbols.length > 0,
+    strategyId,
+    scopeKind: isMarketScope ? "market" : "watchlist",
+    scopeId,
+    symbols: scopeSymbols,
+    excludedSymbols,
+    params,
+    refreshTick,
+    referenceEndDate: globalStats.latestDateIso,
+  });
+
+  const universeExcludedCount = useMemo(() => {
+    let count = 0;
+    for (const sym of scopeSymbols) {
+      if (excludedSymbols.has(sym)) count += 1;
+    }
+    return count;
+  }, [scopeSymbols, excludedSymbols]);
+
   const filteredAndSortedRows = useMemo(() => {
     const q = filterText.trim().toLowerCase();
     const filtered = q
@@ -492,8 +514,9 @@ export function WatchlistStrategyStatsView({
   const handleSelectAll = () => setExcludedSymbols(new Set());
   const handleDeselectAll = () => {
     const next = new Set<string>();
-    for (const s of orderedSummaries) {
-      if (isEligibleSummary(s)) next.add(s.symbol);
+    for (const raw of scopeSymbols) {
+      const clean = raw.trim().toUpperCase();
+      if (clean) next.add(clean);
     }
     setExcludedSymbols(next);
   };
@@ -1152,6 +1175,42 @@ export function WatchlistStrategyStatsView({
             </>
           )}
         </div>
+
+        <BuyHoldHorizonsSection
+          horizons={horizonsState.horizons}
+          loading={horizonsState.loading}
+          progress={horizonsState.progress}
+          streamError={horizonsState.streamError}
+          readyCount={horizonsState.readyCount}
+          totalCount={horizonsState.totalCount}
+          strategyId={strategyId}
+          marketId={scopeId}
+          currencyCode={
+            horizonsState.meta?.currency_code ?? summaryCurrency
+          }
+          isMultiCurrency={
+            horizonsState.meta?.is_multi_currency ?? isMultiCurrency
+          }
+          buyPerTrade={params.allocation}
+          userExcludedCount={universeExcludedCount}
+          totalScopeAssets={scopeSymbols.length}
+          activeStartDate={params.startDate}
+          activeXirrPct={globalStats.buyHoldProfit.xirrPct}
+          activeReturnPct={
+            globalStats.buyHoldProfit.available
+              ? globalStats.buyHoldProfit.returnPct
+              : null
+          }
+          referenceEndDate={
+            horizonsState.meta?.reference_end_date ?? globalStats.latestDateIso
+          }
+          onApplyStartDate={(isoDate) =>
+            onUpdateStrategyParams({ startDate: isoDate })
+          }
+          onRetryHorizon={horizonsState.retryHorizon}
+          onRetryAll={horizonsState.retryAll}
+          onSelectAllAssets={handleSelectAll}
+        />
       </div>
 
       {/* Empty State or Sortable Table */}
