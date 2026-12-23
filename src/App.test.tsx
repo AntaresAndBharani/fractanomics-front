@@ -1709,4 +1709,144 @@ describe("App Trading Terminal", () => {
     window.history.replaceState(null, "", "/");
     window.localStorage.clear();
   });
+
+  it("syncs Stats index dropdown back to sidebar and live-updates Stats when clicking a Live Rule preset", async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    window.history.replaceState(null, "", "/?view=watchlist-stats&scope=tab%3Aindices");
+
+    const catalogPayload = {
+      generated_at: "2026-01-01T00:00:00Z",
+      instruments: [
+        {
+          symbol: "US500",
+          name: "S&P 500",
+          category: "Equity Index",
+          group: "indices",
+          asset_class: "equity_index",
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "^GSPC",
+          curated: true,
+        },
+        {
+          symbol: "AAPL",
+          name: "Apple Inc.",
+          category: "US Equity",
+          group: "stocks",
+          asset_class: "equity",
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "AAPL",
+          indices: ["US100"],
+          market_cap: 3000,
+          curated: true,
+        },
+        {
+          symbol: "MSFT",
+          name: "Microsoft Corp.",
+          category: "US Equity",
+          group: "stocks",
+          asset_class: "equity",
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "MSFT",
+          indices: ["US100"],
+          market_cap: 2500,
+          curated: true,
+        },
+        {
+          symbol: "NVDA",
+          name: "NVIDIA Corp.",
+          category: "US Equity",
+          group: "stocks",
+          asset_class: "equity",
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "NVDA",
+          indices: ["US100"],
+          market_cap: 2000,
+          curated: true,
+        },
+        {
+          symbol: "COST",
+          name: "Costco Wholesale",
+          category: "US Equity",
+          group: "stocks",
+          asset_class: "equity",
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo",
+          upstream_symbol: "COST",
+          indices: ["US100"],
+          market_cap: 400,
+          curated: true,
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/markets/catalog") {
+        return Promise.resolve(new Response(JSON.stringify(catalogPayload), { status: 200 }));
+      }
+      if (url.includes("/api/v1/strategies/buy-hold-horizons/stream")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ type: "done", ready_count: 0, total_count: 7 }) + "\n", {
+            status: 200,
+            headers: { "Content-Type": "application/x-ndjson" },
+          })
+        );
+      }
+      if (url.includes("/candles")) {
+        const match = url.match(/\/markets\/([^/]+)\/candles/);
+        const sym = match ? decodeURIComponent(match[1]) : "US500";
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(makeCandlesPayload(sym, "1D", { candles: makeStrategyBars() })),
+            { status: 200 }
+          )
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify(MARKETS_PAYLOAD), { status: 200 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    // Select index:US100 from Stats header dropdown -> sidebar syncs and shows Live Rule bar
+    await waitFor(() => {
+      expect(screen.getByTestId("watchlist-stats-scope-select")).toBeInTheDocument();
+      expect(
+        screen.getByTestId("watchlist-stats-scope-select").querySelector('option[value="index:US100"]')
+      ).not.toBeNull();
+    });
+    await user.selectOptions(screen.getByTestId("watchlist-stats-scope-select"), "index:US100");
+
+    await waitFor(() => {
+      expect(screen.getByRole("group", { name: "Live index watchlist presets" })).toBeInTheDocument();
+      expect(screen.getByTestId("watchlist-stats-row-COST")).toBeInTheDocument();
+    });
+
+    // Click preset "3" in sidebar -> Market Strategy Stats narrows live to top 3 (excludes COST)
+    const presetGroup = screen.getByRole("group", { name: "Live index watchlist presets" });
+    await user.click(within(presetGroup).getByRole("button", { name: "3" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("watchlist-stats-live-rule-pill")).toHaveTextContent(
+        "Top 3 (3/4)"
+      );
+      expect(screen.getByTestId("watchlist-stats-row-AAPL")).toBeInTheDocument();
+      expect(screen.getByTestId("watchlist-stats-row-MSFT")).toBeInTheDocument();
+      expect(screen.getByTestId("watchlist-stats-row-NVDA")).toBeInTheDocument();
+      expect(screen.queryByTestId("watchlist-stats-row-COST")).not.toBeInTheDocument();
+    });
+
+    window.history.replaceState(null, "", "/");
+    window.localStorage.clear();
+  });
 });

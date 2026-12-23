@@ -32,6 +32,7 @@ export interface BuyHoldHorizonsCsvInput {
   horizons: readonly BuyHoldHorizonResult[];
   strategyId: string;
   marketId: string;
+  ruleTag?: string | null;
   currencyCode: string;
   buyPerTrade: number;
   selectionMode: "all" | "custom_subset";
@@ -51,20 +52,23 @@ function sanitizeFilenameToken(raw: string, fallback: string): string {
 
 export function buildBuyHoldHorizonsCsvFilename({
   marketId,
+  ruleTag,
   strategyId,
   buyPerTrade,
   currencyCode,
   asOfEndDate,
 }: Pick<
   BuyHoldHorizonsCsvInput,
-  "marketId" | "strategyId" | "buyPerTrade" | "currencyCode" | "asOfEndDate"
+  "marketId" | "ruleTag" | "strategyId" | "buyPerTrade" | "currencyCode" | "asOfEndDate"
 >): string {
   const safeMarket = sanitizeFilenameToken(marketId, "scope");
+  const safeRule = ruleTag ? sanitizeFilenameToken(ruleTag, "") : "";
   const safeStrategy = sanitizeFilenameToken(strategyId, "strategy");
   const safeCcy = sanitizeFilenameToken(currencyCode, "usd");
   const safeAlloc = Number.isFinite(buyPerTrade) ? Math.round(buyPerTrade) : 0;
   const safeAsOf = sanitizeFilenameToken(asOfEndDate ?? "latest", "latest");
-  return `bh_profit_horizons_${safeMarket}_${safeStrategy}_${safeAlloc}${safeCcy}_asof_${safeAsOf}.csv`;
+  const marketPart = safeRule ? `${safeMarket}_${safeRule}` : safeMarket;
+  return `bh_profit_horizons_${marketPart}_${safeStrategy}_${safeAlloc}${safeCcy}_asof_${safeAsOf}.csv`;
 }
 
 export function computeHorizonDeltas(
@@ -92,6 +96,8 @@ export function computeHorizonDeltas(
 }
 
 export function buildBuyHoldHorizonsCsv(input: BuyHoldHorizonsCsvInput): string {
+  const cleanRuleTag = input.ruleTag?.trim() ?? "";
+  const marketIdCell = cleanRuleTag ? `${input.marketId}|${cleanRuleTag}` : input.marketId;
   const lines: string[] = [rowToCsv([...BUY_HOLD_HORIZONS_CSV_HEADERS])];
   for (const h of input.horizons) {
     if (h.status === "pending") continue;
@@ -112,7 +118,7 @@ export function buildBuyHoldHorizonsCsv(input: BuyHoldHorizonsCsvInput): string 
         h.status,
         h.return_basis,
         input.strategyId,
-        input.marketId,
+        marketIdCell,
         input.currencyCode,
         input.buyPerTrade,
         input.selectionMode,

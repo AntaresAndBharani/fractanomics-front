@@ -124,4 +124,36 @@ describe("buyHoldHorizonsCsv", () => {
     expect(d.deltaXirrPp).toBeNull();
     expect(d.deltaReturnPp).toBeNull();
   });
+
+  it("tags filename and market_id when ruleTag is provided while preserving 24 columns", () => {
+    const name = buildBuyHoldHorizonsCsvFilename({
+      marketId: "index:US100",
+      ruleTag: "top_25pct_excl1",
+      strategyId: "norm200_1s",
+      buyPerTrade: 100,
+      currencyCode: "USD",
+      asOfEndDate: "2026-12-22",
+    });
+    expect(name).toBe(
+      "bh_profit_horizons_index_us100_top_25pct_excl1_norm200_1s_100usd_asof_2026-12-22.csv"
+    );
+
+    const csv = buildBuyHoldHorizonsCsv({
+      horizons: SAMPLE_HORIZONS,
+      strategyId: "norm200_1s",
+      marketId: "index:US100",
+      ruleTag: "top_25pct_excl1",
+      currencyCode: "USD",
+      buyPerTrade: 100,
+      selectionMode: "all",
+      activeXirrPct: null,
+      activeReturnPct: null,
+      asOfEndDate: "2026-12-22",
+    });
+    const lines = csv.split("\n");
+    const headerCols = lines[0].split(",");
+    expect(headerCols).toEqual([...BUY_HOLD_HORIZONS_CSV_HEADERS]);
+    expect(headerCols.length).toBe(24);
+    expect(lines[1]).toContain("index:US100|top_25pct_excl1");
+  });
 });

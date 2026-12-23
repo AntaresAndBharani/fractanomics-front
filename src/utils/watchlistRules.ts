@@ -168,6 +168,33 @@ export function rankIndexConstituents(
 }
 
 /**
+ * Format a concise rule label without the index prefix (e.g. "All", "Top 5", "Top 25%").
+ */
+export function formatWatchlistRuleShortLabel(
+  rule: Pick<WatchlistIndexRule, "mode" | "value">
+): string {
+  if (rule.mode === "all") return "All";
+  if (rule.mode === "top_n") return `Top ${rule.value ?? 0}`;
+  return `Top ${rule.value ?? 0}%`;
+}
+
+/**
+ * Format a filesystem/CSV-safe slug for a WatchlistIndexRule (e.g. "all", "top_5", "top_25pct").
+ */
+export function formatWatchlistRuleFilenameTag(
+  rule: Pick<WatchlistIndexRule, "mode" | "value" | "excludedSymbols">
+): string {
+  const base =
+    rule.mode === "all"
+      ? "all"
+      : rule.mode === "top_n"
+        ? `top_${rule.value ?? 0}`
+        : `top_${rule.value ?? 0}pct`;
+  const exclCount = rule.excludedSymbols?.length ?? 0;
+  return exclCount > 0 ? `${base}_excl${exclCount}` : base;
+}
+
+/**
  * Format a human-readable compact label for a WatchlistIndexRule.
  */
 export function formatWatchlistRuleLabel(

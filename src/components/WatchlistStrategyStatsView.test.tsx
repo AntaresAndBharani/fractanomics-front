@@ -404,4 +404,268 @@ describe("WatchlistStrategyStatsView", () => {
     expect(onSelectWatchlist).toHaveBeenCalledWith("wl-usd");
     expect(screen.getByRole("heading", { name: "Watchlist Strategy Stats" })).toBeInTheDocument();
   });
+
+  it("narrows index stats by active Watchlist Live Rule, honors exclusions, avoids backfill, toggles Full Index, resets on rule/index/watchlist changes, and handles 0-match empty state", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/strategies/buy-hold-horizons/stream")) {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        return new Response(
+          JSON.stringify({
+            type: "done",
+            ready_count: 0,
+            total_count: 7,
+            symbols_count: body.symbols?.length ?? 0,
+          }) + "\n",
+          { status: 200, headers: { "Content-Type": "application/x-ndjson" } }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const catalog = [
+        {
+          symbol: "AAPL",
+          name: "Apple Inc.",
+          category: "US Equity",
+          group: "stocks" as const,
+          asset_class: "equity" as const,
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo" as const,
+          upstream_symbol: "AAPL",
+          indices: ["US100"],
+          market_cap: 3000,
+        },
+        {
+          symbol: "SHORT",
+          name: "Short Corp",
+          category: "US Equity",
+          group: "stocks" as const,
+          asset_class: "equity" as const,
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo" as const,
+          upstream_symbol: "SHORT",
+          indices: ["US100"],
+          market_cap: 2500,
+        },
+        {
+          symbol: "MSFT",
+          name: "Microsoft Corp.",
+          category: "US Equity",
+          group: "stocks" as const,
+          asset_class: "equity" as const,
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo" as const,
+          upstream_symbol: "MSFT",
+          indices: ["US100"],
+          market_cap: 2000,
+        },
+        {
+          symbol: "NVDA",
+          name: "NVIDIA Corp.",
+          category: "US Equity",
+          group: "stocks" as const,
+          asset_class: "equity" as const,
+          currency: "USD",
+          decimals: 2,
+          provider: "yahoo" as const,
+          upstream_symbol: "NVDA",
+          indices: ["US100"],
+          market_cap: 1500,
+        },
+      ];
+
+      const cache = makeCache({
+        AAPL: makeCandles("AAPL", "USD", 260, 0.2),
+        SHORT: makeCandles("SHORT", "USD", 50, 0.1),
+        MSFT: makeCandles("MSFT", "USD", 260, 0.15),
+        NVDA: makeCandles("NVDA", "USD", 260, 0.25),
+      });
+
+      const marketDirectoryItems = [
+        {
+          id: "index:US100",
+          section: "stocks_by_index" as const,
+          shortCode: "US100",
+          label: "Nasdaq 100",
+          fullLabel: "US100 · Nasdaq 100",
+          count: 4,
+          country: "United States",
+          indexSymbol: "US100",
+        },
+      ];
+
+      const baseWatchlists: PortfolioWatchlist[] = [
+        {
+          id: "wl-global",
+          name: "Global",
+          symbols: [],
+          rules: [{ indexId: "US100", mode: "top_n", value: 2, excludedSymbols: [] }],
+          isDefault: true,
+        },
+        {
+          id: "wl-alt",
+          name: "Alt",
+          symbols: [],
+          rules: [{ indexId: "US100", mode: "top_n", value: 3, excludedSymbols: ["MSFT"] }],
+          isDefault: false,
+        },
+      ];
+
+      const { rerender } = render(
+        <WatchlistStrategyStatsView
+          watchlists={baseWatchlists}
+          activeWatchlistId="wl-global"
+          onSelectWatchlist={vi.fn()}
+          catalog={catalog}
+          marketDirectoryItems={marketDirectoryItems}
+          resolveMarketSymbols={(id) =>
+            id === "index:US100" ? ["AAPL", "SHORT", "MSFT", "NVDA"] : []
+          }
+          activeStatsScope="index:US100"
+          onSelectStatsScope={vi.fn()}
+          strategyId="norm200_1s"
+          strategyEnabled={true}
+          params={DEFAULT_NORM200_PARAMS}
+          onUpdateStrategyParams={vi.fn()}
+          getMeta={(sym) => ({ symbol: sym, name: sym, currency: "USD", decimals: 2 })}
+          candleCache={cache}
+          refreshTick={0}
+          onBackToChart={vi.fn()}
+          onInspectSymbol={vi.fn()}
+        />
+      );
+
+      // Top 2 = AAPL + SHORT (SHORT lacks 1D warmup -> NOT backfilled with MSFT!)
+      expect(screen.getByTestId("watchlist-stats-live-rule-pill")).toHaveTextContent(
+        "Top 2 (2/4) · Global"
+      );
+      expect(screen.getByTestId("watchlist-stats-row-AAPL")).toBeInTheDocument();
+      expect(screen.getByTestId("watchlist-stats-row-SHORT")).toBeInTheDocument();
+      expect(screen.queryByTestId("watchlist-stats-row-MSFT")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("watchlist-stats-row-NVDA")).not.toBeInTheDocument();
+      expect(screen.getByTestId("watchlist-stats-insufficient-banner")).toHaveTextContent(
+        "1 asset excluded from global metrics due to insufficient 1D history."
+      );
+      expect(screen.getByText(/1 of 1 eligible assets · Top 2 of 4/)).toBeInTheDocument();
+
+      // Small slice (< 20 symbols) skips the bundle endpoint completely
+      const bundleCalls = fetchMock.mock.calls.filter((c) =>
+        String(c[0]).includes("/candles/bundle")
+      );
+      expect(bundleCalls).toHaveLength(0);
+
+      // Wait for Multi-Horizon request and assert narrowed symbols payload
+      await waitFor(() => {
+        const horizonCall = fetchMock.mock.calls.find((c) =>
+          String(c[0]).includes("/api/v1/strategies/buy-hold-horizons/stream")
+        );
+        expect(horizonCall).toBeDefined();
+        const body = JSON.parse(String(horizonCall![1]?.body));
+        expect(body.symbols).toEqual(["AAPL", "SHORT"]);
+      });
+
+      // Manual checkbox uncheck resets when switching target watchlist
+      await user.click(screen.getByTestId("watchlist-stats-toggle-AAPL"));
+      expect(screen.getByTestId("watchlist-stats-toggle-AAPL")).not.toBeChecked();
+
+      // Toggle Full Index preview -> shows all 4 assets without removing the rule
+      await user.click(screen.getByTestId("watchlist-stats-full-index-toggle"));
+      expect(screen.getByTestId("watchlist-stats-row-MSFT")).toBeInTheDocument();
+      expect(screen.getByTestId("watchlist-stats-row-NVDA")).toBeInTheDocument();
+      expect(screen.getByTestId("watchlist-stats-live-rule-pill")).toHaveTextContent(
+        "Full Index (4) · Global"
+      );
+
+      // Switching target watchlist resets Full Index preview & manual exclusions
+      rerender(
+        <WatchlistStrategyStatsView
+          watchlists={baseWatchlists}
+          activeWatchlistId="wl-alt"
+          onSelectWatchlist={vi.fn()}
+          catalog={catalog}
+          marketDirectoryItems={marketDirectoryItems}
+          resolveMarketSymbols={(id) =>
+            id === "index:US100" ? ["AAPL", "SHORT", "MSFT", "NVDA"] : []
+          }
+          activeStatsScope="index:US100"
+          onSelectStatsScope={vi.fn()}
+          strategyId="norm200_1s"
+          strategyEnabled={true}
+          params={DEFAULT_NORM200_PARAMS}
+          onUpdateStrategyParams={vi.fn()}
+          getMeta={(sym) => ({ symbol: sym, name: sym, currency: "USD", decimals: 2 })}
+          candleCache={cache}
+          refreshTick={0}
+          onBackToChart={vi.fn()}
+          onInspectSymbol={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId("watchlist-stats-live-rule-pill")).toHaveTextContent(
+        "Top 3 (2/4) · Alt(-1)"
+      );
+      expect(screen.getByTestId("watchlist-stats-toggle-AAPL")).toBeChecked();
+      expect(screen.queryByTestId("watchlist-stats-row-MSFT")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("watchlist-stats-row-NVDA")).not.toBeInTheDocument();
+
+      // 0-match Live Rule (all matched excluded) -> empty state + zero new Multi-Horizon calls
+      const horizonCallsBeforeEmpty = fetchMock.mock.calls.filter((c) =>
+        String(c[0]).includes("/api/v1/strategies/buy-hold-horizons/stream")
+      ).length;
+
+      rerender(
+        <WatchlistStrategyStatsView
+          watchlists={[
+            {
+              id: "wl-empty-rule",
+              name: "EmptyRule",
+              symbols: [],
+              rules: [{ indexId: "US100", mode: "top_n", value: 2, excludedSymbols: ["AAPL", "SHORT"] }],
+              isDefault: true,
+            },
+          ]}
+          activeWatchlistId="wl-empty-rule"
+          onSelectWatchlist={vi.fn()}
+          catalog={catalog}
+          marketDirectoryItems={marketDirectoryItems}
+          resolveMarketSymbols={(id) =>
+            id === "index:US100" ? ["AAPL", "SHORT", "MSFT", "NVDA"] : []
+          }
+          activeStatsScope="index:US100"
+          onSelectStatsScope={vi.fn()}
+          strategyId="norm200_1s"
+          strategyEnabled={true}
+          params={DEFAULT_NORM200_PARAMS}
+          onUpdateStrategyParams={vi.fn()}
+          getMeta={(sym) => ({ symbol: sym, name: sym, currency: "USD", decimals: 2 })}
+          candleCache={cache}
+          refreshTick={0}
+          onBackToChart={vi.fn()}
+          onInspectSymbol={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId("watchlist-stats-rule-empty-state")).toHaveTextContent(
+        "0 assets matched by Live Rule (Top 2 · EmptyRule)"
+      );
+      const horizonCallsAfterEmpty = fetchMock.mock.calls.filter((c) =>
+        String(c[0]).includes("/api/v1/strategies/buy-hold-horizons/stream")
+      ).length;
+      expect(horizonCallsAfterEmpty).toBe(horizonCallsBeforeEmpty);
+
+      // Recovery button previews Full Index
+      await user.click(screen.getByTestId("watchlist-stats-rule-empty-preview-btn"));
+      expect(screen.getByTestId("watchlist-stats-row-AAPL")).toBeInTheDocument();
+      expect(screen.getByTestId("watchlist-stats-row-NVDA")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

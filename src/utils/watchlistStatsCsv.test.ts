@@ -23,6 +23,9 @@ describe("watchlistStatsCsv", () => {
     expect(buildWatchlistStatsCsvFilename("!!!", "market")).toBe(
       "market_strategy_stats_market.csv"
     );
+    expect(buildWatchlistStatsCsvFilename("US100 · Nasdaq 100 (26/101)", "market", "top_25pct")).toBe(
+      "market_strategy_stats_us100_nasdaq_100_26_101_top_25pct.csv"
+    );
   });
 
   it("exports global summary, sorted asset rows, and guards against formula injection", () => {
@@ -134,5 +137,24 @@ describe("watchlistStatsCsv", () => {
     expect(csv).toContain("GLOBAL,profit_factor,INF");
     expect(csv).toContain("ASSET,US500,\"'=HYPERLINK(\"\"http://evil\"\")\"");
     expect(csv).toContain("OPEN ×1");
+    expect(csv).not.toContain("META,live_rule");
+
+    const ruledCsv = buildWatchlistStatsCsv({
+      scopeLabel: "US100 · Nasdaq 100 · Top 25% (25/101)",
+      scopeKind: "market",
+      activeRuleMeta: {
+        label: "Top 25%",
+        tag: "top_25pct_excl1",
+        watchlistName: "Global",
+        excludedCount: 1,
+      },
+      strategyId: "norm200_1s",
+      strategyLabel: "Norm200 ±1σ",
+      params: DEFAULT_NORM200_PARAMS,
+      globalStats,
+      rows: [row],
+      excludedSymbols: new Set(),
+    });
+    expect(ruledCsv).toContain("META,live_rule,Top 25%,Global · -1 excl.");
   });
 });

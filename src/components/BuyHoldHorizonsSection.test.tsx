@@ -188,4 +188,42 @@ describe("BuyHoldHorizonsSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select all" }));
     expect(onSelectAllAssets).toHaveBeenCalledTimes(1);
   });
+
+  it("renders empty-scope state instead of pulsing skeletons when totalScopeAssets is 0", () => {
+    render(
+      <BuyHoldHorizonsSection
+        horizons={[
+          {
+            ...MOCK_HORIZONS[0],
+            status: "pending",
+          },
+        ]}
+        loading={false}
+        progress={{ loaded: 0, total: 0, stage: "idle" }}
+        streamError={null}
+        readyCount={0}
+        totalCount={7}
+        strategyId="norm200_1s"
+        marketId="index:US100"
+        ruleTag="top_3_excl3"
+        currencyCode="USD"
+        isMultiCurrency={false}
+        buyPerTrade={100}
+        userExcludedCount={0}
+        totalScopeAssets={0}
+        activeStartDate={null}
+        activeXirrPct={null}
+        activeReturnPct={null}
+        referenceEndDate={null}
+        onApplyStartDate={vi.fn()}
+        onRetryHorizon={vi.fn()}
+        onRetryAll={vi.fn()}
+        onSelectAllAssets={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("bh-horizons-empty-scope")).toHaveTextContent(
+      "No assets in this scope."
+    );
+    expect(screen.queryByTestId("bh-horizons-tiles")).not.toBeInTheDocument();
+  });
 });

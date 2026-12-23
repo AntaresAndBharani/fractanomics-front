@@ -225,4 +225,91 @@ describe("WatchlistStrategyStatsView mobile redesign (Phase 2 PR B)", () => {
     expect(screen.getAllByTestId(/^watchlist-stats-row-/)).toHaveLength(120);
     expect(screen.queryByTestId("watchlist-stats-mobile-pagination")).not.toBeInTheDocument();
   });
+
+  it("renders 44px mobile Live Rule pill and opens Markets sheet for that index when tapped", async () => {
+    const user = userEvent.setup();
+    const onOpenMobileRuleIndex = vi.fn();
+    const catalog = [
+      {
+        symbol: "AAPL",
+        name: "Apple Inc.",
+        category: "US Equity",
+        group: "stocks" as const,
+        asset_class: "equity" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo" as const,
+        upstream_symbol: "AAPL",
+        indices: ["US100"],
+        market_cap: 3000,
+      },
+      {
+        symbol: "MSFT",
+        name: "Microsoft Corp.",
+        category: "US Equity",
+        group: "stocks" as const,
+        asset_class: "equity" as const,
+        currency: "USD",
+        decimals: 2,
+        provider: "yahoo" as const,
+        upstream_symbol: "MSFT",
+        indices: ["US100"],
+        market_cap: 2500,
+      },
+    ];
+    const cache = makeCache({
+      AAPL: makeCandles("AAPL", "USD", 260, 0.2),
+      MSFT: makeCandles("MSFT", "USD", 260, 0.15),
+    });
+
+    render(
+      <WatchlistStrategyStatsView
+        watchlists={[
+          {
+            id: "wl-global",
+            name: "Global",
+            symbols: [],
+            rules: [{ indexId: "US100", mode: "top_n", value: 1, excludedSymbols: [] }],
+            isDefault: true,
+          },
+        ]}
+        activeWatchlistId="wl-global"
+        onSelectWatchlist={vi.fn()}
+        catalog={catalog}
+        marketDirectoryItems={[
+          {
+            id: "index:US100",
+            section: "stocks_by_index",
+            shortCode: "US100",
+            label: "Nasdaq 100",
+            fullLabel: "US100 · Nasdaq 100",
+            count: 2,
+            indexSymbol: "US100",
+          },
+        ]}
+        resolveMarketSymbols={() => ["AAPL", "MSFT"]}
+        activeStatsScope="index:US100"
+        isMobile={true}
+        onOpenMobileRuleIndex={onOpenMobileRuleIndex}
+        strategyId="norm200_1s"
+        strategyEnabled={true}
+        params={DEFAULT_NORM200_PARAMS}
+        onUpdateStrategyParams={vi.fn()}
+        getMeta={(sym) => ({ symbol: sym, name: sym, currency: "USD", decimals: 2 })}
+        candleCache={cache}
+        refreshTick={0}
+        onBackToChart={vi.fn()}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+
+    const editBtn = screen.getByTestId("watchlist-stats-live-rule-edit-btn");
+    const toggleBtn = screen.getByTestId("watchlist-stats-full-index-toggle");
+    expect(editBtn.className).toContain("min-h-[44px]");
+    expect(toggleBtn.className).toContain("min-h-[44px]");
+    expect(editBtn).toHaveTextContent("Top 1 (1/2) · Global");
+
+    await user.click(editBtn);
+    expect(onOpenMobileRuleIndex).toHaveBeenCalledWith("US100");
+  });
 });

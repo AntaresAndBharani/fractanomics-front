@@ -7,9 +7,17 @@ import {
   type WatchlistGlobalStats,
 } from "./watchlistStatsEngine";
 
+export interface WatchlistStatsCsvRuleMeta {
+  label: string;
+  tag: string;
+  watchlistName: string;
+  excludedCount: number;
+}
+
 export interface WatchlistStatsCsvInput {
   scopeLabel: string;
   scopeKind?: "watchlist" | "market";
+  activeRuleMeta?: WatchlistStatsCsvRuleMeta | null;
   strategyId: StrategyId;
   strategyLabel: string;
   params: Norm200StrategyParams;
@@ -45,7 +53,8 @@ const ASSET_HEADERS = [
 
 export function buildWatchlistStatsCsvFilename(
   scopeLabel: string,
-  scopeKind: "watchlist" | "market" = "watchlist"
+  scopeKind: "watchlist" | "market" = "watchlist",
+  ruleTag?: string | null
 ): string {
   const prefix =
     scopeKind === "market" ? "market_strategy_stats" : "watchlist_strategy_stats";
@@ -56,11 +65,19 @@ export function buildWatchlistStatsCsvFilename(
       .toLowerCase()
       .replace(/[^a-z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "") || fallback;
-  return `${prefix}_${safeScope}.csv`;
+  const safeRule = ruleTag
+    ? ruleTag
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+    : "";
+  return safeRule ? `${prefix}_${safeScope}_${safeRule}.csv` : `${prefix}_${safeScope}.csv`;
 }
 
 export function buildWatchlistStatsCsv({
   scopeLabel,
+  activeRuleMeta,
   strategyId,
   strategyLabel,
   params,
@@ -72,6 +89,13 @@ export function buildWatchlistStatsCsv({
 
   lines.push(rowToCsv(["section", "metric", "value", "extra"]));
   lines.push(rowToCsv(["META", "scope", scopeLabel, ""]));
+  if (activeRuleMeta) {
+    const extra =
+      activeRuleMeta.excludedCount > 0
+        ? `${activeRuleMeta.watchlistName} · -${activeRuleMeta.excludedCount} excl.`
+        : activeRuleMeta.watchlistName;
+    lines.push(rowToCsv(["META", "live_rule", activeRuleMeta.label, extra]));
+  }
   lines.push(rowToCsv(["META", "strategy", strategyLabel, strategyId]));
   lines.push(rowToCsv(["META", "start_date", params.startDate ?? "full_history", ""]));
   lines.push(rowToCsv(["META", "allocation_per_trade", params.allocation, globalStats.displayCurrency]));
@@ -223,7 +247,11 @@ export function downloadWatchlistStatsCsv(input: WatchlistStatsCsvInput): void {
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = objectUrl;
-  link.download = buildWatchlistStatsCsvFilename(input.scopeLabel, input.scopeKind);
+  link.download = buildWatchlistStatsCsvFilename(
+    input.scopeLabel,
+    input.scopeKind,
+    input.activeRuleMeta?.tag
+  );
   link.style.display = "none";
   document.body.appendChild(link);
   link.click();

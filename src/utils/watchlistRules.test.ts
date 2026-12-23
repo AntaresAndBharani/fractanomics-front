@@ -3,6 +3,8 @@ import type { CatalogInstrument } from "../types/market";
 import type { PortfolioWatchlist } from "../types/portfolio";
 import {
   computePresetCount,
+  formatWatchlistRuleFilenameTag,
+  formatWatchlistRuleShortLabel,
   normalizeWatchlistRule,
   normalizeWatchlistRules,
   rankIndexConstituents,
@@ -40,6 +42,22 @@ describe("watchlistRules", () => {
     expect(computePresetCount(35, "top_pct", 50)).toBe(18);
     expect(computePresetCount(35, "top_pct", 25)).toBe(9);
     expect(computePresetCount(0, "top_pct", 25)).toBe(0);
+  });
+
+  it("formats short rule labels and CSV-safe filename tags", () => {
+    expect(formatWatchlistRuleShortLabel({ mode: "all", value: null })).toBe("All");
+    expect(formatWatchlistRuleShortLabel({ mode: "top_n", value: 5 })).toBe("Top 5");
+    expect(formatWatchlistRuleShortLabel({ mode: "top_pct", value: 25 })).toBe("Top 25%");
+
+    expect(
+      formatWatchlistRuleFilenameTag({ mode: "all", value: null, excludedSymbols: [] })
+    ).toBe("all");
+    expect(
+      formatWatchlistRuleFilenameTag({ mode: "top_n", value: 5, excludedSymbols: [] })
+    ).toBe("top_5");
+    expect(
+      formatWatchlistRuleFilenameTag({ mode: "top_pct", value: 25, excludedSymbols: ["MSFT"] })
+    ).toBe("top_25pct_excl1");
   });
 
   it("validates and deduplicates rules per indexId", () => {
