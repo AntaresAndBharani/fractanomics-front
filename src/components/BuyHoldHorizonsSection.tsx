@@ -47,6 +47,7 @@ export interface BuyHoldHorizonsSectionProps {
   totalCount: number;
   strategyId: string;
   marketId: string;
+  ruleTag?: string | null;
   currencyCode: string;
   isMultiCurrency: boolean;
   buyPerTrade: number;
@@ -133,6 +134,7 @@ export function BuyHoldHorizonsSection({
   totalCount,
   strategyId,
   marketId,
+  ruleTag,
   currencyCode,
   isMultiCurrency,
   buyPerTrade,
@@ -190,6 +192,7 @@ export function BuyHoldHorizonsSection({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [infoOpen, excludedModalOpen]);
 
+  const noScopeAssets = totalScopeAssets <= 0;
   const allUserExcluded = totalScopeAssets > 0 && userExcludedCount >= totalScopeAssets;
   const isCustomSubset = userExcludedCount > 0;
   const selectionMode: "all" | "custom_subset" = isCustomSubset ? "custom_subset" : "all";
@@ -292,6 +295,7 @@ export function BuyHoldHorizonsSection({
       horizons,
       strategyId,
       marketId,
+      ruleTag,
       currencyCode,
       buyPerTrade,
       selectionMode,
@@ -456,8 +460,15 @@ export function BuyHoldHorizonsSection({
         </div>
       )}
 
-      {/* Empty: All excluded by user */}
-      {allUserExcluded ? (
+      {/* Empty: No assets in scope or all excluded by user */}
+      {noScopeAssets ? (
+        <div
+          data-testid="bh-horizons-empty-scope"
+          className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131b2b] p-4 text-center text-xs text-slate-500 dark:text-slate-400"
+        >
+          No assets in this scope.
+        </div>
+      ) : allUserExcluded ? (
         <div
           data-testid="bh-horizons-empty-selection"
           className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131b2b] p-4 text-center space-y-2 text-xs"

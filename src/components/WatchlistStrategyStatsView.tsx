@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   X,
+  Zap,
 } from "lucide-react";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { getStrategyById } from "../strategies/registry";
@@ -21,6 +22,7 @@ import {
   type Norm200StrategyParams,
   type StrategyId,
 } from "../strategies/types";
+import type { CatalogInstrument } from "../types/market";
 import type { PortfolioWatchlist } from "../types/portfolio";
 import type { SharedCandleCache } from "../hooks/useCandleCache";
 import { useWatchlistStatsSimulation } from "../hooks/useWatchlistStatsSimulation";
@@ -41,6 +43,12 @@ import {
   type MarketDirectoryItem,
 } from "../utils/stockIndices";
 import {
+  formatWatchlistRuleFilenameTag,
+  formatWatchlistRuleShortLabel,
+  rankIndexConstituents,
+  resolveRuleSymbols,
+} from "../utils/watchlistRules";
+import {
   aggregateWatchlistStats,
   getAssetVsBuyHoldDelta,
   isEligibleSummary,
@@ -51,6 +59,7 @@ import {
 const ALL_WATCHLISTS_SCOPE = "__all__";
 const STATS_VIRTUALIZE_THRESHOLD = 50;
 const MOBILE_CARDS_PAGE_SIZE = 50;
+const BUNDLE_RULE_MIN_SYMBOLS = 20;
 
 export type WatchlistStatsSortKey =
   | "symbol"
@@ -80,10 +89,13 @@ export interface WatchlistStrategyStatsViewProps {
   resolvedSymbolsByWatchlistId?: ReadonlyMap<string, readonly string[]>;
   activeWatchlistId: string;
   onSelectWatchlist: (id: string) => void;
+  catalog?: readonly CatalogInstrument[];
   marketDirectoryItems?: readonly MarketDirectoryItem[];
   resolveMarketSymbols?: (marketScopeId: string) => readonly string[];
   activeStatsScope?: string | null;
   onSelectStatsScope?: (scopeId: string) => void;
+  isMobile?: boolean;
+  onOpenMobileRuleIndex?: (indexId: string) => void;
   strategyId: StrategyId;
   strategyEnabled: boolean;
   params: Norm200StrategyParams;
@@ -166,10 +178,13 @@ export function WatchlistStrategyStatsView({
   resolvedSymbolsByWatchlistId,
   activeWatchlistId,
   onSelectWatchlist,
+  catalog,
   marketDirectoryItems,
   resolveMarketSymbols,
   activeStatsScope = null,
   onSelectStatsScope,
+  isMobile: isMobileProp,
+  onOpenMobileRuleIndex,
   strategyId,
   strategyEnabled,
   params,
@@ -181,12 +196,14 @@ export function WatchlistStrategyStatsView({
   onBackToChart,
   onInspectSymbol,
 }: WatchlistStrategyStatsViewProps) {
-  const isMobile = useIsMobile();
+  const hookIsMobile = useIsMobile();
+  const isMobile = isMobileProp ?? hookIsMobile;
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const [scopeId, setScopeId] = useState<string>(
     activeStatsScope ?? activeWatchlistId
   );
   const prevActiveStatsScopeRef = useRef<string | null | undefined>(activeStatsScope);
+  const [previewFullIndex, setPreviewFullIndex] = useState(false);
   const [excludedSymbols, setExcludedSymbols] = useState<Set<string>>(
     () => new Set()
   );
@@ -229,14 +246,6 @@ export function WatchlistStrategyStatsView({
     setAllocDraft(String(params.allocation));
   }, [params.allocation]);
 
-  useEffect(() => {
-    setExcludedSymbols(new Set());
-  }, [scopeId]);
-
-  useEffect(() => {
-    setMobileVisibleCount(MOBILE_CARDS_PAGE_SIZE);
-  }, [scopeId, filterText, sortKey, sortDir]);
-
   const allUniqueSymbols = useMemo(() => {
     const seen = new Set<string>();
     const out: string[] = [];
@@ -254,6 +263,45 @@ export function WatchlistStrategyStatsView({
   }, [watchlists, resolvedSymbolsByWatchlistId]);
 
   const isMarketScope = isMarketScopeId(scopeId);
+  const isIndexScope = scopeId.startsWith("index:");
+  const activeIndexId = isIndexScope ? scopeId.slice(6).trim().toUpperCase() : null;
+
+  const activeTargetWatchlist = useMemo(
+    () =>
+      watchlists.find((wl) => wl.id === activeWatchlistId) ??
+      watchlists.find((wl) => wl.isDefault) ??
+      watchlists[0] ??
+      null,
+    [watchlists, activeWatchlistId]
+  );
+
+  const activeIndexRule = useMemo(() => {
+    if (!isIndexScope || !activeIndexId || !activeTargetWatchlist) return null;
+    return (
+      activeTargetWatchlist.rules?.find(
+        (r) => r.indexId.trim().toUpperCase() === activeIndexId
+      ) ?? null
+    );
+  }, [isIndexScope, activeIndexId, activeTargetWatchlist]);
+
+  const activeRuleSignature = activeIndexRule
+    ? `${activeTargetWatchlist?.id ?? ""}|${activeIndexRule.indexId.trim().toUpperCase()}|${activeIndexRule.mode}|${activeIndexRule.value ?? ""}|${activeIndexRule.excludedSymbols
+        .map((s) => s.trim().toUpperCase())
+        .sort()
+        .join(",")}`
+    : "";
+
+  useEffect(() => {
+    setPreviewFullIndex(false);
+  }, [scopeId, activeWatchlistId, activeRuleSignature]);
+
+  useEffect(() => {
+    setExcludedSymbols(new Set());
+  }, [scopeId, activeRuleSignature, previewFullIndex]);
+
+  useEffect(() => {
+    setMobileVisibleCount(MOBILE_CARDS_PAGE_SIZE);
+  }, [scopeId, activeRuleSignature, previewFullIndex, filterText, sortKey, sortDir]);
 
   const assetClassOptions = useMemo(
     () =>
@@ -285,9 +333,58 @@ export function WatchlistStrategyStatsView({
     );
   }, [scopeId, isMarketScope, watchlists, activeWatchlistId]);
 
+  const fullIndexSymbols = useMemo(() => {
+    if (!isMarketScope) return [];
+    return [...(resolveMarketSymbols?.(scopeId) ?? [])];
+  }, [isMarketScope, resolveMarketSymbols, scopeId]);
+
+  const hasCatalog = (catalog?.length ?? 0) > 0;
+  const ruleResolution = useMemo(() => {
+    if (!isIndexScope || !activeIndexRule || !hasCatalog || !catalog) return null;
+    const ranked = rankIndexConstituents(catalog, activeIndexRule.indexId);
+    const symbols = resolveRuleSymbols(activeIndexRule, catalog);
+    return {
+      symbols,
+      hasMarketCapData: ranked.hasMarketCapData,
+      totalCount: ranked.totalCount,
+    };
+  }, [isIndexScope, activeIndexRule, hasCatalog, catalog]);
+
+  const isRuleApplied = Boolean(
+    isIndexScope && activeIndexRule && !previewFullIndex && ruleResolution !== null
+  );
+  const isRuleEmpty = Boolean(
+    isRuleApplied && fullIndexSymbols.length > 0 && ruleResolution!.symbols.length === 0
+  );
+  const ruleEmptyReason: "missing_mcap" | "all_excluded" | null = !isRuleEmpty
+    ? null
+    : !ruleResolution!.hasMarketCapData && activeIndexRule!.mode !== "all"
+      ? "missing_mcap"
+      : "all_excluded";
+
+  const ruleShortLabel = activeIndexRule
+    ? formatWatchlistRuleShortLabel(activeIndexRule)
+    : "";
+  const ruleFilenameTag =
+    isRuleApplied && activeIndexRule
+      ? formatWatchlistRuleFilenameTag(activeIndexRule)
+      : null;
+  const activeRuleMeta =
+    isRuleApplied && activeIndexRule && ruleFilenameTag
+      ? {
+          label: ruleShortLabel,
+          tag: ruleFilenameTag,
+          watchlistName: activeTargetWatchlist?.name ?? "Watchlist",
+          excludedCount: activeIndexRule.excludedSymbols.length,
+        }
+      : null;
+
   const scopeSymbols = useMemo(() => {
     if (isMarketScope) {
-      return [...(resolveMarketSymbols?.(scopeId) ?? [])];
+      if (isRuleApplied && ruleResolution) {
+        return ruleResolution.symbols;
+      }
+      return fullIndexSymbols;
     }
     if (scopeId === ALL_WATCHLISTS_SCOPE) return allUniqueSymbols;
     if (!resolvedWatchlist) return [];
@@ -297,7 +394,9 @@ export function WatchlistStrategyStatsView({
     return [...syms];
   }, [
     isMarketScope,
-    resolveMarketSymbols,
+    isRuleApplied,
+    ruleResolution,
+    fullIndexSymbols,
     scopeId,
     allUniqueSymbols,
     resolvedWatchlist,
@@ -315,6 +414,9 @@ export function WatchlistStrategyStatsView({
   const scopeLabel = useMemo(() => {
     if (isMarketScope) {
       const name = matchedMarketItem?.fullLabel ?? fallbackMarketLabel;
+      if (isRuleApplied) {
+        return `${name} · ${ruleShortLabel} (${scopeSymbols.length}/${fullIndexSymbols.length})`;
+      }
       return `${name} (${scopeSymbols.length})`;
     }
     if (scopeId === ALL_WATCHLISTS_SCOPE) {
@@ -325,9 +427,12 @@ export function WatchlistStrategyStatsView({
       : "Watchlist (0)";
   }, [
     isMarketScope,
+    isRuleApplied,
+    ruleShortLabel,
     matchedMarketItem,
     fallbackMarketLabel,
     scopeSymbols.length,
+    fullIndexSymbols.length,
     scopeId,
     allUniqueSymbols.length,
     resolvedWatchlist,
@@ -335,6 +440,9 @@ export function WatchlistStrategyStatsView({
 
   const bundleScopes = useMemo<string[]>(() => {
     if (isMarketScope) {
+      if (isRuleApplied && scopeSymbols.length < BUNDLE_RULE_MIN_SYMBOLS) {
+        return [];
+      }
       return [scopeId];
     }
     const seen = new Set<string>();
@@ -357,7 +465,7 @@ export function WatchlistStrategyStatsView({
       }
     }
     return out;
-  }, [isMarketScope, scopeId, watchlists, resolvedWatchlist]);
+  }, [isMarketScope, isRuleApplied, scopeSymbols.length, scopeId, watchlists, resolvedWatchlist]);
 
   const strategyDef = getStrategyById(strategyId);
   const strategyLabel = strategyDef?.shortName ?? "Norm200 ±1σ";
@@ -415,7 +523,7 @@ export function WatchlistStrategyStatsView({
   );
 
   const horizonsState = useBuyHoldHorizons({
-    enabled: scopeSymbols.length > 0,
+    enabled: scopeSymbols.length > 0 && !isRuleEmpty,
     strategyId,
     scopeKind: isMarketScope ? "market" : "watchlist",
     scopeId,
@@ -553,6 +661,7 @@ export function WatchlistStrategyStatsView({
     downloadWatchlistStatsCsv({
       scopeLabel,
       scopeKind: isMarketScope ? "market" : "watchlist",
+      activeRuleMeta,
       strategyId,
       strategyLabel,
       params,
@@ -677,7 +786,9 @@ export function WatchlistStrategyStatsView({
                     <optgroup label="Stocks by Index">
                       {stockIndexOptions.map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.fullLabel} ({item.count})
+                          {item.id === scopeId && isRuleApplied
+                            ? `${item.fullLabel} (${scopeSymbols.length}/${item.count})`
+                            : `${item.fullLabel} (${item.count})`}
                         </option>
                       ))}
                     </optgroup>
@@ -713,6 +824,77 @@ export function WatchlistStrategyStatsView({
                 </>
               )}
             </select>
+            {isIndexScope && activeIndexRule && activeIndexId && (
+              <div
+                data-testid="watchlist-stats-live-rule-pill"
+                className={`inline-flex flex-wrap items-center rounded-lg border text-xs overflow-hidden max-w-full ${
+                  previewFullIndex
+                    ? "border-amber-400/70 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
+                    : "border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/35 text-cyan-700 dark:text-cyan-300"
+                }`}
+              >
+                {isMobile && onOpenMobileRuleIndex ? (
+                  <button
+                    type="button"
+                    data-testid="watchlist-stats-live-rule-edit-btn"
+                    onClick={() => onOpenMobileRuleIndex(activeIndexId)}
+                    aria-label={`Edit ${activeIndexId} live rule in Markets sheet`}
+                    title={`Tap to adjust ${activeIndexId} live rule in ${activeTargetWatchlist?.name ?? "Watchlist"}`}
+                    className="min-h-[44px] md:min-h-[32px] px-2.5 py-1 inline-flex items-center gap-1.5 font-medium hover:opacity-85 transition-opacity min-w-0"
+                  >
+                    <Zap className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {previewFullIndex
+                        ? `Full Index (${fullIndexSymbols.length})`
+                        : `${ruleShortLabel} (${scopeSymbols.length}/${fullIndexSymbols.length})`}
+                      {" · "}
+                      {activeTargetWatchlist?.name ?? "Watchlist"}
+                    </span>
+                    {!previewFullIndex && activeIndexRule.excludedSymbols.length > 0 && (
+                      <span className="font-mono text-[10px] opacity-80 shrink-0">
+                        (-{activeIndexRule.excludedSymbols.length})
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                  <span
+                    title={
+                      previewFullIndex
+                        ? `Temporarily previewing Full Index. ${activeTargetWatchlist?.name ?? "Watchlist"} Live Rule (${ruleShortLabel}) is unchanged.`
+                        : `Driven by ${activeTargetWatchlist?.name ?? "Watchlist"} Live Rule (${ruleShortLabel}) in the left sidebar`
+                    }
+                    className="min-h-[32px] px-2.5 py-1 inline-flex items-center gap-1.5 font-medium min-w-0"
+                  >
+                    <Zap className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {previewFullIndex
+                        ? `Full Index (${fullIndexSymbols.length})`
+                        : `${ruleShortLabel} (${scopeSymbols.length}/${fullIndexSymbols.length})`}
+                      {" · "}
+                      {activeTargetWatchlist?.name ?? "Watchlist"}
+                    </span>
+                    {!previewFullIndex && activeIndexRule.excludedSymbols.length > 0 && (
+                      <span className="font-mono text-[10px] opacity-80 shrink-0">
+                        (-{activeIndexRule.excludedSymbols.length})
+                      </span>
+                    )}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  data-testid="watchlist-stats-full-index-toggle"
+                  aria-pressed={previewFullIndex}
+                  onClick={() => setPreviewFullIndex((prev) => !prev)}
+                  className={`min-h-[44px] md:min-h-[32px] px-2.5 py-1 border-l font-semibold whitespace-nowrap transition-opacity hover:opacity-85 ${
+                    previewFullIndex
+                      ? "border-amber-400/50 dark:border-amber-700/70"
+                      : "border-cyan-500/40 dark:border-cyan-700/70"
+                  }`}
+                >
+                  {previewFullIndex ? `Apply ${ruleShortLabel}` : "Full Index"}
+                </button>
+              </div>
+            )}
             {isMultiCurrency && (
               <span
                 data-testid="watchlist-stats-fx-badge"
@@ -972,30 +1154,72 @@ export function WatchlistStrategyStatsView({
         </div>
       )}
 
-      {/* Insufficient History Banner */}
-      {globalStats.insufficientCount > 0 && (
+      {isRuleEmpty ? (
         <div
-          data-testid="watchlist-stats-insufficient-banner"
-          className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300"
+          data-testid="watchlist-stats-rule-empty-state"
+          className="rounded-xl border border-dashed border-amber-400/70 dark:border-amber-700/70 bg-white dark:bg-[#131b2b] p-6 md:p-8 text-center space-y-3"
         >
-          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>
-            {globalStats.insufficientCount}{" "}
-            {globalStats.insufficientCount === 1 ? "asset" : "assets"} excluded
-            from global metrics due to insufficient 1D history.
-          </span>
+          <div className="inline-flex items-center justify-center w-10 h-10 rounded-full border border-amber-400/70 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 mx-auto">
+            <Zap className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-1 max-w-md mx-auto">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              0 assets matched by Live Rule ({ruleShortLabel} · {activeTargetWatchlist?.name ?? "Watchlist"})
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {ruleEmptyReason === "missing_mcap"
+                ? `${activeIndexId ?? "This index"} has no Market Cap data available to evaluate ${ruleShortLabel}. Switch the rule to All or preview the full index.`
+                : `All constituents in ${activeIndexId ?? "this index"} ${ruleShortLabel} are excluded from the rule (${activeIndexRule?.excludedSymbols.length ?? 0} excluded). Multi-Horizon requests are skipped.`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              data-testid="watchlist-stats-rule-empty-preview-btn"
+              onClick={() => setPreviewFullIndex(true)}
+              className="min-h-[44px] md:min-h-[36px] px-4 rounded-lg border border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/40 text-xs font-semibold text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-950/70 transition-colors"
+            >
+              Preview Full Index ({fullIndexSymbols.length} assets)
+            </button>
+            {isMobile && onOpenMobileRuleIndex && activeIndexId && (
+              <button
+                type="button"
+                data-testid="watchlist-stats-rule-empty-edit-btn"
+                onClick={() => onOpenMobileRuleIndex(activeIndexId)}
+                className="min-h-[44px] px-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101725] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 transition-colors"
+              >
+                Edit Live Rule
+              </button>
+            )}
+          </div>
         </div>
-      )}
+      ) : (
+        <>
+          {/* Insufficient History Banner */}
+          {globalStats.insufficientCount > 0 && (
+            <div
+              data-testid="watchlist-stats-insufficient-banner"
+              className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {globalStats.insufficientCount}{" "}
+                {globalStats.insufficientCount === 1 ? "asset" : "assets"} excluded
+                from global metrics due to insufficient 1D history.
+              </span>
+            </div>
+          )}
 
-      {/* Global Summary 8 KPI Cards */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#101725] p-3 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
-            Global Pooled Performance{" "}
-            <span className="font-mono font-normal normal-case text-slate-500 dark:text-slate-400">
-              ({globalStats.includedCount} of {globalStats.eligibleCount} eligible assets)
-            </span>
-          </h2>
+          {/* Global Summary 8 KPI Cards */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#101725] p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                Global Pooled Performance{" "}
+                <span className="font-mono font-normal normal-case text-slate-500 dark:text-slate-400">
+                  ({globalStats.includedCount} of {globalStats.eligibleCount} eligible assets
+                  {isRuleApplied ? ` · ${ruleShortLabel} of ${fullIndexSymbols.length}` : ""})
+                </span>
+              </h2>
           <span className="text-[11px] text-slate-500 dark:text-slate-400">
             Pooled trades • Date-aligned equity curve
           </span>
@@ -1186,6 +1410,7 @@ export function WatchlistStrategyStatsView({
           totalCount={horizonsState.totalCount}
           strategyId={strategyId}
           marketId={scopeId}
+          ruleTag={ruleFilenameTag}
           currencyCode={
             horizonsState.meta?.currency_code ?? summaryCurrency
           }
@@ -1861,6 +2086,8 @@ export function WatchlistStrategyStatsView({
               : "Click any asset row to jump directly to its Terminal chart. Uncheck assets to exclude them from pooled global stats."}
           </div>
         </div>
+      )}
+        </>
       )}
     </section>
   );

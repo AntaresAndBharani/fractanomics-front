@@ -2019,15 +2019,36 @@ export function App() {
                 resolvedSymbolsByWatchlistId={resolvedSymbolsByWatchlistId}
                 activeWatchlistId={pinnedWatchlist.activeWatchlistId}
                 onSelectWatchlist={pinnedWatchlist.setActiveWatchlistId}
+                catalog={catalog}
                 marketDirectoryItems={marketDirectoryItems}
                 resolveMarketSymbols={resolveMarketSymbols}
                 activeStatsScope={statsScope}
                 onSelectStatsScope={(nextScope) => {
+                  if (nextScope.startsWith("index:")) {
+                    const idx = nextScope.slice(6).trim().toUpperCase();
+                    if (idx) {
+                      setSelectedStockIndex(idx);
+                      setStockPage(0);
+                      setStockSignalFilter("all");
+                      setWatchlistTab("stocks");
+                    }
+                  }
                   setStatsScope(
                     isMarketScopeId(nextScope) || nextScope === "__all__"
                       ? nextScope
                       : null
                   );
+                }}
+                isMobile={isMobile}
+                onOpenMobileRuleIndex={(indexId) => {
+                  const idx = indexId.trim().toUpperCase();
+                  if (idx) {
+                    setSelectedStockIndex(idx);
+                    setStockPage(0);
+                    setStockSignalFilter("all");
+                    setWatchlistTab("stocks");
+                  }
+                  setMobileWatchlistOpen(true);
                 }}
                 strategyId={terminalStrategy.strategyId ?? DEFAULT_STRATEGY_ID}
                 strategyEnabled={strategyEnabled}
