@@ -9,7 +9,7 @@ export const DEFAULT_STRATEGY_ID: StrategyId = "norm200_1s";
 
 /** Bump when a strategy's simulation math changes to invalidate cached summaries. */
 export const STRATEGY_CACHE_VERSION: Readonly<Record<StrategyId, number>> = {
-  norm200_1s: 1,
+  norm200_1s: 2,
 };
 
 export function getStrategyById(

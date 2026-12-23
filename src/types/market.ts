@@ -218,3 +218,103 @@ export interface CrosshairReadout {
   maSpeedAvg200: number | null;
   maSpeedAvg1000: number | null;
 }
+
+export type HorizonId = "ytd" | "y1" | "y2" | "y3" | "y5" | "y10" | "y20";
+
+export type HorizonStatus =
+  | "pending"
+  | "ready"
+  | "zero_entries"
+  | "no_eligible_assets"
+  | "error";
+
+export interface BuyHoldHorizonDescriptor {
+  horizon_id: HorizonId;
+  horizon_label: string;
+  requested_start_date: string;
+}
+
+export interface BuyHoldHorizonResult {
+  horizon_id: HorizonId;
+  horizon_label: string;
+  requested_start_date: string;
+  effective_start_date: string | null;
+  end_date: string | null;
+  elapsed_years: number | null;
+  capital_span_days: number | null;
+  status: HorizonStatus;
+  return_basis: "split_adj_price_only";
+  entries_count: number;
+  capital_deployed: number;
+  entry_fees: number;
+  current_value: number;
+  bh_profit: number;
+  total_return_pct: number | null;
+  xirr_pct: number | null;
+  eligible_count: number;
+  market_total_assets: number;
+  excluded_count: number;
+  excluded_symbols: string[];
+  missing_data_count: number;
+  error: string | null;
+}
+
+export interface BuyHoldHorizonsStreamRequest {
+  strategy_id: "norm200_1s";
+  scope_kind: "market" | "watchlist";
+  scope_id: string;
+  symbols: string[];
+  excluded_symbols: string[];
+  params: {
+    allocation: number;
+    fee_pct: number;
+    sl_pct: number;
+    time_stop_bars: number;
+    re_arm_depth: number;
+  };
+  horizon_ids?: HorizonId[];
+}
+
+export interface BuyHoldHorizonsStreamMeta {
+  type: "meta";
+  request_id: string;
+  strategy_id: "norm200_1s";
+  scope_kind: "market" | "watchlist";
+  scope_id: string;
+  reference_end_date: string;
+  market_total_assets: number;
+  excluded_count: number;
+  currency_code: string;
+  is_multi_currency: boolean;
+  distinct_currencies: string[];
+  buy_per_trade: number;
+  selection_mode: "all" | "custom_subset";
+  horizons: BuyHoldHorizonDescriptor[];
+  cache_hit: boolean;
+  as_of_utc: string;
+}
+
+export interface BuyHoldHorizonsStreamProgress {
+  type: "progress";
+  loaded: number;
+  total: number;
+  stage: string;
+}
+
+export interface BuyHoldHorizonsStreamHorizonFrame {
+  type: "horizon";
+  horizon: BuyHoldHorizonResult;
+}
+
+export interface BuyHoldHorizonsStreamDone {
+  type: "done";
+  completed_horizons: number;
+  failed_horizons: number;
+  duration_ms: number;
+}
+
+export type BuyHoldHorizonsStreamFrame =
+  | BuyHoldHorizonsStreamMeta
+  | BuyHoldHorizonsStreamProgress
+  | BuyHoldHorizonsStreamHorizonFrame
+  | BuyHoldHorizonsStreamDone;

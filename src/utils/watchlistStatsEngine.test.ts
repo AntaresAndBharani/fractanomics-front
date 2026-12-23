@@ -305,4 +305,66 @@ describe("watchlistStatsEngine", () => {
     expect(stats.winRatePct).toBe(0);
     expect(stats.profitFactor).toBe(0);
   });
+
+  it("computes pooled B&H Profit XIRR when span >= 365d and returns null below 365d", () => {
+    const shortSpan = makeSummary("SHORT", "USD", {
+      kpis: makeKpis({
+        benchmarkBuyHoldProfit: {
+          available: true,
+          startIsoDate: "2025-06-01",
+          endIsoDate: "2026-01-01",
+          entryCount: 1,
+          totalQty: 10,
+          avgEntryPrice: 100,
+          exitPrice: 120,
+          totalInvestedDollars: 1000,
+          totalEntryFeesDollars: 0,
+          currentValueDollars: 1200,
+          netPnlDollars: 200,
+          returnPct: 20,
+        },
+      }),
+      buyHoldProfitCashflows: {
+        "2025-06-01": -1000,
+        "2026-01-01": 1200,
+      },
+      buyHoldProfitEndIsoDate: "2026-01-01",
+    });
+
+    const shortStats = aggregateWatchlistStats([shortSpan], new Set(), 1000);
+    expect(shortStats.buyHoldProfit.capitalSpanDays).toBe(214);
+    expect(shortStats.buyHoldProfit.xirrPct).toBeNull();
+
+    const longSpan = makeSummary("LONG", "USD", {
+      kpis: makeKpis({
+        benchmarkBuyHoldProfit: {
+          available: true,
+          startIsoDate: "2024-01-01",
+          endIsoDate: "2025-01-01",
+          entryCount: 1,
+          totalQty: 10,
+          avgEntryPrice: 100,
+          exitPrice: 200,
+          totalInvestedDollars: 1000,
+          totalEntryFeesDollars: 0,
+          currentValueDollars: 2000,
+          netPnlDollars: 1000,
+          returnPct: 100,
+        },
+      }),
+      buyHoldProfitCashflows: {
+        "2024-01-01": -1000,
+        "2025-01-01": 2000,
+      },
+      buyHoldProfitEndIsoDate: "2025-01-01",
+    });
+
+    const longStats = aggregateWatchlistStats([longSpan], new Set(), 1000);
+    expect(longStats.buyHoldProfit.capitalSpanDays).toBe(366);
+    expect(longStats.buyHoldProfit.xirrPct).not.toBeNull();
+    expect(longStats.buyHoldProfit.xirrPct!).toBeCloseTo(
+      (Math.pow(2, 365.25 / 366) - 1) * 100,
+      4
+    );
+  });
 });
