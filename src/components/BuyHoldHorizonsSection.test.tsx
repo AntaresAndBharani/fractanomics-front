@@ -354,4 +354,113 @@ describe("BuyHoldHorizonsSection", () => {
     expect(screen.getByTestId("bh-horizon-row-sy-y3")).toHaveTextContent("-$50.25");
     expect(screen.getByTestId("bh-horizon-row-sy-y3")).toHaveTextContent("2023 · — · 2 ent.");
   });
+
+  it("switches to Chart mode, persists 'chart' in localStorage, retains metric/scale across tab switches, and falls back on invalid storage values", () => {
+    const { unmount } = render(
+      <BuyHoldHorizonsSection
+        horizons={MOCK_HORIZONS}
+        loading={false}
+        progress={{ loaded: 10, total: 10, stage: "done" }}
+        streamError={null}
+        readyCount={3}
+        totalCount={7}
+        strategyId="norm200_1s"
+        marketId="index:US500"
+        currencyCode="USD"
+        isMultiCurrency={false}
+        buyPerTrade={100}
+        userExcludedCount={0}
+        totalScopeAssets={10}
+        activeStartDate="2024-01-01"
+        activeXirrPct={18.0}
+        activeReturnPct={30.0}
+        referenceEndDate="2026-12-22"
+        onApplyStartDate={vi.fn()}
+        onRetryHorizon={vi.fn()}
+        onRetryAll={vi.fn()}
+        onSelectAllAssets={vi.fn()}
+      />
+    );
+
+    // Switch to Chart tab and verify persistence
+    fireEvent.click(screen.getByTestId("bh-horizons-view-chart"));
+    expect(screen.getByTestId("bh-horizons-chart-view")).toBeInTheDocument();
+    expect(screen.getByTestId("bh-horizons-view-chart")).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem("fractanomics.horizons.viewMode")).toBe("chart");
+
+    // Pick % Return + Log, switch to Tiles, then back to Chart -> state retained
+    fireEvent.click(screen.getByTestId("bh-chart-metric-return_pct"));
+    fireEvent.click(screen.getByTestId("bh-chart-scale-log"));
+    fireEvent.click(screen.getByTestId("bh-horizons-view-tiles"));
+    expect(screen.getByTestId("bh-horizons-tiles")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("bh-horizons-view-chart"));
+    expect(screen.getByTestId("bh-chart-metric-return_pct")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("bh-chart-scale-log")).toHaveAttribute("aria-pressed", "true");
+
+    // Desktop View in Table switches back to Table and highlights the row
+    fireEvent.click(screen.getByTestId("bh-chart-view-table-btn"));
+    expect(screen.getByTestId("bh-horizons-table")).toBeInTheDocument();
+    expect(screen.getByTestId("bh-horizon-row-y2").className).toContain("bg-cyan-50/70");
+
+    unmount();
+
+    // Persisted "chart" restores cleanly on remount
+    window.localStorage.setItem("fractanomics.horizons.viewMode", "chart");
+    const r2 = render(
+      <BuyHoldHorizonsSection
+        horizons={MOCK_HORIZONS}
+        loading={false}
+        progress={{ loaded: 10, total: 10, stage: "done" }}
+        streamError={null}
+        readyCount={3}
+        totalCount={7}
+        strategyId="norm200_1s"
+        marketId="index:US500"
+        currencyCode="USD"
+        isMultiCurrency={false}
+        buyPerTrade={100}
+        userExcludedCount={0}
+        totalScopeAssets={10}
+        activeStartDate="2024-01-01"
+        activeXirrPct={18.0}
+        activeReturnPct={30.0}
+        referenceEndDate="2026-12-22"
+        onApplyStartDate={vi.fn()}
+        onRetryHorizon={vi.fn()}
+        onRetryAll={vi.fn()}
+        onSelectAllAssets={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("bh-horizons-chart-view")).toBeInTheDocument();
+    r2.unmount();
+
+    // Invalid stored value falls back safely to "tiles"
+    window.localStorage.setItem("fractanomics.horizons.viewMode", "bogus");
+    render(
+      <BuyHoldHorizonsSection
+        horizons={MOCK_HORIZONS}
+        loading={false}
+        progress={{ loaded: 10, total: 10, stage: "done" }}
+        streamError={null}
+        readyCount={3}
+        totalCount={7}
+        strategyId="norm200_1s"
+        marketId="index:US500"
+        currencyCode="USD"
+        isMultiCurrency={false}
+        buyPerTrade={100}
+        userExcludedCount={0}
+        totalScopeAssets={10}
+        activeStartDate="2024-01-01"
+        activeXirrPct={18.0}
+        activeReturnPct={30.0}
+        referenceEndDate="2026-12-22"
+        onApplyStartDate={vi.fn()}
+        onRetryHorizon={vi.fn()}
+        onRetryAll={vi.fn()}
+        onSelectAllAssets={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("bh-horizons-tiles")).toBeInTheDocument();
+  });
 });
