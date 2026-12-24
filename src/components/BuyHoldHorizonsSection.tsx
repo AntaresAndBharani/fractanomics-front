@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import {
   ArrowDownUp,
+  BarChart3,
   CalendarCheck2,
   Download,
   Info,
@@ -15,20 +16,27 @@ import {
 import { useIsMobile } from "../hooks/useIsMobile";
 import type { BuyHoldHorizonResult, HorizonId } from "../types/market";
 import {
+  formatAbbreviatedMoney,
+  formatCompactSignedPercent,
+  formatFullMoney,
+  formatXirrCell,
+} from "../utils/buyHoldHorizonFormat";
+import type {
+  HorizonChartMetric,
+  HorizonChartScale,
+} from "../utils/buyHoldHorizonsChart";
+import {
   computeHorizonDeltas,
   downloadBuyHoldHorizonsCsv,
 } from "../utils/buyHoldHorizonsCsv";
-import {
-  formatMoneyInCurrency,
-  formatSignedChange,
-  formatSignedPercent,
-} from "../utils/format";
+import { formatSignedPercent } from "../utils/format";
 import { acquireBodyScrollLock } from "../utils/scrollLock";
+import { BuyHoldHorizonsChartView } from "./BuyHoldHorizonsChartView";
 import { BuyHoldHorizonSheet } from "./BuyHoldHorizonSheet";
 
 const VIEW_MODE_STORAGE_KEY = "fractanomics.horizons.viewMode";
 
-type ViewMode = "tiles" | "table";
+type ViewMode = "tiles" | "table" | "chart";
 type HorizonSortKey =
   | "horizon"
   | "start"
@@ -67,7 +75,8 @@ export interface BuyHoldHorizonsSectionProps {
 function readStoredViewMode(): ViewMode {
   try {
     const raw = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-    return raw === "table" ? "table" : "tiles";
+    if (raw === "table" || raw === "chart") return raw;
+    return "tiles";
   } catch {
     return "tiles";
   }
@@ -79,58 +88,6 @@ function writeStoredViewMode(mode: ViewMode): void {
   } catch {
     // ignore storage errors
   }
-}
-
-function formatAbbreviatedMoney(
-  val: number,
-  currencyCode: string,
-  isMultiCurrency: boolean
-): string {
-  const abs = Math.abs(val);
-  const sign = val > 0 ? "+" : val < 0 ? "-" : "";
-  if (abs >= 1_000_000) {
-    const scaled = (abs / 1_000_000).toFixed(abs >= 10_000_000 ? 1 : 2);
-    if (isMultiCurrency) return `${sign}${scaled}M nom`;
-    const clean = (currencyCode || "USD").trim().toUpperCase();
-    if (clean === "USD") return `${sign}$${scaled}M`;
-    if (clean === "EUR") return `${sign}€${scaled}M`;
-    if (clean === "GBP") return `${sign}£${scaled}M`;
-    return `${sign}${scaled}M ${clean}`;
-  }
-  if (isMultiCurrency) {
-    return `${formatSignedChange(val, abs >= 1000 ? 0 : 2)} nom`;
-  }
-  return formatMoneyInCurrency(val, currencyCode, {
-    signed: true,
-    decimals: abs >= 1000 ? 0 : 2,
-  });
-}
-
-function formatFullMoney(
-  val: number,
-  currencyCode: string,
-  isMultiCurrency: boolean
-): string {
-  if (isMultiCurrency) {
-    return `${formatSignedChange(val, 2)} nom`;
-  }
-  return formatMoneyInCurrency(val, currencyCode, { signed: true, decimals: 2 });
-}
-
-function formatXirrCell(h: BuyHoldHorizonResult): string {
-  if (h.status !== "ready") return "—";
-  if (h.capital_span_days !== null && h.capital_span_days > 0 && h.capital_span_days < 365) {
-    return "N/A (<1y)";
-  }
-  if (h.xirr_pct === null || !Number.isFinite(h.xirr_pct)) return "—";
-  return `${formatSignedPercent(h.xirr_pct)}/yr`;
-}
-
-function formatCompactSignedPercent(value: number): string {
-  const rounded = Number(value.toFixed(1));
-  const normalized = Object.is(rounded, -0) ? 0 : rounded;
-  const sign = normalized > 0 ? "+" : "";
-  return `${sign}${normalized.toFixed(1)}%`;
 }
 
 export function BuyHoldHorizonsSection({
@@ -159,6 +116,8 @@ export function BuyHoldHorizonsSection({
 }: BuyHoldHorizonsSectionProps) {
   const isMobile = useIsMobile();
   const [viewMode, setViewMode] = useState<ViewMode>(() => readStoredViewMode());
+  const [chartMetric, setChartMetric] = useState<HorizonChartMetric>("profit");
+  const [chartScale, setChartScale] = useState<HorizonChartScale>("linear");
   const [highlightedId, setHighlightedId] = useState<HorizonId | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetHorizonId, setSheetHorizonId] = useState<HorizonId>("ytd");
@@ -275,20 +234,28 @@ export function BuyHoldHorizonsSection({
     }
   };
 
-  const handleTileClick = (h: BuyHoldHorizonResult) => {
-    if (isMobile) {
-      setSheetHorizonId(h.horizon_id);
-      setSheetOpen(true);
-      return;
-    }
-    setHighlightedId(h.horizon_id);
+  const handleOpenSheet = (horizonId: HorizonId) => {
+    setSheetHorizonId(horizonId);
+    setSheetOpen(true);
+  };
+
+  const handleViewInTable = (horizonId: HorizonId) => {
+    setHighlightedId(horizonId);
     setViewMode("table");
     window.setTimeout(() => {
-      tableRowRefs.current.get(h.horizon_id)?.scrollIntoView?.({
+      tableRowRefs.current.get(horizonId)?.scrollIntoView?.({
         block: "nearest",
         behavior: "smooth",
       });
     }, 30);
+  };
+
+  const handleTileClick = (h: BuyHoldHorizonResult) => {
+    if (isMobile) {
+      handleOpenSheet(h.horizon_id);
+      return;
+    }
+    handleViewInTable(h.horizon_id);
   };
 
   const handleTileKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
@@ -424,6 +391,7 @@ export function BuyHoldHorizonsSection({
             <button
               type="button"
               data-testid="bh-horizons-view-tiles"
+              aria-pressed={viewMode === "tiles"}
               onClick={() => setViewMode("tiles")}
               className={`min-h-[30px] px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
                 viewMode === "tiles"
@@ -437,6 +405,7 @@ export function BuyHoldHorizonsSection({
             <button
               type="button"
               data-testid="bh-horizons-view-table"
+              aria-pressed={viewMode === "table"}
               onClick={() => setViewMode("table")}
               className={`min-h-[30px] px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
                 viewMode === "table"
@@ -446,6 +415,20 @@ export function BuyHoldHorizonsSection({
             >
               <Table2 className="w-3 h-3" aria-hidden="true" />
               <span>Table</span>
+            </button>
+            <button
+              type="button"
+              data-testid="bh-horizons-view-chart"
+              aria-pressed={viewMode === "chart"}
+              onClick={() => setViewMode("chart")}
+              className={`min-h-[30px] px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
+                viewMode === "chart"
+                  ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+              }`}
+            >
+              <BarChart3 className="w-3 h-3" aria-hidden="true" />
+              <span>Chart</span>
             </button>
           </div>
           <button
@@ -731,6 +714,30 @@ export function BuyHoldHorizonsSection({
             );
           })}
         </div>
+      ) : viewMode === "chart" ? (
+        <BuyHoldHorizonsChartView
+          horizons={horizons}
+          loading={loading}
+          currencyCode={currencyCode}
+          isMultiCurrency={isMultiCurrency}
+          activeStartDate={activeStartDate}
+          activeXirrPct={activeXirrPct}
+          activeReturnPct={activeReturnPct}
+          isMobile={isMobile}
+          metric={chartMetric}
+          scale={chartScale}
+          onMetricChange={setChartMetric}
+          onScaleChange={setChartScale}
+          onApplyStartDate={onApplyStartDate}
+          onOpenExcluded={(h) => {
+            setExcludedSearch("");
+            setExcludedModalHorizon(h);
+          }}
+          onViewInTable={handleViewInTable}
+          onOpenSheet={handleOpenSheet}
+          onRetryHorizon={onRetryHorizon}
+          onSwitchToTiles={() => setViewMode("tiles")}
+        />
       ) : (
         <div
           className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b]"
