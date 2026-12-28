@@ -20,7 +20,7 @@ Automated **Security Expert & Remediation** workflow powered by the **Claude Git
 1. **Token Check:** Gracefully skips with a `::notice::` if `CLAUDE_CODE_OAUTH_TOKEN` is missing.
 2. **Environment Setup:** Checks out `main` (`fetch-depth: 0`), records `BASE_SHA`, sets up Node.js 22, and runs `npm ci`.
 3. **Audit & Remediation (Claude Opus High):**
-   - Scans the repository using `--model opus --effort high --max-turns 40 --permission-mode default --allowedTools "Read,Write,Edit,MultiEdit,Grep,Glob,Bash" --disallowedTools "Agent,Task"`.
+   - Scans the repository using `--model opus --effort high --max-turns 120 --permission-mode default --allowedTools "Read,Write,Edit,MultiEdit,Grep,Glob,Bash" --disallowedTools "Agent,Task"`.
    - Applies safe, minimal in-place fixes for confirmed vulnerabilities with focused regression tests (`*.test.ts` / `*.test.tsx`).
    - Runs `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` synchronously.
    - Emits `security_review_output.json` in the repo root (never runs `git commit`, `git push`, or `gh pr create` itself).
