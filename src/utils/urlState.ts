@@ -460,12 +460,30 @@ export function sanitizeReturnTo(raw: string | null | undefined): string {
   if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
     return "/";
   }
-  // Never bounce back into an auth screen after login.
-  const pathname = trimmed.split("?")[0]?.split("#")[0] ?? "/";
-  if (parseAuthRoute(pathname) !== null) {
+  // The WHATWG URL parser silently strips ASCII tab/newline and trims C0
+  // controls/space, so "/\t/evil.example" would normalize to the
+  // protocol-relative "//evil.example". Reject any control or whitespace char.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000- \u007f]/.test(trimmed)) {
     return "/";
   }
-  return trimmed;
+  // Resolve against a fixed sentinel origin and require the result to stay
+  // same-origin, so only a local path/query/hash is ever returned.
+  const sentinelOrigin = "https://return-to.invalid";
+  let resolved: URL;
+  try {
+    resolved = new URL(trimmed, sentinelOrigin);
+  } catch {
+    return "/";
+  }
+  if (resolved.origin !== sentinelOrigin || resolved.pathname.startsWith("//")) {
+    return "/";
+  }
+  // Never bounce back into an auth screen after login.
+  if (parseAuthRoute(resolved.pathname) !== null) {
+    return "/";
+  }
+  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
 }
 
 export function buildLoginHref(

@@ -31,10 +31,34 @@ describe("auth url helpers", () => {
     expect(sanitizeReturnTo("/login")).toBe("/");
     expect(sanitizeReturnTo("/reset-password?token=abc")).toBe("/");
 
+    expect(sanitizeReturnTo("/comparator?base=US500&assets=BTC,ETH#x")).toBe(
+      "/comparator?base=US500&assets=BTC,ETH#x"
+    );
     expect(buildLoginHref("/comparator", "expired")).toBe(
       "/login?returnTo=%2Fcomparator&notice=expired"
     );
     expect(buildLoginHref("/", "reset")).toBe("/login?notice=reset");
+  });
+
+  it("rejects returnTo values the URL parser would normalize off-origin", () => {
+    // Tab/newline/CR are stripped by the WHATWG URL parser -> "//evil.example".
+    for (const payload of [
+      "/\t/evil.example",
+      "/\n/evil.example",
+      "/\r/evil.example",
+      "/\u0000/evil.example",
+      "/ /evil.example",
+      "/\u007f/evil.example",
+    ]) {
+      expect(sanitizeReturnTo(payload)).toBe("/");
+    }
+    // Dot-segments that resolve into an auth screen are rejected too.
+    expect(sanitizeReturnTo("/entries/../login")).toBe("/");
+    expect(sanitizeReturnTo("/./reset-password?token=abc")).toBe("/");
+    // Decoded tab from a ?returnTo=%2F%09%2Fevil.example login link.
+    const params = new URLSearchParams("returnTo=%2F%09%2Fevil.example");
+    expect(sanitizeReturnTo(params.get("returnTo"))).toBe("/");
+    expect(buildLoginHref("/\t/evil.example")).toBe("/login");
   });
 });
 
