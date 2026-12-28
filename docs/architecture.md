@@ -125,7 +125,7 @@ flowchart LR
     Cleanup["pr-preview-cleanup.yml (--remove-tags pr-N)"]
     Claude["claude.yml (@claude mentions, Sonnet High + Opus Advisor)"]
     PRReview["pr-review.yml (Auto-fix, CI + Preview gate, squash-merge)"]
-    SecReview["security-review.yml (Mon/Wed/Fri Opus High security audit & fix PR)"]
+    SecReview["security-review.yml (Mon/Wed/Fri Opus Medium security audit & fix PR)"]
     DeployCert["deploy-cert.yml (env: cert)"]
     PromoteProd["promote-prod.yml (env: prod)"]
   end
@@ -149,8 +149,8 @@ flowchart LR
   Claude -->|"Interactive @claude responses"| Anthropic
   PRReview -->|"Sonnet High + Opus Advisor review & auto-fix"| Anthropic
   PRReview -->|"Polls CI + PR Preview; squash-merges (ORCHESTRATION_PAT)"| Merge
-  SecReview -->|"Opus (latest) High security scan & fix"| Anthropic
-  SecReview -->|"Opens/updates rolling Draft PR (ORCHESTRATION_PAT)"| PR
+  SecReview -->|"Opus (latest) Medium security scan & fix"| Anthropic
+  SecReview -->|"Opens/updates rolling PR (ORCHESTRATION_PAT)"| PR
   Merge -->|"Immutable @sha256 digest"| DeployCert
   ManualProd -->|"Zero-rebuild digest promotion"| PromoteProd
   Preview -->|"OIDC token exchange"| WIF
@@ -172,7 +172,7 @@ flowchart LR
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`CI`) | `pull_request` (`main`), `push` (`main`), `workflow_dispatch` | GitHub Actions, npm registry (cached), local Docker build | Enforces `eslint`, `tsc --noEmit`, `vitest`, `vite build`, and multi-stage Docker build |
 | [`.github/workflows/claude.yml`](../.github/workflows/claude.yml) (`Claude Code`) | `issue_comment`, `pull_request_review_comment`, `pull_request_review`, `issues` (when mentioning `@claude`) | Anthropic API via `anthropics/claude-code-action@v1` (`CLAUDE_CODE_OAUTH_TOKEN`), GitHub API | Runs interactive `@claude` assistant using floating Sonnet (High) + Opus Advisor; gracefully skips if token is unavailable |
 | [`.github/workflows/pr-review.yml`](../.github/workflows/pr-review.yml) (`PR Review`) + [`.github/workflows/prompts/pr-review.md`](../.github/workflows/prompts/pr-review.md) | `pull_request` (`opened`, `synchronize`, `ready_for_review`, `reopened`, non-draft), `workflow_dispatch` | Anthropic API (`CLAUDE_CODE_OAUTH_TOKEN`), GitHub REST/PR API (`ORCHESTRATION_PAT` / `GITHUB_TOKEN`) | Automated Sonnet (High) + Opus Advisor PR review with in-place `[skip pr-review]` auto-fix, 3-round cap (`needs-human-review`), `review:approved` / `review:changes-requested` labels, zero-token `merge_only` fast-path, exact-SHA `CI` + `PR Preview` gating, and squash-merge |
-| [`.github/workflows/security-review.yml`](../.github/workflows/security-review.yml) (`Security Review`) + [`.github/workflows/prompts/security-review.md`](../.github/workflows/prompts/security-review.md) + [`.github/workflows/scripts/security_review_publish.py`](../.github/workflows/scripts/security_review_publish.py) | `schedule` (`20 6 * * 1,3,5` UTC — Mon/Wed/Fri), `workflow_dispatch` (`dry_run`, `open_as_draft`) | Anthropic API (`CLAUDE_CODE_OAUTH_TOKEN`), npm registry (`npm audit`), GitHub REST/PR/Issues API (`ORCHESTRATION_PAT` / `GITHUB_TOKEN`) | Automated floating Claude Opus (High) security audit & remediation; classifies findings as Critical/High/Medium/Low, writes `$GITHUB_STEP_SUMMARY`, pushes rolling branch `security/automated-audit` with Draft PR (or deduplicated tracking issue for manual-only findings); see [`docs/security-review-workflow.md`](security-review-workflow.md) |
+| [`.github/workflows/security-review.yml`](../.github/workflows/security-review.yml) (`Security Review`) + [`.github/workflows/prompts/security-review.md`](../.github/workflows/prompts/security-review.md) + [`.github/workflows/scripts/security_review_publish.py`](../.github/workflows/scripts/security_review_publish.py) | `schedule` (`20 6 * * 1,3,5` UTC — Mon/Wed/Fri), `workflow_dispatch` (`dry_run`, `open_as_draft`) | Anthropic API (`CLAUDE_CODE_OAUTH_TOKEN`), npm registry (`npm audit`), GitHub REST/PR/Issues API (`ORCHESTRATION_PAT` / `GITHUB_TOKEN`) | Automated floating Claude Opus (Medium) security audit & remediation; classifies findings as Critical/High/Medium/Low, writes `$GITHUB_STEP_SUMMARY`, pushes rolling branch `security/automated-audit` with remediation PR (or deduplicated tracking issue for manual-only findings); see [`docs/security-review-workflow.md`](security-review-workflow.md) |
 | [`.github/workflows/pr-preview.yml`](../.github/workflows/pr-preview.yml) | `pull_request` (`opened`, `synchronize`, `reopened`, same-repo only) | GCP WIF (`WIF_PROVIDER`, `WIF_SERVICE_ACCOUNT`), Artifact Registry (`ARTIFACT_REGISTRY_REPO`), Cloud Run (`GCP_PROJECT_ID`, `GCP_REGION`), GitHub PR Comments API | Deploys zero-traffic `--tag pr-N` preview on `fractanomics-front-cert` wired to `fractanomics-back-cert` and verifies JSON `/health` + `/api/v1/health` |
 | [`.github/workflows/pr-preview-cleanup.yml`](../.github/workflows/pr-preview-cleanup.yml) | `pull_request` (`closed`, same-repo only) | GCP WIF, Cloud Run, GitHub PR Comments API | Removes `pr-N` Cloud Run traffic tag when the PR closes |
 | [`.github/workflows/deploy-cert.yml`](../.github/workflows/deploy-cert.yml) | `push` (`main`), `workflow_dispatch` (env: `cert`) | GCP WIF, Artifact Registry, Cloud Run `fractanomics-back-cert` & `fractanomics-front-cert` | Builds immutable `@sha256` digest, injects backend URL, deploys `cert`, routes 100% traffic (`--to-revisions`), and validates JSON `/health` + `/api/v1/health` |
