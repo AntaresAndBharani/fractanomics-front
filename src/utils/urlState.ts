@@ -17,7 +17,7 @@ import {
 
 export const MAX_COMPARATOR_ASSETS = 8;
 
-export type AppView = "terminal" | "comparator";
+export type AppView = "terminal" | "entries" | "comparator";
 export type TerminalPaneMode = "chart" | "portfolio" | "watchlist-stats";
 
 export interface ComparatorUrlState {
@@ -306,7 +306,9 @@ export function parseLocationState(
 ): ParsedLocationState {
   const view: AppView = /^\/comparator\/?$/i.test(pathname)
     ? "comparator"
-    : "terminal";
+    : /^\/entries\/?$/i.test(pathname)
+      ? "entries"
+      : "terminal";
 
   const params = new URLSearchParams(search);
   const base = normalizeSymbol(params.get("base")) ?? DEFAULT_COMPARATOR_URL_STATE.base;
@@ -383,6 +385,10 @@ export function buildLocationHref(
       terminalView,
       statsScope
     );
+  }
+
+  if (view === "entries") {
+    return "/entries";
   }
 
   const base = normalizeSymbol(comparator.base) ?? DEFAULT_COMPARATOR_URL_STATE.base;

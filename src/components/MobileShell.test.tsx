@@ -132,6 +132,54 @@ describe("Mobile Shell components", () => {
     expect(onSelectTerminalPane).toHaveBeenCalledWith("watchlist-stats");
   });
 
+  it("Header renders Entries nav link between Terminal and Comparator", () => {
+    const onSelectView = vi.fn();
+    render(
+      <Header
+        theme="dark"
+        onToggleTheme={vi.fn()}
+        onRefresh={vi.fn()}
+        countdown={42}
+        isRefreshing={false}
+        statusTone="healthy"
+        activeView="entries"
+        onSelectView={onSelectView}
+      />
+    );
+
+    const entriesLink = screen.getByRole("link", { name: "Entries" });
+    expect(entriesLink).toHaveAttribute("href", "/entries");
+    expect(entriesLink).toHaveAttribute("aria-current", "page");
+
+    fireEvent.click(entriesLink);
+    expect(onSelectView).toHaveBeenCalledWith("entries");
+  });
+
+  it("MobileBottomNav renders Entries tab in 5-column grid when onSelectEntries is provided", () => {
+    const onSelectEntries = vi.fn();
+    render(
+      <MobileBottomNav
+        activeView="entries"
+        terminalView="chart"
+        terminalHref="/"
+        portfolioHref="/?view=portfolio"
+        comparatorHref="/comparator"
+        watchlistStatsHref="/?view=watchlist-stats"
+        onSelectTerminalPane={vi.fn()}
+        onSelectComparator={vi.fn()}
+        onSelectEntries={onSelectEntries}
+      />
+    );
+
+    const entriesTab = screen.getByTestId("mobile-nav-entries");
+    expect(entriesTab).toHaveAttribute("aria-current", "page");
+    expect(entriesTab).toHaveAttribute("href", "/entries");
+    expect(entriesTab.parentElement?.className).toContain("grid-cols-5");
+
+    fireEvent.click(entriesTab);
+    expect(onSelectEntries).toHaveBeenCalledTimes(1);
+  });
+
   it("MobileWatchlistSheet locks scroll, closes on Escape/backdrop/close, and respects escapeDisabled", () => {
     const onClose = vi.fn();
     const { rerender } = render(

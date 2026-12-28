@@ -1,0 +1,703 @@
+import { useMemo, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Download,
+  Plus,
+  RefreshCw,
+  Search,
+} from "lucide-react";
+import { useIsMobile } from "../hooks/useIsMobile";
+import {
+  RECENT_ENTRY_WINDOWS,
+  type RecentEntriesPayload,
+  type RecentEntryItem,
+  type RecentEntryTradeStatus,
+  type RecentEntryWindow,
+} from "../types/entries";
+import { formatPrice, formatSignedPercent } from "../utils/format";
+import { buildRecentEntriesCsv, downloadCsv } from "../utils/recentEntriesCsv";
+
+const PAGE_SIZE = 50;
+
+const WINDOW_LABELS: Record<RecentEntryWindow, string> = {
+  today: "Today",
+  "3d": "Last 3 Days",
+  "1w": "Last Week",
+  "2w": "Last 2 Weeks",
+};
+
+type TypeFilter = "all" | "signals" | "open" | "closed";
+type SortKey =
+  | "asset"
+  | "entry_date"
+  | "entry_price"
+  | "current_price"
+  | "return"
+  | "strategy"
+  | "status";
+
+const GROUP_LABELS: Record<string, string> = {
+  indices: "Indices",
+  commodities: "Commodities",
+  etfs: "ETFs",
+  crypto: "Crypto",
+  crypto_etfs: "Crypto ETFs",
+  stocks: "Stocks",
+};
+
+const STATUS_LABELS: Record<RecentEntryTradeStatus, string> = {
+  signal_pending: "Signal",
+  open: "Open",
+  closed_tp: "TP",
+  closed_sl: "SL",
+  closed_time_stop: "Time stop",
+};
+
+function statusClasses(status: RecentEntryTradeStatus): string {
+  switch (status) {
+    case "signal_pending":
+      return "bg-cyan-50 dark:bg-cyan-950/60 border-cyan-500/70 text-cyan-700 dark:text-cyan-300";
+    case "open":
+      return "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500/70 text-emerald-700 dark:text-emerald-300";
+    case "closed_tp":
+      return "bg-blue-50 dark:bg-blue-950/50 border-blue-500/60 text-blue-700 dark:text-blue-300";
+    case "closed_sl":
+      return "bg-rose-50 dark:bg-rose-950/50 border-rose-500/60 text-rose-700 dark:text-rose-300";
+    default:
+      return "bg-amber-50 dark:bg-amber-950/40 border-amber-500/60 text-amber-700 dark:text-amber-300";
+  }
+}
+
+export interface RecentEntriesWatchlist {
+  id: string;
+  name: string;
+  symbols: readonly string[];
+}
+
+export interface RecentEntriesViewProps {
+  data: RecentEntriesPayload | null;
+  loading: boolean;
+  progress: { loaded: number; total: number } | null;
+  error: string | null;
+  onRefresh: () => void;
+  onRetry: () => void;
+  watchlists: readonly RecentEntriesWatchlist[];
+  defaultWatchlistSymbols: ReadonlySet<string>;
+  onToggleWatchlist: (symbol: string) => void;
+  onInspectEntry: (symbol: string, strategyId: string) => void;
+}
+
+function typeMatches(item: RecentEntryItem, filter: TypeFilter): boolean {
+  switch (filter) {
+    case "signals":
+      return item.entry_kind === "signal";
+    case "open":
+      return item.trade_status === "open";
+    case "closed":
+      return item.trade_status.startsWith("closed_");
+    default:
+      return true;
+  }
+}
+
+function compareBy(key: SortKey, a: RecentEntryItem, b: RecentEntryItem): number {
+  switch (key) {
+    case "asset":
+      return a.symbol.localeCompare(b.symbol);
+    case "entry_date":
+      return (a.entry_date ?? "9999-12-31").localeCompare(b.entry_date ?? "9999-12-31");
+    case "entry_price":
+      return (a.entry_price ?? Infinity) - (b.entry_price ?? Infinity);
+    case "current_price":
+      return a.current_price - b.current_price;
+    case "return":
+      return (
+        (a.return_since_entry_pct ?? -Infinity) - (b.return_since_entry_pct ?? -Infinity)
+      );
+    case "strategy":
+      return a.strategy_id.localeCompare(b.strategy_id);
+    default:
+      return a.trade_status.localeCompare(b.trade_status);
+  }
+}
+
+function marketTag(item: RecentEntryItem): string {
+  if (item.indices.length > 0) return item.indices[0];
+  return GROUP_LABELS[item.group ?? ""] ?? item.category ?? "";
+}
+
+function returnClass(value: number | null): string {
+  if (value === null) return "text-slate-400";
+  return value >= 0
+    ? "text-emerald-600 dark:text-emerald-400"
+    : "text-rose-600 dark:text-rose-400";
+}
+
+export function RecentEntriesView({
+  data,
+  loading,
+  progress,
+  error,
+  onRefresh,
+  onRetry,
+  watchlists,
+  defaultWatchlistSymbols,
+  onToggleWatchlist,
+  onInspectEntry,
+}: RecentEntriesViewProps) {
+  const isMobile = useIsMobile();
+  const [windowId, setWindowId] = useState<RecentEntryWindow>("2w");
+  const [strategy, setStrategy] = useState("all");
+  const [scope, setScope] = useState("all");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" } | null>(null);
+  const [visible, setVisible] = useState(PAGE_SIZE);
+
+  const strategyLabels = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of data?.strategies ?? []) {
+      map.set(s.strategy_id, s.short_name || s.name);
+    }
+    return map;
+  }, [data]);
+  const labelFor = (id: string) => strategyLabels.get(id) ?? id;
+
+  const indexOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of data?.entries ?? []) {
+      for (const idx of e.indices) set.add(idx);
+    }
+    return [...set].sort();
+  }, [data]);
+
+  const groupOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of data?.entries ?? []) {
+      if (e.group) set.add(e.group);
+    }
+    return [...set].sort();
+  }, [data]);
+
+  const scopeSymbols = useMemo(() => {
+    if (!scope.startsWith("wl:")) return null;
+    const wl = watchlists.find((w) => w.id === scope.slice(3));
+    return new Set((wl?.symbols ?? []).map((s) => s.toUpperCase()));
+  }, [scope, watchlists]);
+
+  const base = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (data?.entries ?? []).filter((e) => {
+      if (strategy !== "all" && e.strategy_id !== strategy) return false;
+      if (scopeSymbols && !scopeSymbols.has(e.symbol.toUpperCase())) return false;
+      if (scope.startsWith("class:") && e.group !== scope.slice(6)) return false;
+      if (scope.startsWith("index:") && !e.indices.includes(scope.slice(6))) return false;
+      if (!typeMatches(e, typeFilter)) return false;
+      if (q && !e.symbol.toLowerCase().includes(q) && !e.name.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [data, strategy, scope, scopeSymbols, typeFilter, query]);
+
+  const windowCounts = useMemo(() => {
+    const counts: Record<RecentEntryWindow, number> = {
+      today: 0,
+      "3d": 0,
+      "1w": 0,
+      "2w": 0,
+    };
+    for (const e of base) {
+      for (const w of e.windows) counts[w] += 1;
+    }
+    return counts;
+  }, [base]);
+
+  const rows = useMemo(() => {
+    const filtered = base.filter((e) => e.windows.includes(windowId));
+    if (!sort) return filtered;
+    const sign = sort.dir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => sign * compareBy(sort.key, a, b));
+  }, [base, windowId, sort]);
+
+  const hasFilters =
+    strategy !== "all" || scope !== "all" || typeFilter !== "all" || query.trim() !== "";
+
+  const resetFilters = () => {
+    setStrategy("all");
+    setScope("all");
+    setTypeFilter("all");
+    setQuery("");
+    setVisible(PAGE_SIZE);
+  };
+
+  const toggleSort = (key: SortKey) => {
+    setSort((prev) => {
+      if (!prev || prev.key !== key) return { key, dir: "desc" };
+      if (prev.dir === "desc") return { key, dir: "asc" };
+      return null;
+    });
+  };
+
+  const handleExport = () => {
+    const csv = buildRecentEntriesCsv(rows, labelFor);
+    downloadCsv(`recent-entries-${windowId}-${data?.as_of_date ?? "latest"}.csv`, csv);
+  };
+
+  const shown = rows.slice(0, visible);
+  const showSkeleton = loading && !data;
+  const pct =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.loaded / progress.total) * 100))
+      : null;
+
+  const watchlistButton = (item: RecentEntryItem) => {
+    const inList = defaultWatchlistSymbols.has(item.symbol.toUpperCase());
+    return (
+      <button
+        type="button"
+        aria-label={`${inList ? "Remove" : "Add"} ${item.symbol} ${
+          inList ? "from" : "to"
+        } watchlist`}
+        aria-pressed={inList}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleWatchlist(item.symbol);
+        }}
+        className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 hover:text-blue-600 dark:hover:text-blue-400"
+      >
+        {inList ? (
+          <Check className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+        ) : (
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+        )}
+      </button>
+    );
+  };
+
+  const entryDateCell = (item: RecentEntryItem) =>
+    item.entry_kind === "signal" ? (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="text-slate-500 dark:text-slate-400">Next open</span>
+        <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold uppercase tracking-wide bg-cyan-50 dark:bg-cyan-950/60 border-cyan-500/70 text-cyan-700 dark:text-cyan-300">
+          Entry signal
+        </span>
+      </span>
+    ) : (
+      <span>{item.entry_date}</span>
+    );
+
+  const statusBadge = (item: RecentEntryItem) => (
+    <span
+      className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${statusClasses(
+        item.trade_status
+      )}`}
+    >
+      {STATUS_LABELS[item.trade_status]}
+    </span>
+  );
+
+  const header = (key: SortKey, label: string, align = "text-left") => (
+    <th scope="col" className={`px-3 py-2 ${align} font-semibold`}>
+      <button
+        type="button"
+        onClick={() => toggleSort(key)}
+        className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100"
+        aria-label={`Sort by ${label}`}
+      >
+        {label}
+        {sort?.key === key &&
+          (sort.dir === "asc" ? (
+            <ArrowUp className="w-3 h-3" aria-hidden="true" />
+          ) : (
+            <ArrowDown className="w-3 h-3" aria-hidden="true" />
+          ))}
+      </button>
+    </th>
+  );
+
+  return (
+    <main
+      className="max-w-[1680px] mx-auto px-4 py-4 space-y-4"
+      data-testid="recent-entries-view"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">Recent Entries</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {data
+              ? `As of ${data.as_of_date} · ${data.scanned_count} of ${data.total_universe_count} assets scanned${
+                  data.cached ? " · cached" : ""
+                }`
+              : "Strategy entries and pending signals across the curated universe"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={rows.length === 0}
+            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            Export CSV
+          </button>
+        </div>
+      </div>
+
+      {loading && (
+        <div
+          role="progressbar"
+          aria-label="Scanning assets"
+          aria-valuenow={pct ?? undefined}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+        >
+          <div
+            className="h-full bg-blue-600 transition-all"
+            style={{ width: `${pct ?? 8}%` }}
+          />
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {RECENT_ENTRY_WINDOWS.map((w) => {
+          const active = windowId === w;
+          return (
+            <button
+              key={w}
+              type="button"
+              aria-pressed={active}
+              data-testid={`entries-kpi-${w}`}
+              onClick={() => {
+                setWindowId(w);
+                setVisible(PAGE_SIZE);
+              }}
+              className={`text-left rounded-xl border p-3 transition-colors bg-white dark:bg-[#131b2b] ${
+                active
+                  ? "border-blue-600 ring-1 ring-blue-600"
+                  : "border-slate-200 dark:border-slate-800 hover:border-slate-400"
+              }`}
+            >
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {WINDOW_LABELS[w]}
+              </div>
+              <div className="text-2xl font-semibold font-mono tabular-nums">
+                {windowCounts[w]}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-[#131b2b]">
+          {[{ id: "all", label: "All" }].concat(
+            (data?.strategies ?? []).map((s) => ({
+              id: s.strategy_id,
+              label: s.short_name || s.name,
+            }))
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={strategy === opt.id}
+              onClick={() => {
+                setStrategy(opt.id);
+                setVisible(PAGE_SIZE);
+              }}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium ${
+                strategy === opt.id
+                  ? "bg-blue-600 text-white"
+                  : "text-slate-600 dark:text-slate-400"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <select
+          aria-label="Scope"
+          value={scope}
+          onChange={(e) => {
+            setScope(e.target.value);
+            setVisible(PAGE_SIZE);
+          }}
+          className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-xs"
+        >
+          <option value="all">All curated assets</option>
+          {watchlists.length > 0 && (
+            <optgroup label="My Watchlists">
+              {watchlists.map((w) => (
+                <option key={w.id} value={`wl:${w.id}`}>
+                  {w.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {groupOptions.length > 0 && (
+            <optgroup label="Asset Classes">
+              {groupOptions.map((g) => (
+                <option key={g} value={`class:${g}`}>
+                  {GROUP_LABELS[g] ?? g}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {indexOptions.length > 0 && (
+            <optgroup label="Stock Indices">
+              {indexOptions.map((i) => (
+                <option key={i} value={`index:${i}`}>
+                  {i}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+
+        <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-[#131b2b]">
+          {(
+            [
+              ["all", "All"],
+              ["signals", "Signals"],
+              ["open", "Open"],
+              ["closed", "Closed"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={typeFilter === id}
+              onClick={() => {
+                setTypeFilter(id);
+                setVisible(PAGE_SIZE);
+              }}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium ${
+                typeFilter === id
+                  ? "bg-blue-600 text-white"
+                  : "text-slate-600 dark:text-slate-400"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <label className="relative flex-1 min-w-[180px] max-w-xs">
+          <Search
+            className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            aria-label="Search entries"
+            placeholder="Search symbol or name"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setVisible(PAGE_SIZE);
+            }}
+            className="w-full pl-8 pr-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-xs"
+          />
+        </label>
+      </div>
+
+      {error && data && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-300 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 px-4 py-2.5 text-xs flex items-center justify-between gap-3"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {error && !data ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-300 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 p-4 text-sm flex items-center justify-between gap-3"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium"
+          >
+            Retry
+          </button>
+        </div>
+      ) : showSkeleton ? (
+        <div data-testid="entries-skeleton" className="space-y-2" aria-busy="true">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div
+              key={i}
+              className="h-10 rounded-lg bg-slate-200/70 dark:bg-slate-800/70 animate-pulse"
+            />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+          <p>No entries in this window{hasFilters ? " for the current filters" : ""}.</p>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-3 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium"
+            >
+              Reset filters
+            </button>
+          )}
+        </div>
+      ) : isMobile ? (
+        <ul className="space-y-2" data-testid="entries-cards">
+          {shown.map((item) => (
+            <li key={`${item.symbol}:${item.strategy_id}:${item.signal_date}`}>
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => onInspectEntry(item.symbol, item.strategy_id)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === "Enter") onInspectEntry(item.symbol, item.strategy_id);
+                }}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-3 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate">{item.symbol}</div>
+                    <div className="text-xs text-slate-500 truncate">{item.name}</div>
+                  </div>
+                  {watchlistButton(item)}
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  {entryDateCell(item)}
+                  {statusBadge(item)}
+                </div>
+                <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                  <span>
+                    {formatPrice(item.entry_price, item.decimals)} →{" "}
+                    {formatPrice(item.current_price, item.decimals)}
+                  </span>
+                  <span className={returnClass(item.return_since_entry_pct)}>
+                    {item.return_since_entry_pct === null
+                      ? "—"
+                      : formatSignedPercent(item.return_since_entry_pct)}
+                  </span>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b]">
+          <table className="w-full text-xs" data-testid="entries-table">
+            <thead className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+              <tr>
+                {header("asset", "Asset")}
+                {header("entry_date", "Entry Date")}
+                {header("entry_price", "Entry Price", "text-right")}
+                {header("current_price", "Current Price", "text-right")}
+                {header("return", "% Since Entry", "text-right")}
+                {header("strategy", "Strategy")}
+                {header("status", "Status")}
+                <th scope="col" className="px-3 py-2 w-10">
+                  <span className="sr-only">Watchlist</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((item) => (
+                <tr
+                  key={`${item.symbol}:${item.strategy_id}:${item.signal_date}`}
+                  tabIndex={0}
+                  onClick={() => onInspectEntry(item.symbol, item.strategy_id)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter") onInspectEntry(item.symbol, item.strategy_id);
+                  }}
+                  className="border-b border-slate-100 dark:border-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                >
+                  <td className="px-3 py-2">
+                    <div className="font-semibold">{item.symbol}</div>
+                    <div className="text-[11px] text-slate-500 truncate max-w-[220px]">
+                      {item.name}
+                      {marketTag(item) && (
+                        <span className="ml-1.5 px-1 rounded bg-slate-100 dark:bg-slate-800 text-[10px]">
+                          {marketTag(item)}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2">{entryDateCell(item)}</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums">
+                    {formatPrice(item.entry_price, item.decimals)}
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums">
+                    {formatPrice(item.current_price, item.decimals)}
+                  </td>
+                  <td
+                    className={`px-3 py-2 text-right font-mono tabular-nums ${returnClass(
+                      item.return_since_entry_pct
+                    )}`}
+                  >
+                    {item.return_since_entry_pct === null
+                      ? "—"
+                      : formatSignedPercent(item.return_since_entry_pct)}
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px]">
+                      {labelFor(item.strategy_id)}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2">{statusBadge(item)}</td>
+                  <td className="px-3 py-2">{watchlistButton(item)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {rows.length > shown.length && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => setVisible((v) => v + PAGE_SIZE)}
+            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+          >
+            Show more ({rows.length - shown.length} remaining)
+          </button>
+        </div>
+      )}
+
+      {data && data.missing_data_count > 0 && (
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          {data.missing_data_count} asset{data.missing_data_count === 1 ? "" : "s"} had
+          no stored daily history and were skipped.
+        </p>
+      )}
+    </main>
+  );
+}

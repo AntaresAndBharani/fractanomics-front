@@ -1,4 +1,8 @@
 import type {
+  RecentEntriesStreamFrame,
+  RecentEntriesStreamRequest,
+} from "../types/entries";
+import type {
   BuyHoldHorizonsStreamFrame,
   BuyHoldHorizonsStreamRequest,
   Candle,
@@ -377,6 +381,60 @@ export async function streamBuyHoldHorizons(
     const trailing = buffer.trim();
     if (trailing) {
       onFrame(JSON.parse(trailing) as BuyHoldHorizonsStreamFrame);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function streamRecentEntries(
+  request: RecentEntriesStreamRequest,
+  onFrame: (frame: RecentEntriesStreamFrame) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const response = await fetch("/api/v1/strategies/recent-entries/stream", {
+    method: "POST",
+    headers: {
+      Accept: "application/x-ndjson",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(request),
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  if (!response.body) {
+    const text = await response.text();
+    for (const rawLine of text.split(/\r?\n/)) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) continue;
+      onFrame(JSON.parse(trimmed) as RecentEntriesStreamFrame);
+    }
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        onFrame(JSON.parse(trimmed) as RecentEntriesStreamFrame);
+      }
+    }
+    buffer += decoder.decode();
+    const trailing = buffer.trim();
+    if (trailing) {
+      onFrame(JSON.parse(trailing) as RecentEntriesStreamFrame);
     }
   } finally {
     reader.releaseLock();

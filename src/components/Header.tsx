@@ -15,6 +15,7 @@ interface HeaderProps {
   wide?: boolean;
   terminalHref?: string;
   comparatorHref?: string;
+  entriesHref?: string;
   onOpenGuide?: () => void;
   mobileSymbol?: string;
   mobilePriceLabel?: string;
@@ -35,6 +36,7 @@ export function Header({
   wide = false,
   terminalHref = "/",
   comparatorHref = "/comparator",
+  entriesHref = "/entries",
   onOpenGuide,
   mobileSymbol,
   mobilePriceLabel,
@@ -213,6 +215,18 @@ export function Header({
                 }`}
               >
                 Terminal
+              </a>
+              <a
+                href={entriesHref}
+                aria-current={activeView === "entries" ? "page" : undefined}
+                onClick={(e) => handleNavClick(e, "entries")}
+                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                  activeView === "entries"
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                }`}
+              >
+                Entries
               </a>
               <a
                 href={comparatorHref}

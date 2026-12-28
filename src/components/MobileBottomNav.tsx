@@ -1,4 +1,4 @@
-import { BarChart3, Briefcase, LineChart, Scale } from "lucide-react";
+import { BarChart3, Briefcase, LineChart, Radar, Scale } from "lucide-react";
 import type { AppView, TerminalPaneMode } from "../utils/urlState";
 
 interface MobileBottomNavProps {
@@ -7,9 +7,11 @@ interface MobileBottomNavProps {
   terminalHref: string;
   portfolioHref: string;
   comparatorHref: string;
+  entriesHref?: string;
   watchlistStatsHref: string;
   onSelectTerminalPane: (mode: TerminalPaneMode) => void;
   onSelectComparator: () => void;
+  onSelectEntries?: () => void;
 }
 
 function shouldInterceptClick(event: React.MouseEvent<HTMLAnchorElement>): boolean {
@@ -28,9 +30,11 @@ export function MobileBottomNav({
   terminalHref,
   portfolioHref,
   comparatorHref,
+  entriesHref = "/entries",
   watchlistStatsHref,
   onSelectTerminalPane,
   onSelectComparator,
+  onSelectEntries,
 }: MobileBottomNavProps) {
   const tabs = [
     {
@@ -41,6 +45,18 @@ export function MobileBottomNav({
       icon: LineChart,
       onClick: () => onSelectTerminalPane("chart"),
     },
+    ...(onSelectEntries
+      ? [
+          {
+            id: "entries" as const,
+            label: "Entries",
+            href: entriesHref,
+            active: activeView === "entries",
+            icon: Radar,
+            onClick: onSelectEntries,
+          },
+        ]
+      : []),
     {
       id: "portfolio" as const,
       label: "Portfolio",
@@ -73,7 +89,7 @@ export function MobileBottomNav({
       data-testid="mobile-bottom-nav"
       className="fixed bottom-0 inset-x-0 z-20 md:hidden border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#131b2b]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="grid grid-cols-4 gap-0.5 px-1.5 pt-1 pb-1">
+      <div className={`grid ${tabs.length >= 5 ? "grid-cols-5" : "grid-cols-4"} gap-0.5 px-1.5 pt-1 pb-1`}>
         {tabs.map((tab) => {
           const Icon = tab.icon;
           return (
