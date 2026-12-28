@@ -7,7 +7,7 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
-  KeyRound,
+  CheckCircle2,
   Plus,
   RefreshCw,
   Settings2,
@@ -51,7 +51,6 @@ interface PortfolioWorkspaceViewProps {
   onBackToChart: () => void;
   onInspectSymbol: (symbol: string) => void;
   onOpenMembershipDialog: (symbol: string) => void;
-  onOpenPairModal: () => void;
   onDeleteInterval: (intervalId: string) => Promise<PortfolioMutationResult>;
   onRetrySync: () => Promise<PortfolioMutationResult>;
   onResolveConflictReload: () => Promise<PortfolioMutationResult>;
@@ -116,7 +115,6 @@ export function PortfolioWorkspaceView({
   onBackToChart,
   onInspectSymbol,
   onOpenMembershipDialog,
-  onOpenPairModal,
   onDeleteInterval,
   onRetrySync,
   onResolveConflictReload,
@@ -271,14 +269,23 @@ export function PortfolioWorkspaceView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onOpenPairModal}
+            onClick={() => {
+              if (syncStatus === "error" || syncStatus === "conflict") {
+                void onRetrySync();
+              }
+            }}
+            title={
+              syncStatus === "error" || syncStatus === "conflict"
+                ? "Retry portfolio sync"
+                : "Synced automatically to your account"
+            }
             className={`min-h-[36px] px-3 rounded-md border text-xs font-medium flex items-center gap-1.5 transition-colors ${
               syncStatus === "conflict" || syncStatus === "error"
-                ? "border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-                : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0b0f17] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                ? "border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300 cursor-pointer hover:opacity-90"
+                : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 cursor-default"
             }`}
           >
-            <KeyRound className="w-3.5 h-3.5 text-amber-500" />
+            <CheckCircle2 className="w-3.5 h-3.5" />
             <span>{syncPillText}</span>
           </button>
 
@@ -426,15 +433,9 @@ export function PortfolioWorkspaceView({
               </button>
             ))}
           </div>
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={onOpenPairModal}
-              className="text-xs font-medium text-cyan-700 dark:text-cyan-400 hover:underline"
-            >
-              Already have a workspace key or JSON backup? Restore / Connect Device
-            </button>
-          </div>
+          <p className="pt-1 text-xs text-slate-500 dark:text-slate-400">
+            Positions and watchlists sync automatically across every device signed into your account.
+          </p>
         </div>
       ) : (
         <>

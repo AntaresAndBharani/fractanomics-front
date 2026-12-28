@@ -18,6 +18,7 @@ import {
 export const MAX_COMPARATOR_ASSETS = 8;
 
 export type AppView = "terminal" | "entries" | "comparator";
+export type AuthRoute = "login" | "forgot-password" | "reset-password";
 export type TerminalPaneMode = "chart" | "portfolio" | "watchlist-stats";
 
 export interface ComparatorUrlState {
@@ -438,4 +439,47 @@ export function buildLocationHref(
   params.set("sd", comparator.sd === "off" ? "off" : String(comparator.sd));
 
   return `/comparator?${params.toString()}`;
+}
+
+export function parseAuthRoute(pathname: string): AuthRoute | null {
+  if (/^\/login\/?$/i.test(pathname)) {
+    return "login";
+  }
+  if (/^\/forgot-password\/?$/i.test(pathname)) {
+    return "forgot-password";
+  }
+  if (/^\/reset-password\/?$/i.test(pathname)) {
+    return "reset-password";
+  }
+  return null;
+}
+
+export function sanitizeReturnTo(raw: string | null | undefined): string {
+  if (!raw) return "/";
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return "/";
+  }
+  // Never bounce back into an auth screen after login.
+  const pathname = trimmed.split("?")[0]?.split("#")[0] ?? "/";
+  if (parseAuthRoute(pathname) !== null) {
+    return "/";
+  }
+  return trimmed;
+}
+
+export function buildLoginHref(
+  returnTo?: string | null,
+  notice?: "reset" | "expired" | null
+): string {
+  const params = new URLSearchParams();
+  const safe = sanitizeReturnTo(returnTo);
+  if (safe !== "/") {
+    params.set("returnTo", safe);
+  }
+  if (notice) {
+    params.set("notice", notice);
+  }
+  const qs = params.toString();
+  return qs ? `/login?${qs}` : "/login";
 }
