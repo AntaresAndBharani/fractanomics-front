@@ -41,6 +41,7 @@ docker build -t fractanomics-front:local .
 2. **Feature branches -> PR to `main`:** `.github/workflows/ci.yml` (`CI`) validates linting, TypeScript, Vitest suite, Vite build, and Docker build; `.github/workflows/pr-preview.yml` deploys an ephemeral `--no-traffic` tagged revision on `fractanomics-front-cert` (auto-cleaned on close).
 3. **Squash-merge to `main`:** `.github/workflows/deploy-cert.yml` builds an immutable `@sha256` digest, resolves `fractanomics-back-cert` automatically, deploys `fractanomics-front-cert`, and smoke-tests both `/health` and `/api/v1/health`. *(Deploy `fractanomics-back` to `cert` before `fractanomics-front`.)*
 4. **Promote to `prod`:** Trigger `.github/workflows/promote-prod.yml` via `workflow_dispatch` (gated by `prod` GitHub Environment approval) after promoting `fractanomics-back` to `prod`.
+5. **Automated Claude Workflows:** Interactive `@claude` assistant ([`.github/workflows/claude.yml`](.github/workflows/claude.yml)), automated PR review & auto-fix ([`.github/workflows/pr-review.yml`](.github/workflows/pr-review.yml)), and scheduled **Mon/Wed/Fri** (`06:20 UTC`) Claude Opus (High) security audit & remediation PRs ([`.github/workflows/security-review.yml`](.github/workflows/security-review.yml); see [`docs/security-review-workflow.md`](docs/security-review-workflow.md)).
 
 > **Note:** Both `fractanomics-front` and `fractanomics-back` use Git **SHA-256** repositories; all workflows use `actions/checkout@v7`.
 
