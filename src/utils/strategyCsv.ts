@@ -1,5 +1,6 @@
 import type { ExecutionLeg, StrategySimulationResult, TradeCohort } from "../strategies/types";
 import type { BuyHoldProfitLotRow } from "./buyHoldProfitAnalytics";
+import { neutralizeCsvFormula } from "./csvSafety";
 
 export function escapeCsvCell(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined) {
@@ -12,8 +13,8 @@ export function escapeCsvCell(value: string | number | boolean | null | undefine
     return value ? "true" : "false";
   }
   const str = value;
-  // Guard against spreadsheet formula injection on string cells starting with =, @, tab, or CR
-  const safe = /^[=@\t\r]/.test(str) ? `'${str}` : str;
+  // Guard against spreadsheet formula injection (=, +, -, @, tab, CR triggers)
+  const safe = neutralizeCsvFormula(str);
   if (/[",\n\r]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }

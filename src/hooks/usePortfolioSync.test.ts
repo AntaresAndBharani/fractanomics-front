@@ -2,7 +2,12 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, fetchPortfolio, savePortfolio } from "../api/client";
 import type { PortfolioDocument } from "../types/portfolio";
-import { PORTFOLIO_KEY_STORAGE_KEY, usePortfolioSync } from "./usePortfolioSync";
+import {
+  PORTFOLIO_KEY_STORAGE_KEY,
+  generatePortfolioKey,
+  isValidPortfolioKey,
+  usePortfolioSync,
+} from "./usePortfolioSync";
 
 vi.mock("../api/client", async () => {
   const actual = await vi.importActual<typeof import("../api/client")>("../api/client");
@@ -354,5 +359,27 @@ describe("usePortfolioSync", () => {
 
     expect(savePortfolio).toHaveBeenCalledTimes(1);
     expect(vi.mocked(savePortfolio).mock.calls[0][1].watchlists).toEqual(customLists);
+  });
+});
+
+describe("generatePortfolioKey", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("mints keys from crypto.getRandomValues", () => {
+    const spy = vi.spyOn(globalThis.crypto, "getRandomValues");
+    const key = generatePortfolioKey();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(isValidPortfolioKey(key)).toBe(true);
+    expect(generatePortfolioKey()).not.toBe(key);
+  });
+
+  it("refuses to fall back to Math.random when no CSPRNG is available", () => {
+    const mathRandom = vi.spyOn(Math, "random");
+    vi.stubGlobal("crypto", undefined);
+    expect(() => generatePortfolioKey()).toThrow(/Secure random generator unavailable/);
+    expect(mathRandom).not.toHaveBeenCalled();
   });
 });
