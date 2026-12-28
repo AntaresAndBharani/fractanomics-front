@@ -579,6 +579,7 @@ export function RecentEntriesView({
                 tabIndex={0}
                 onClick={() => onInspectEntry(item.symbol, item.strategy_id)}
                 onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
                   if (e.key === "Enter") onInspectEntry(item.symbol, item.strategy_id);
                 }}
                 className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-3 space-y-1.5"
@@ -633,6 +634,7 @@ export function RecentEntriesView({
                   tabIndex={0}
                   onClick={() => onInspectEntry(item.symbol, item.strategy_id)}
                   onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
                     if (e.key === "Enter") onInspectEntry(item.symbol, item.strategy_id);
                   }}
                   className="border-b border-slate-100 dark:border-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"

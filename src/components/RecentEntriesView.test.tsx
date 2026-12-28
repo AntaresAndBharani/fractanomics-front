@@ -259,6 +259,17 @@ describe("RecentEntriesView", () => {
     // Row click triggers inspect with symbol and strategy_id
     fireEvent.click(rows[1]);
     expect(onInspectEntry).toHaveBeenCalledWith("MSFT", "norm200_1s");
+    onInspectEntry.mockClear();
+
+    // Enter keydown bubbling from the nested watchlist button must not inspect the row
+    fireEvent.keyDown(screen.getByRole("button", { name: "Remove AAPL from watchlist" }), {
+      key: "Enter",
+    });
+    expect(onInspectEntry).not.toHaveBeenCalled();
+
+    // Enter on the row itself still inspects
+    fireEvent.keyDown(rows[1], { key: "Enter" });
+    expect(onInspectEntry).toHaveBeenCalledWith("MSFT", "norm200_1s");
   });
 
   it("renders error panel on initial failure and inline alert banner on refresh failure", () => {

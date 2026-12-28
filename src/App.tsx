@@ -1783,7 +1783,8 @@ export function App() {
   );
   const handleInspectEntry = (symbol: string, strategyId: string) => {
     setHoveredReadout(null);
-    handleSelectStrategy(strategyId as StrategyId);
+    const known = getStrategyById(strategyId);
+    if (known) handleSelectStrategy(known.id as StrategyId);
     setActiveSymbol(symbol);
     setIntervalValue("1D");
     setTerminalView("chart");
