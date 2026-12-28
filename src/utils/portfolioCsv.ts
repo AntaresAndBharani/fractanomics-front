@@ -7,13 +7,14 @@ import {
   parsePortfolioDocumentWire,
   toPortfolioDocumentWire,
 } from "./portfolioEngine";
+import { neutralizeCsvFormula } from "./csvSafety";
 
 export type PortfolioTabKey = "active" | "closed" | "lots";
 
 function escapeCsvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
   const str = String(value);
-  const formulaSafe = /^[=@\t\r]/.test(str) ? `'${str}` : str;
+  const formulaSafe = neutralizeCsvFormula(str);
   if (/[",\n\r]/.test(formulaSafe)) {
     return `"${formulaSafe.replace(/"/g, '""')}"`;
   }

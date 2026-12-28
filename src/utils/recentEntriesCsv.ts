@@ -1,4 +1,5 @@
 import type { RecentEntryItem } from "../types/entries";
+import { neutralizeCsvFormula } from "./csvSafety";
 
 const HEADERS = [
   "Symbol",
@@ -19,7 +20,8 @@ const HEADERS = [
 
 export function csvEscape(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
-  const text = String(value);
+  // Guard against spreadsheet formula injection (=, +, -, @, tab, CR triggers)
+  const text = neutralizeCsvFormula(String(value));
   if (/[",\r\n]/.test(text)) {
     return `"${text.replace(/"/g, '""')}"`;
   }

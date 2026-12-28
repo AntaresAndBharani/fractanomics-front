@@ -91,15 +91,16 @@ export function isValidPortfolioKey(raw: string): boolean {
 export function generatePortfolioKey(): string {
   const bytes = new Uint8Array(32);
   if (
-    typeof globalThis.crypto !== "undefined" &&
-    typeof globalThis.crypto.getRandomValues === "function"
+    typeof globalThis.crypto === "undefined" ||
+    typeof globalThis.crypto.getRandomValues !== "function"
   ) {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+    // The workspace key is a bearer capability; never mint it from a
+    // predictable PRNG such as Math.random().
+    throw new Error(
+      "Secure random generator unavailable; cannot create a workspace sync key in this browser."
+    );
   }
+  globalThis.crypto.getRandomValues(bytes);
   let binary = "";
   for (const b of bytes) {
     binary += String.fromCharCode(b);
@@ -385,7 +386,17 @@ export function usePortfolioSync(
         }
 
         if (!activeKey) {
-          activeKey = generatePortfolioKey();
+          try {
+            activeKey = generatePortfolioKey();
+          } catch (err) {
+            return {
+              ok: false,
+              error:
+                err instanceof Error
+                  ? err.message
+                  : "Unable to create a workspace sync key.",
+            };
+          }
           safeWriteStoredKey(activeKey);
           keyRef.current = activeKey;
           setPortfolioKey(activeKey);
