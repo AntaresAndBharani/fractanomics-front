@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertCircle, Check, Loader2, X } from "lucide-react";
 import { ApiError, type AuthUser } from "../api/client";
@@ -22,6 +22,8 @@ export function ChangePasswordModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -37,7 +39,7 @@ export function ChangePasswordModal({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
@@ -45,7 +47,7 @@ export function ChangePasswordModal({
       releaseScrollLock();
       window.removeEventListener("keydown", onKeyDown, { capture: true });
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

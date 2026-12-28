@@ -246,16 +246,37 @@ export function usePortfolioSync(
               }
             } catch (importErr) {
               if (
+                (importErr instanceof DOMException &&
+                  importErr.name === "AbortError") ||
+                controller.signal.aborted ||
+                readSeqRef.current !== seq
+              ) {
+                return { ok: false };
+              }
+              if (
                 importErr instanceof ApiError &&
                 (importErr.status === 404 || importErr.status === 409)
               ) {
                 safeRemoveStoredKey();
+              } else {
+                // Transient failure (network / 5xx): keep the legacy key and surface an
+                // error so Retry re-attempts the import instead of creating an empty
+                // account portfolio that would orphan the legacy data.
+                const message =
+                  importErr instanceof Error
+                    ? importErr.message
+                    : "Failed to import your existing local portfolio.";
+                setSyncStatus("error");
+                setSyncError(message);
+                return { ok: false, error: message };
               }
             }
           }
 
           const empty = createEmptyPortfolioDocument();
-          if (!mountedRef.current) return { ok: true };
+          if (!mountedRef.current || readSeqRef.current !== seq) {
+            return { ok: false };
+          }
           docRef.current = empty;
           versionRef.current = "0";
           setDocument(empty);
@@ -424,7 +445,7 @@ export function usePortfolioSync(
   );
 
   const reloadFromServer = useCallback(async (): Promise<PortfolioMutationResult> => {
-    return loadAccountPortfolio(null);
+    return loadAccountPortfolio(safeReadStoredKey());
   }, [loadAccountPortfolio]);
 
   const addInterval = useCallback(

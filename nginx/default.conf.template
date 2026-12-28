@@ -1,3 +1,10 @@
+# Preserve HTTPS when a TLS-terminating edge proxy sits in front of this container;
+# fall back to the local scheme otherwise.
+map $http_x_forwarded_proto $fractanomics_forwarded_proto {
+    default $scheme;
+    "https" "https";
+}
+
 server {
     listen ${PORT};
     server_name _;
@@ -30,7 +37,7 @@ server {
         proxy_set_header Host ${BACKEND_HOST};
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $fractanomics_forwarded_proto;
         proxy_buffering off;
         proxy_cache off;
         gzip off;
@@ -47,7 +54,7 @@ server {
         proxy_set_header Host ${BACKEND_HOST};
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $fractanomics_forwarded_proto;
         proxy_buffering off;
         proxy_cache off;
         gzip off;
@@ -63,7 +70,7 @@ server {
         proxy_set_header Host ${BACKEND_HOST};
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Forwarded-Proto $fractanomics_forwarded_proto;
         proxy_connect_timeout 5s;
         proxy_read_timeout 30s;
         proxy_send_timeout 20s;

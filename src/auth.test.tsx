@@ -206,6 +206,28 @@ describe("auth screens & account menu", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("ChangePasswordModal keeps typed input when the parent re-renders with a new onClose", async () => {
+    const user = userEvent.setup();
+    const onChangePassword = vi.fn().mockResolvedValue(TEST_USER);
+    const { rerender } = render(
+      <ChangePasswordModal
+        open={true}
+        onClose={() => undefined}
+        onChangePassword={onChangePassword}
+      />
+    );
+
+    await user.type(screen.getByLabelText("Current password"), "OldPassword123");
+    rerender(
+      <ChangePasswordModal
+        open={true}
+        onClose={() => undefined}
+        onChangePassword={onChangePassword}
+      />
+    );
+    expect(screen.getByLabelText("Current password")).toHaveValue("OldPassword123");
+  });
+
   it("clearUserLocalCaches clears all real user-scoped localStorage keys and IndexedDB while preserving theme", async () => {
     const { clearUserLocalCaches } = await import("./hooks/useAuth");
     const deleteDatabase = vi.fn();
