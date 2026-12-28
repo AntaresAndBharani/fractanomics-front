@@ -1,0 +1,71 @@
+import type { RecentEntryItem } from "../types/entries";
+
+const HEADERS = [
+  "Symbol",
+  "Name",
+  "Market",
+  "Strategy",
+  "Kind",
+  "Status",
+  "Signal Date",
+  "Entry Date",
+  "Entry Price",
+  "Current Price",
+  "Return Since Entry %",
+  "Exit Date",
+  "Exit Price",
+  "Currency",
+] as const;
+
+export function csvEscape(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  const text = String(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export function buildRecentEntriesCsv(
+  rows: readonly RecentEntryItem[],
+  strategyLabel: (strategyId: string) => string = (id) => id
+): string {
+  const lines = [HEADERS.join(",")];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.symbol,
+        r.name,
+        r.indices.length > 0 ? r.indices.join("|") : (r.group ?? ""),
+        strategyLabel(r.strategy_id),
+        r.entry_kind,
+        r.trade_status,
+        r.signal_date,
+        r.entry_date,
+        r.entry_price,
+        r.current_price,
+        r.return_since_entry_pct === null
+          ? null
+          : r.return_since_entry_pct.toFixed(2),
+        r.exit_date,
+        r.exit_price,
+        r.currency,
+      ]
+        .map(csvEscape)
+        .join(",")
+    );
+  }
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+export function downloadCsv(filename: string, csv: string): void {
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

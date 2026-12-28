@@ -23,6 +23,20 @@ describe("urlState utilities", () => {
       comparator: DEFAULT_COMPARATOR_URL_STATE,
     });
 
+    expect(parseLocationState("/entries", "")).toEqual({
+      view: "entries",
+      comparator: DEFAULT_COMPARATOR_URL_STATE,
+    });
+
+    expect(parseLocationState("/entries/", "")).toEqual({
+      view: "entries",
+      comparator: DEFAULT_COMPARATOR_URL_STATE,
+    });
+
+    expect(buildLocationHref("entries", DEFAULT_COMPARATOR_URL_STATE, CATALOG)).toBe(
+      "/entries"
+    );
+
     expect(
       parseLocationState(
         "/comparator",

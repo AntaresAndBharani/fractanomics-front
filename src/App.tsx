@@ -9,6 +9,8 @@ import {
 import { ChartToolbar } from "./components/ChartToolbar";
 import { CohortCrosshairCard } from "./components/CohortCrosshairCard";
 import { ComparatorView } from "./components/ComparatorView";
+import { RecentEntriesView } from "./components/RecentEntriesView";
+import { useRecentEntries } from "./hooks/useRecentEntries";
 import { Header } from "./components/Header";
 import {
   InfoGuideDrawer,
@@ -1753,6 +1755,40 @@ export function App() {
     [terminalView, setStatsScope]
   );
 
+  const entriesExtraSymbols = useMemo(
+    () => pinnedWatchlist.customInstruments.map((c) => c.symbol),
+    [pinnedWatchlist.customInstruments]
+  );
+  const recentEntries = useRecentEntries({
+    enabled: view === "entries",
+    extraSymbols: entriesExtraSymbols,
+  });
+  const entriesWatchlists = useMemo(
+    () =>
+      pinnedWatchlist.watchlists.map((wl) => ({
+        id: wl.id,
+        name: wl.name,
+        symbols: resolvedSymbolsByWatchlistId.get(wl.id) ?? [],
+      })),
+    [pinnedWatchlist.watchlists, resolvedSymbolsByWatchlistId]
+  );
+  const entriesDefaultSymbols = useMemo(
+    () =>
+      new Set(
+        (resolvedSymbolsByWatchlistId.get(pinnedWatchlist.defaultWatchlist.id) ?? []).map(
+          (s) => s.toUpperCase()
+        )
+      ),
+    [resolvedSymbolsByWatchlistId, pinnedWatchlist.defaultWatchlist.id]
+  );
+  const handleInspectEntry = (symbol: string, strategyId: string) => {
+    setHoveredReadout(null);
+    handleSelectStrategy(strategyId as StrategyId);
+    setActiveSymbol(symbol);
+    setIntervalValue("1D");
+    setTerminalView("chart");
+  };
+
   const comparatorHref = useMemo(
     () => buildLocationHref("comparator", comparator, catalogSymbols),
     [comparator, catalogSymbols]
@@ -1932,7 +1968,7 @@ export function App() {
         statusTone={statusTone}
         activeView={view}
         onSelectView={(nextView) => setView(nextView, catalogSymbols)}
-        wide={view === "comparator"}
+        wide={view === "comparator" || view === "entries"}
         terminalHref={terminalHref}
         comparatorHref={comparatorHref}
         onOpenGuide={() => handleOpenGuide()}
@@ -1968,6 +2004,19 @@ export function App() {
           onRetryFailed={comparatorData.retryFailed}
           onRefreshAll={refresh}
           onOpenGuide={handleOpenGuide}
+        />
+      ) : view === "entries" ? (
+        <RecentEntriesView
+          data={recentEntries.data}
+          loading={recentEntries.loading}
+          progress={recentEntries.progress}
+          error={recentEntries.error}
+          onRefresh={recentEntries.refresh}
+          onRetry={recentEntries.retry}
+          watchlists={entriesWatchlists}
+          defaultWatchlistSymbols={entriesDefaultSymbols}
+          onToggleWatchlist={handleTogglePin}
+          onInspectEntry={handleInspectEntry}
         />
       ) : (
         <main className="max-w-7xl mx-auto p-3 md:p-4">
@@ -2477,6 +2526,10 @@ export function App() {
           onSelectComparator={() => {
             setMobileWatchlistOpen(false);
             setView("comparator", catalogSymbols);
+          }}
+          onSelectEntries={() => {
+            setMobileWatchlistOpen(false);
+            setView("entries", catalogSymbols);
           }}
         />
       )}
