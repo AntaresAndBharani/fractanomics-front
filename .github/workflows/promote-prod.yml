@@ -154,8 +154,9 @@ jobs:
           echo "revision=${TARGET_REV}" >> "$GITHUB_OUTPUT"
 
       - name: Smoke test prod frontend and /api proxy
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
         run: |
-          URL="${{ steps.deploy.outputs.url }}"
           for attempt in 1 2 3 4 5; do
             if curl -fsS "${URL}/health" | jq -e '.status == "ok" and .service == "fractanomics-front"' >/dev/null \
               && curl -fsS "${URL}/api/v1/health" | jq -e '.status == "ok" and .service == "fractanomics-back" and .environment == "prod"' >/dev/null; then
