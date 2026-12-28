@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AccountMenu } from "./components/AccountMenu";
+import { AuthLayout } from "./components/AuthLayout";
+import { ChangePasswordModal } from "./components/ChangePasswordModal";
 import { ChartHeader } from "./components/ChartHeader";
 import {
   ChartEmptyState,
@@ -9,6 +12,7 @@ import {
 import { ChartToolbar } from "./components/ChartToolbar";
 import { CohortCrosshairCard } from "./components/CohortCrosshairCard";
 import { ComparatorView } from "./components/ComparatorView";
+import { ForgotPasswordView } from "./components/ForgotPasswordView";
 import { RecentEntriesView } from "./components/RecentEntriesView";
 import { useRecentEntries } from "./hooks/useRecentEntries";
 import { Header } from "./components/Header";
@@ -16,13 +20,14 @@ import {
   InfoGuideDrawer,
   type GuideLiveSnapshot,
 } from "./components/InfoGuideDrawer";
+import { LoginView } from "./components/LoginView";
 import { MarketChart } from "./components/MarketChart";
 import { MobileBottomNav } from "./components/MobileBottomNav";
 import { MobileWatchlistSheet } from "./components/MobileWatchlistSheet";
 import { OhlcLegend } from "./components/OhlcLegend";
 import { PortfolioMembershipDialog } from "./components/PortfolioMembershipDialog";
-import { PortfolioPairModal } from "./components/PortfolioPairModal";
 import { PortfolioWorkspaceView } from "./components/PortfolioWorkspaceView";
+import { ResetPasswordView } from "./components/ResetPasswordView";
 import { StrategyPanel } from "./components/StrategyPanel";
 import { StrategyToolbarControl } from "./components/StrategyToolbarControl";
 import {
@@ -48,7 +53,10 @@ import {
 } from "./utils/stockIndices";
 import { resolveAllWatchlists } from "./utils/watchlistRules";
 import type { WatchlistRuleMode } from "./types/portfolio";
+import { AlertCircle, Loader2 } from "lucide-react";
+import type { AuthUser } from "./api/client";
 import { useAppRoute } from "./hooks/useAppRoute";
+import { useAuth } from "./hooks/useAuth";
 import { useCandleCache } from "./hooks/useCandleCache";
 import { useComparatorData } from "./hooks/useComparatorData";
 import { useIsMobile } from "./hooks/useIsMobile";
@@ -79,6 +87,7 @@ import {
   type PriceScaleModeOption,
   type SearchResultItem,
   type StdDevOption,
+  type ThemeMode,
 } from "./types/market";
 import type {
   CustomPortfolioInstrument,
@@ -103,8 +112,11 @@ import {
 } from "./utils/strategyPrimitive";
 import {
   buildLocationHref,
+  buildLoginHref,
   buildTerminalHref,
+  parseAuthRoute,
   resolveSelectedAssets,
+  sanitizeReturnTo,
   terminalUrlStateToParams,
 } from "./utils/urlState";
 
@@ -115,8 +127,6 @@ const FALLBACK_CATALOG_SYMBOLS = [
   "XAGUSD",
   "BTCUSD",
 ] as const;
-
-const EMPTY_ALLOWED_SYMBOLS = new Set<string>();
 
 function customToCatalogInstrument(
   item: CustomPortfolioInstrument
@@ -135,8 +145,23 @@ function customToCatalogInstrument(
   };
 }
 
-export function App() {
-  const { theme, toggleTheme } = useTheme();
+interface AuthenticatedAppProps {
+  user: AuthUser;
+  theme: ThemeMode;
+  toggleTheme: () => void;
+  onSignOut: () => Promise<void>;
+  onSignOutAll: () => Promise<void>;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<AuthUser>;
+}
+
+function AuthenticatedApp({
+  user,
+  theme,
+  toggleTheme,
+  onSignOut,
+  onSignOutAll,
+  onChangePassword,
+}: AuthenticatedAppProps) {
   const {
     view,
     terminalView,
@@ -156,6 +181,7 @@ export function App() {
   pinnedWatchlistRef.current = pinnedWatchlist;
 
   const portfolioSync = usePortfolioSync({
+    accountUsername: user.username,
     getWorkspaceDefaults: () => ({
       pinnedSymbols: pinnedWatchlistRef.current.pinnedSymbols,
       watchlists: pinnedWatchlistRef.current.watchlists,
@@ -397,7 +423,7 @@ export function App() {
     const hasServerWatchlists =
       Array.isArray(watchlists) && watchlists.length > 0;
     if (!hasServerPinned && !hasServerCustom && !hasServerWatchlists) return;
-    const marker = `${portfolioSync.portfolioKey ?? ""}:${portfolioSync.version}:${updatedAt}`;
+    const marker = `${user.user_id}:${portfolioSync.version}:${updatedAt}`;
     if (appliedWorkspaceMarkerRef.current === marker) return;
     appliedWorkspaceMarkerRef.current = marker;
     pinnedWatchlist.replaceFromWorkspace(
@@ -406,9 +432,9 @@ export function App() {
       watchlists
     );
   }, [
+    user.user_id,
     portfolioSync.syncStatus,
     portfolioSync.lastSyncOrigin,
-    portfolioSync.portfolioKey,
     portfolioSync.version,
     portfolioSync.document,
     pinnedWatchlist,
@@ -787,7 +813,7 @@ export function App() {
     },
     [registerNonCuratedMeta, portfolioSync, ensureMarketQuotes]
   );
-  const [pairModalOpen, setPairModalOpen] = useState<boolean>(false);
+  const [changePasswordModalOpen, setChangePasswordModalOpen] = useState<boolean>(false);
   const [dialogCandles1D, setDialogCandles1D] = useState<readonly Candle[]>([]);
   const [dialogCandlesLoading, setDialogCandlesLoading] = useState<boolean>(false);
 
@@ -1298,7 +1324,7 @@ export function App() {
       terminalView !== "chart" ||
       infoDrawerOpen ||
       membershipDialogSymbol !== null ||
-      pairModalOpen ||
+      changePasswordModalOpen ||
       watchlistManagerState.open ||
       mobileWatchlistOpen ||
       (activeCohortId === null && !inspectedBar.pinned)
@@ -1319,7 +1345,7 @@ export function App() {
     terminalView,
     infoDrawerOpen,
     membershipDialogSymbol,
-    pairModalOpen,
+    changePasswordModalOpen,
     watchlistManagerState.open,
     mobileWatchlistOpen,
     activeCohortId,
@@ -1903,7 +1929,7 @@ export function App() {
     onMarketSelectionChange: handleMarketSelectionChange,
     escapeDisabled: Boolean(
       membershipDialogSymbol ||
-        pairModalOpen ||
+        changePasswordModalOpen ||
         infoDrawerOpen ||
         watchlistManagerState.open
     ),
@@ -1980,6 +2006,23 @@ export function App() {
         onOpenWatchlistSheet={
           view === "terminal" ? () => setMobileWatchlistOpen(true) : undefined
         }
+        accountMenu={
+          <AccountMenu
+            user={user}
+            onOpenChangePassword={() => setChangePasswordModalOpen(true)}
+            onSignOut={onSignOut}
+            onSignOutAll={onSignOutAll}
+          />
+        }
+        mobileAccountMenu={
+          <AccountMenu
+            user={user}
+            compact
+            onOpenChangePassword={() => setChangePasswordModalOpen(true)}
+            onSignOut={onSignOut}
+            onSignOutAll={onSignOutAll}
+          />
+        }
       />
 
       {isStale && <StaleBanner warning={staleWarning} onRetry={refresh} />}
@@ -2039,7 +2082,7 @@ export function App() {
                 candlesLoading={portfolioSim.isLoadingCandles}
                 escapeDisabled={Boolean(
                   membershipDialogSymbol ||
-                    pairModalOpen ||
+                    changePasswordModalOpen ||
                     infoDrawerOpen ||
                     watchlistManagerState.open ||
                     mobileWatchlistOpen
@@ -2052,7 +2095,6 @@ export function App() {
                   setTerminalView("chart");
                 }}
                 onOpenMembershipDialog={(sym) => setMembershipDialogSymbol(sym)}
-                onOpenPairModal={() => setPairModalOpen(true)}
                 onDeleteInterval={portfolioSync.deleteInterval}
                 onRetrySync={portfolioSync.reloadFromServer}
                 onResolveConflictReload={
@@ -2427,33 +2469,10 @@ export function App() {
         onDeleteInterval={portfolioSync.deleteInterval}
       />
 
-      <PortfolioPairModal
-        open={pairModalOpen}
-        portfolioKey={portfolioSync.portfolioKey}
-        version={portfolioSync.version}
-        syncStatus={portfolioSync.syncStatus}
-        document={workspaceDocument}
-        allowedSymbols={EMPTY_ALLOWED_SYMBOLS}
-        onClose={() => setPairModalOpen(false)}
-        onBuildPairLink={portfolioSync.buildPairLink}
-        onConnectKey={portfolioSync.connectExistingKey}
-        onRestoreBackup={async (nextDoc) => {
-          const res = await portfolioSync.restoreDocument(nextDoc);
-          if (
-            res.ok &&
-            (nextDoc.pinnedSymbols !== undefined ||
-              nextDoc.customInstruments !== undefined ||
-              nextDoc.watchlists !== undefined)
-          ) {
-            pinnedWatchlist.replaceFromWorkspace(
-              nextDoc.pinnedSymbols,
-              nextDoc.customInstruments,
-              nextDoc.watchlists
-            );
-          }
-          return res;
-        }}
-        onDisconnectDevice={portfolioSync.disconnectDevice}
+      <ChangePasswordModal
+        open={changePasswordModalOpen}
+        onClose={() => setChangePasswordModalOpen(false)}
+        onChangePassword={onChangePassword}
       />
 
       <WatchlistManagerModal
@@ -2497,7 +2516,7 @@ export function App() {
           onClose={() => setMobileWatchlistOpen(false)}
           escapeDisabled={Boolean(
             membershipDialogSymbol ||
-              pairModalOpen ||
+              changePasswordModalOpen ||
               infoDrawerOpen ||
               watchlistManagerState.open
           )}
@@ -2537,6 +2556,170 @@ export function App() {
 
       <UndoToast toast={undoToast} onDismiss={() => setUndoToast(null)} />
     </div>
+  );
+}
+
+export function App() {
+  const { theme, toggleTheme } = useTheme();
+  const auth = useAuth();
+  const [pathname, setPathname] = useState(() => window.location.pathname);
+  const [search, setSearch] = useState(() => window.location.search);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPathname(window.location.pathname);
+      setSearch(window.location.search);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const navigate = useCallback((href: string, replace = false) => {
+    if (replace) {
+      window.history.replaceState(null, "", href);
+    } else {
+      window.history.pushState(null, "", href);
+    }
+    setPathname(window.location.pathname);
+    setSearch(window.location.search);
+  }, []);
+
+  const authRoute = parseAuthRoute(pathname);
+  const searchParams = useMemo(() => new URLSearchParams(search), [search]);
+  const returnTo = useMemo(() => {
+    if (authRoute !== null) {
+      return sanitizeReturnTo(searchParams.get("returnTo"));
+    }
+    return sanitizeReturnTo(`${pathname}${search}`);
+  }, [authRoute, pathname, search, searchParams]);
+
+  const rawNotice = searchParams.get("notice");
+  const loginNotice: "reset" | "expired" | null =
+    rawNotice === "reset"
+      ? "reset"
+      : auth.sessionExpired || rawNotice === "expired"
+        ? "expired"
+        : null;
+
+  useEffect(() => {
+    if (auth.status === "unauthenticated" && authRoute === null) {
+      const target = buildLoginHref(
+        `${window.location.pathname}${window.location.search}`,
+        auth.sessionExpired ? "expired" : null
+      );
+      navigate(target, true);
+    } else if (
+      auth.status === "authenticated" &&
+      (authRoute === "login" || authRoute === "forgot-password")
+    ) {
+      navigate(returnTo, true);
+    }
+  }, [auth.status, auth.sessionExpired, authRoute, navigate, returnTo]);
+
+  // Allow password reset link to render directly even if an old cookie existed.
+  if (authRoute === "reset-password") {
+    return (
+      <ResetPasswordView
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        initialToken={searchParams.get("token") ?? ""}
+        onResetSuccess={() => {
+          auth.clearLocalSession();
+          navigate(buildLoginHref(null, "reset"), true);
+        }}
+        onRequestNewLink={() => navigate("/forgot-password")}
+        onBackToLogin={() => navigate("/login")}
+      />
+    );
+  }
+
+  if (auth.status === "checking") {
+    return (
+      <AuthLayout
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        title="Checking session…"
+        subtitle="Verifying your access to the Fractanomics portal."
+      >
+        <div
+          role="status"
+          className="flex items-center justify-center gap-2 py-4 text-xs text-slate-600 dark:text-slate-300"
+        >
+          <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+          <span>Please wait…</span>
+        </div>
+      </AuthLayout>
+    );
+  }
+
+  if (auth.status === "error") {
+    return (
+      <AuthLayout
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        title="Connection issue"
+        subtitle="We couldn't verify your sign-in status right now."
+      >
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-rose-500/60 bg-rose-50 dark:bg-rose-950/30 px-3 py-2.5 text-xs text-rose-700 dark:text-rose-300"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{auth.error ?? "Authentication service is temporarily unavailable."}</span>
+        </div>
+        <button
+          type="button"
+          onClick={auth.retryCheck}
+          className="w-full rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 min-h-[44px] md:min-h-[38px] text-sm md:text-xs font-semibold transition-colors"
+        >
+          Retry
+        </button>
+      </AuthLayout>
+    );
+  }
+
+  if (auth.status !== "authenticated" || !auth.user) {
+    if (authRoute === "forgot-password") {
+      return (
+        <ForgotPasswordView
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onBackToLogin={() => navigate("/login")}
+        />
+      );
+    }
+
+    return (
+      <LoginView
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        returnTo={returnTo}
+        notice={loginNotice}
+        onSignIn={async (username, password, rememberMe) => {
+          const signedIn = await auth.signIn(username, password, rememberMe);
+          navigate(returnTo, true);
+          return signedIn;
+        }}
+        onNavigateForgot={() => navigate("/forgot-password")}
+      />
+    );
+  }
+
+  return (
+    <AuthenticatedApp
+      user={auth.user}
+      theme={theme}
+      toggleTheme={toggleTheme}
+      onSignOut={async () => {
+        await auth.signOut();
+        navigate("/login", true);
+      }}
+      onSignOutAll={async () => {
+        await auth.signOutAll();
+        navigate("/login", true);
+      }}
+      onChangePassword={auth.changePassword}
+    />
   );
 }
 

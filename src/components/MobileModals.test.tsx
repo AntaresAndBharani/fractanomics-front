@@ -1,9 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AssetPickerPopover } from "./AssetPickerPopover";
+import { ChangePasswordModal } from "./ChangePasswordModal";
 import { InfoGuideDrawer } from "./InfoGuideDrawer";
 import { PortfolioMembershipDialog } from "./PortfolioMembershipDialog";
-import { PortfolioPairModal } from "./PortfolioPairModal";
 import { StrategyKpiDetailModal } from "./StrategyKpiDetailModal";
 import { StrategyToolbarControl } from "./StrategyToolbarControl";
 import { WatchlistManagerModal } from "./WatchlistManagerModal";
@@ -11,7 +11,6 @@ import { WatchlistStarPopover } from "./WatchlistStarPopover";
 import { MOBILE_MEDIA_QUERY } from "../hooks/useIsMobile";
 import { DEFAULT_NORM200_PARAMS } from "../strategies/types";
 import { DEFAULT_STRATEGY_LAYER_VISIBILITY } from "../utils/strategyPrimitive";
-import { createEmptyPortfolioDocument } from "../utils/portfolioEngine";
 
 describe("PR 4 Standardized Mobile Modals & Drawers", () => {
   const originalMatchMedia = window.matchMedia;
@@ -110,7 +109,7 @@ describe("PR 4 Standardized Mobile Modals & Drawers", () => {
     expect(screen.getByTestId("guide-tab-normalized").className).toContain("min-h-[44px]");
   });
 
-  it("PortfolioMembershipDialog, PortfolioPairModal, and WatchlistManagerModal standardize z-40, 92dvh, safe-area, and 44px close buttons on mobile", () => {
+  it("PortfolioMembershipDialog, ChangePasswordModal, and WatchlistManagerModal standardize bottom-sheet z-index, 92dvh, safe-area, and 44px close buttons on mobile", () => {
     mockMobileViewport();
 
     const { unmount: unmountMembership } = render(
@@ -140,28 +139,26 @@ describe("PR 4 Standardized Mobile Modals & Drawers", () => {
     );
     unmountMembership();
 
-    const { unmount: unmountPair } = render(
-      <PortfolioPairModal
+    const { unmount: unmountChangePwd } = render(
+      <ChangePasswordModal
         open={true}
-        portfolioKey="test-key"
-        version="1"
-        syncStatus="synced"
-        document={createEmptyPortfolioDocument()}
-        allowedSymbols={new Set(["BTCUSD"])}
         onClose={vi.fn()}
-        onBuildPairLink={() => "https://example.com/?pair=test"}
-        onConnectKey={vi.fn().mockResolvedValue({ ok: true })}
-        onRestoreBackup={vi.fn().mockResolvedValue({ ok: true })}
-        onDisconnectDevice={vi.fn()}
+        onChangePassword={vi.fn().mockResolvedValue({
+          user_id: "usr_1",
+          username: "frcttrdr",
+          email: "fractanomics@gmail.com",
+          session_expires_at: "2026-12-29T00:00:00Z",
+          remember_me: false,
+        })}
       />
     );
-    const pairClose = screen.getByRole("button", { name: "Close device pairing modal" });
-    expect(pairClose.className).toContain("min-w-[44px]");
-    const pairDialog = screen.getByRole("dialog");
-    expect(pairDialog.parentElement?.className).toContain("z-40");
-    expect(pairDialog.className).toContain("max-h-[92dvh]");
-    expect(pairDialog.className).toContain("env(safe-area-inset-bottom)");
-    unmountPair();
+    const pwdClose = screen.getByRole("button", { name: "Close modal" });
+    expect(pwdClose.className).toContain("min-w-[44px]");
+    const pwdDialog = screen.getByRole("dialog");
+    expect(pwdDialog.parentElement?.className).toContain("z-50");
+    expect(pwdDialog.className).toContain("max-h-[92dvh]");
+    expect(pwdDialog.className).toContain("env(safe-area-inset-bottom)");
+    unmountChangePwd();
 
     render(
       <WatchlistManagerModal

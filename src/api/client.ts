@@ -26,6 +26,33 @@ import {
   toPortfolioDocumentWire,
 } from "../utils/portfolioEngine";
 
+export interface AuthUser {
+  user_id: string;
+  username: string;
+  email: string;
+  session_expires_at: string;
+  remember_me: boolean;
+}
+
+export interface AuthMessageResponse {
+  ok: boolean;
+  message: string;
+}
+
+export interface LegacyPortfolioImportResponse {
+  imported: boolean;
+  already_exists: boolean;
+  message: string;
+  version?: string | null;
+  portfolio?: PortfolioDocument | null;
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -38,7 +65,10 @@ export class ApiError extends Error {
   }
 }
 
-async function parseErrorResponse(response: Response): Promise<ApiError> {
+async function parseErrorResponse(
+  response: Response,
+  options?: { suppressUnauthorizedCallback?: boolean }
+): Promise<ApiError> {
   let message = `Request failed (${response.status})`;
   let code: string | undefined;
 
@@ -77,6 +107,10 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
     }
   }
 
+  if (response.status === 401 && !options?.suppressUnauthorizedCallback && unauthorizedHandler) {
+    unauthorizedHandler();
+  }
+
   return new ApiError(message, response.status, code);
 }
 
@@ -90,6 +124,132 @@ function stripEtagQuotes(raw: string | null): string | null {
     cleaned = cleaned.slice(1, -1).trim();
   }
   return /^\d+$/.test(cleaned) ? cleaned : null;
+}
+
+export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser> {
+  const response = await fetch("/api/v1/auth/me", {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response, { suppressUnauthorizedCallback: true });
+  }
+  return (await response.json()) as AuthUser;
+}
+
+export async function login(
+  username: string,
+  password: string,
+  rememberMe: boolean,
+  signal?: AbortSignal
+): Promise<AuthUser> {
+  const response = await fetch("/api/v1/auth/login", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    credentials: "same-origin",
+    body: JSON.stringify({ username, password, remember_me: rememberMe }),
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response, { suppressUnauthorizedCallback: true });
+  }
+  return (await response.json()) as AuthUser;
+}
+
+export async function logout(signal?: AbortSignal): Promise<AuthMessageResponse> {
+  const response = await fetch("/api/v1/auth/logout", {
+    method: "POST",
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response, { suppressUnauthorizedCallback: true });
+  }
+  return (await response.json()) as AuthMessageResponse;
+}
+
+export async function logoutAll(signal?: AbortSignal): Promise<AuthMessageResponse> {
+  const response = await fetch("/api/v1/auth/logout-all", {
+    method: "POST",
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as AuthMessageResponse;
+}
+
+export async function requestPasswordReset(
+  identifier: string,
+  signal?: AbortSignal
+): Promise<AuthMessageResponse> {
+  const response = await fetch("/api/v1/auth/forgot-password", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    credentials: "same-origin",
+    body: JSON.stringify({ identifier }),
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response, { suppressUnauthorizedCallback: true });
+  }
+  return (await response.json()) as AuthMessageResponse;
+}
+
+export async function confirmPasswordReset(
+  token: string,
+  newPassword: string,
+  signal?: AbortSignal
+): Promise<AuthMessageResponse> {
+  const response = await fetch("/api/v1/auth/reset-password", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    credentials: "same-origin",
+    body: JSON.stringify({ token, new_password: newPassword }),
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response, { suppressUnauthorizedCallback: true });
+  }
+  return (await response.json()) as AuthMessageResponse;
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  signal?: AbortSignal
+): Promise<AuthUser> {
+  const response = await fetch("/api/v1/auth/change-password", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    credentials: "same-origin",
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response, { suppressUnauthorizedCallback: true });
+  }
+  return (await response.json()) as AuthUser;
 }
 
 export async function fetchCatalog(signal?: AbortSignal): Promise<CatalogResponse> {
@@ -279,16 +439,13 @@ export async function fetchCandlesBundle(
   return (await response.json()) as CandleBundleResponse;
 }
 
-export async function fetchPortfolio(
-  portfolioKey: string,
-  signal?: AbortSignal
-): Promise<PortfolioEnvelope> {
+export async function fetchPortfolio(signal?: AbortSignal): Promise<PortfolioEnvelope> {
   const response = await fetch("/api/v1/portfolio", {
     method: "GET",
     headers: {
       Accept: "application/json",
-      "X-Portfolio-Key": portfolioKey,
     },
+    credentials: "same-origin",
     signal,
   });
   if (!response.ok) {
@@ -304,7 +461,6 @@ export async function fetchPortfolio(
 }
 
 export async function savePortfolio(
-  portfolioKey: string,
   document: PortfolioDocument,
   expectedVersion: string,
   signal?: AbortSignal
@@ -315,9 +471,9 @@ export async function savePortfolio(
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
-      "X-Portfolio-Key": portfolioKey,
       "If-Match": `"${cleanVersion}"`,
     },
+    credentials: "same-origin",
     body: JSON.stringify(toPortfolioDocumentWire(document)),
     signal,
   });
@@ -331,6 +487,25 @@ export async function savePortfolio(
     version: headerVersion ?? envelope.version,
     portfolio: envelope.portfolio,
   };
+}
+
+export async function importLegacyPortfolio(
+  legacyPortfolioKey: string,
+  signal?: AbortSignal
+): Promise<LegacyPortfolioImportResponse> {
+  const response = await fetch("/api/v1/portfolio/import-legacy", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "X-Portfolio-Key": legacyPortfolioKey,
+    },
+    credentials: "same-origin",
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as LegacyPortfolioImportResponse;
 }
 
 export async function streamBuyHoldHorizons(

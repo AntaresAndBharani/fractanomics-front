@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ChevronDown, HelpCircle, Moon, RefreshCw, Sun } from "lucide-react";
 import { useIsMobile } from "../hooks/useIsMobile";
 import type { ThemeMode } from "../types/market";
@@ -22,6 +23,8 @@ interface HeaderProps {
   mobileChangeLabel?: string;
   mobileChangePositive?: boolean;
   onOpenWatchlistSheet?: () => void;
+  accountMenu?: ReactNode;
+  mobileAccountMenu?: ReactNode;
 }
 
 export function Header({
@@ -38,6 +41,8 @@ export function Header({
   comparatorHref = "/comparator",
   entriesHref = "/entries",
   onOpenGuide,
+  accountMenu,
+  mobileAccountMenu,
   mobileSymbol,
   mobilePriceLabel,
   mobileChangeLabel,
@@ -171,6 +176,7 @@ export function Header({
                 <Moon className="w-4 h-4" aria-hidden="true" />
               )}
             </button>
+            {mobileAccountMenu}
           </div>
         </div>
       </header>
@@ -293,6 +299,7 @@ export function Header({
               </>
             )}
           </button>
+          {accountMenu}
         </div>
       </div>
     </header>

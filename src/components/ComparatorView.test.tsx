@@ -2,6 +2,29 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+
+vi.mock("../hooks/useAuth", () => ({
+  useAuth: () => ({
+    status: "authenticated",
+    user: {
+      user_id: "usr_test_frcttrdr",
+      username: "frcttrdr",
+      email: "fractanomics@gmail.com",
+      session_expires_at: "2026-12-29T12:00:00Z",
+      remember_me: true,
+    },
+    error: null,
+    sessionExpired: false,
+    retryCheck: vi.fn(),
+    signIn: vi.fn(),
+    signOut: vi.fn().mockResolvedValue(undefined),
+    signOutAll: vi.fn().mockResolvedValue(undefined),
+    changePassword: vi.fn(),
+    clearLocalSession: vi.fn(),
+    clearSessionExpired: vi.fn(),
+  }),
+  clearUserLocalCaches: vi.fn(),
+}));
 import type { Candle, CandlesResponse, Interval, MarketsResponse } from "../types/market";
 
 interface MockSeriesRecord {

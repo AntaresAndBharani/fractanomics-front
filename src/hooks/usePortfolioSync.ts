@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, fetchPortfolio, savePortfolio } from "../api/client";
+import {
+  ApiError,
+  fetchPortfolio,
+  importLegacyPortfolio,
+  savePortfolio,
+} from "../api/client";
 import type {
   CustomPortfolioInstrument,
   PortfolioDocument,
@@ -22,6 +27,7 @@ const KEY_CHARSET_RE = /^[A-Za-z0-9_-]{32,128}$/;
 export type PortfolioSyncOrigin = "none" | "load" | "save";
 
 export interface UsePortfolioSyncOptions {
+  accountUsername?: string | null;
   getWorkspaceDefaults?: () => {
     pinnedSymbols?: string[];
     customInstruments?: CustomPortfolioInstrument[];
@@ -40,7 +46,6 @@ export interface PortfolioMutationResult {
 }
 
 export interface PortfolioSyncControls {
-  portfolioKey: string | null;
   document: PortfolioDocument;
   version: string;
   syncStatus: PortfolioSyncStatus;
@@ -73,46 +78,14 @@ export interface PortfolioSyncControls {
     customInstruments?: CustomPortfolioInstrument[];
     watchlists?: PortfolioWatchlist[];
   }) => Promise<PortfolioMutationResult>;
-  connectExistingKey: (
-    rawKey: string
-  ) => Promise<{ ok: boolean; isEmpty?: boolean; error?: string }>;
-  disconnectDevice: () => void;
   resolveConflictReloadLatest: () => Promise<PortfolioMutationResult>;
   resolveConflictOverwrite: () => Promise<PortfolioMutationResult>;
-  buildPairLink: () => string | null;
 }
 
 export function isValidPortfolioKey(raw: string): boolean {
   const trimmed = raw.trim();
   if (!KEY_CHARSET_RE.test(trimmed)) return false;
   return new Set(trimmed).size >= 8;
-}
-
-export function generatePortfolioKey(): string {
-  const bytes = new Uint8Array(32);
-  if (
-    typeof globalThis.crypto === "undefined" ||
-    typeof globalThis.crypto.getRandomValues !== "function"
-  ) {
-    // The workspace key is a bearer capability; never mint it from a
-    // predictable PRNG such as Math.random().
-    throw new Error(
-      "Secure random generator unavailable; cannot create a workspace sync key in this browser."
-    );
-  }
-  globalThis.crypto.getRandomValues(bytes);
-  let binary = "";
-  for (const b of bytes) {
-    binary += String.fromCharCode(b);
-  }
-  const encoded = btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-  if (isValidPortfolioKey(encoded)) {
-    return encoded;
-  }
-  return `fk_${Date.now().toString(36)}_${encoded}`.slice(0, 64);
 }
 
 function safeReadStoredKey(): string | null {
@@ -123,14 +96,6 @@ function safeReadStoredKey(): string | null {
     return isValidPortfolioKey(trimmed) ? trimmed : null;
   } catch {
     return null;
-  }
-}
-
-function safeWriteStoredKey(key: string): void {
-  try {
-    window.localStorage.setItem(PORTFOLIO_KEY_STORAGE_KEY, key);
-  } catch {
-    // Private browsing or quota errors keep key alive in memory for the session
   }
 }
 
@@ -147,11 +112,10 @@ export function usePortfolioSync(
 ): PortfolioSyncControls {
   const getWorkspaceDefaultsRef = useRef(options.getWorkspaceDefaults);
   getWorkspaceDefaultsRef.current = options.getWorkspaceDefaults;
+  const accountUsernameRef = useRef(options.accountUsername ?? null);
+  accountUsernameRef.current = options.accountUsername ?? null;
 
-  const [initialBoot] = useState<{
-    key: string | null;
-    pairMessage: string | null;
-  }>(() => {
+  const [initialLegacyKey] = useState<string | null>(() => {
     const { pairKey, strippedHref } = extractAndStripPairFromUrl(
       window.location.pathname,
       window.location.search,
@@ -160,42 +124,23 @@ export function usePortfolioSync(
     if (strippedHref !== null) {
       window.history.replaceState(null, "", strippedHref);
     }
-    if (pairKey !== null) {
-      if (isValidPortfolioKey(pairKey)) {
-        safeWriteStoredKey(pairKey);
-        return {
-          key: pairKey,
-          pairMessage: "Workspace key imported via one-time pair link.",
-        };
-      }
-      return {
-        key: safeReadStoredKey(),
-        pairMessage:
-          "Pairing link contained an invalid key format and was ignored.",
-      };
+    if (pairKey !== null && isValidPortfolioKey(pairKey)) {
+      return pairKey;
     }
-    return { key: safeReadStoredKey(), pairMessage: null };
+    return safeReadStoredKey();
   });
 
-  const [portfolioKey, setPortfolioKey] = useState<string | null>(initialBoot.key);
   const [document, setDocument] = useState<PortfolioDocument>(() =>
     createEmptyPortfolioDocument()
   );
   const [version, setVersion] = useState<string>("0");
-  const [syncStatus, setSyncStatus] = useState<PortfolioSyncStatus>(() =>
-    initialBoot.key ? "loading" : "local_only"
-  );
+  const [syncStatus, setSyncStatus] = useState<PortfolioSyncStatus>("loading");
   const [lastSyncOrigin, setLastSyncOrigin] =
     useState<PortfolioSyncOrigin>("none");
   const [syncError, setSyncError] = useState<string | null>(null);
   const [conflictState, setConflictState] =
     useState<PortfolioConflictState | null>(null);
-  const [pairNotice, setPairNotice] = useState<string | null>(
-    initialBoot.pairMessage
-  );
-
-  const keyRef = useRef<string | null>(portfolioKey);
-  keyRef.current = portfolioKey;
+  const [pairNotice, setPairNotice] = useState<string | null>(null);
 
   const docRef = useRef<PortfolioDocument>(document);
   docRef.current = document;
@@ -227,8 +172,8 @@ export function usePortfolioSync(
     };
   }, []);
 
-  const loadForKey = useCallback(
-    async (targetKey: string): Promise<PortfolioMutationResult> => {
+  const loadAccountPortfolio = useCallback(
+    async (legacyKeyCandidate?: string | null): Promise<PortfolioMutationResult> => {
       const seq = abortAndBumpReadSeq();
       const controller = new AbortController();
       activeReadAbortRef.current = controller;
@@ -236,7 +181,7 @@ export function usePortfolioSync(
       setSyncStatus("loading");
       setSyncError(null);
       try {
-        const envelope = await fetchPortfolio(targetKey, controller.signal);
+        const envelope = await fetchPortfolio(controller.signal);
         if (
           !mountedRef.current ||
           controller.signal.aborted ||
@@ -245,10 +190,12 @@ export function usePortfolioSync(
           return { ok: false };
         }
         activeReadAbortRef.current = null;
-        keyRef.current = targetKey;
+        if (legacyKeyCandidate) {
+          // Account already has a saved portfolio; clear legacy local key without clobbering.
+          safeRemoveStoredKey();
+        }
         docRef.current = envelope.portfolio;
         versionRef.current = envelope.version;
-        setPortfolioKey(targetKey);
         setDocument(envelope.portfolio);
         setVersion(envelope.version);
         setConflictState(null);
@@ -266,12 +213,51 @@ export function usePortfolioSync(
         }
         activeReadAbortRef.current = null;
         if (err instanceof ApiError && err.status === 404) {
+          if (legacyKeyCandidate) {
+            try {
+              const migrated = await importLegacyPortfolio(
+                legacyKeyCandidate,
+                controller.signal
+              );
+              safeRemoveStoredKey();
+              if (
+                !mountedRef.current ||
+                controller.signal.aborted ||
+                readSeqRef.current !== seq
+              ) {
+                return { ok: false };
+              }
+              if (migrated.imported && migrated.portfolio && migrated.version) {
+                docRef.current = migrated.portfolio;
+                versionRef.current = migrated.version;
+                setDocument(migrated.portfolio);
+                setVersion(migrated.version);
+                setConflictState(null);
+                setLastSyncOrigin("load");
+                setSyncStatus("synced");
+                setSyncError(null);
+                const label = accountUsernameRef.current;
+                setPairNotice(
+                  label
+                    ? `Your existing local portfolio was imported to ${label}.`
+                    : "Your existing local portfolio was imported to your account."
+                );
+                return { ok: true };
+              }
+            } catch (importErr) {
+              if (
+                importErr instanceof ApiError &&
+                (importErr.status === 404 || importErr.status === 409)
+              ) {
+                safeRemoveStoredKey();
+              }
+            }
+          }
+
           const empty = createEmptyPortfolioDocument();
           if (!mountedRef.current) return { ok: true };
-          keyRef.current = targetKey;
           docRef.current = empty;
           versionRef.current = "0";
-          setPortfolioKey(targetKey);
           setDocument(empty);
           setVersion("0");
           setConflictState(null);
@@ -295,12 +281,11 @@ export function usePortfolioSync(
   );
 
   useEffect(() => {
-    if (!initialBoot.key) return;
-    void loadForKey(initialBoot.key);
+    void loadAccountPortfolio(initialLegacyKey);
     return () => {
       abortAndBumpReadSeq();
     };
-  }, [abortAndBumpReadSeq, initialBoot.key, loadForKey]);
+  }, [abortAndBumpReadSeq, initialLegacyKey, loadAccountPortfolio]);
 
   const enqueueMutation = useCallback(
     (
@@ -319,7 +304,6 @@ export function usePortfolioSync(
         const seq = abortAndBumpReadSeq();
         const prevDoc = docRef.current;
         const prevVersion = versionRef.current;
-        let activeKey = keyRef.current;
 
         let nextDoc: PortfolioDocument;
         try {
@@ -385,33 +369,13 @@ export function usePortfolioSync(
           return { ok: false, error: invariantError };
         }
 
-        if (!activeKey) {
-          try {
-            activeKey = generatePortfolioKey();
-          } catch (err) {
-            return {
-              ok: false,
-              error:
-                err instanceof Error
-                  ? err.message
-                  : "Unable to create a workspace sync key.",
-            };
-          }
-          safeWriteStoredKey(activeKey);
-          keyRef.current = activeKey;
-          setPortfolioKey(activeKey);
-          versionRef.current = "0";
-          setVersion("0");
-        }
-
-        // Optimistic update while PUT is in flight
         docRef.current = nextDoc;
         setDocument(nextDoc);
         setSyncStatus("syncing");
         setSyncError(null);
 
         try {
-          const saved = await savePortfolio(activeKey, nextDoc, prevVersion);
+          const saved = await savePortfolio(nextDoc, prevVersion);
           if (!mountedRef.current || readSeqRef.current !== seq) {
             return { ok: false };
           }
@@ -426,67 +390,67 @@ export function usePortfolioSync(
           return { ok: true };
         } catch (err) {
           if (!mountedRef.current || readSeqRef.current !== seq) {
-            return {
-              ok: false,
-              error: err instanceof Error ? err.message : "Save failed",
-            };
+            return { ok: false };
           }
           if (err instanceof ApiError && err.status === 409) {
             const msg =
               err.message ||
-              "Workspace was modified on another device. Reload latest or overwrite.";
-            docRef.current = prevDoc;
-            setDocument(prevDoc);
+              "Your portfolio was updated from another tab or device.";
             setConflictState({ pendingDocument: nextDoc, message: msg });
             setSyncStatus("conflict");
             setSyncError(msg);
             return { ok: false, error: msg };
           }
+          docRef.current = prevDoc;
+          setDocument(prevDoc);
           const msg =
             err instanceof Error
               ? err.message
               : "Failed to save portfolio changes.";
-          docRef.current = prevDoc;
-          setDocument(prevDoc);
           setSyncStatus("error");
           setSyncError(msg);
           return { ok: false, error: msg };
         }
       };
 
-      const nextPromise = writeChainRef.current.then(task, task);
-      writeChainRef.current = nextPromise.catch(() => undefined);
-      return nextPromise;
+      const chained = writeChainRef.current.then(task, task);
+      writeChainRef.current = chained.then(
+        () => undefined,
+        () => undefined
+      );
+      return chained;
     },
     [abortAndBumpReadSeq]
   );
 
   const reloadFromServer = useCallback(async (): Promise<PortfolioMutationResult> => {
-    const activeKey = keyRef.current;
-    if (!activeKey) {
-      setSyncStatus("local_only");
-      setSyncError(null);
-      return { ok: true };
-    }
-    return loadForKey(activeKey);
-  }, [loadForKey]);
+    return loadAccountPortfolio(null);
+  }, [loadAccountPortfolio]);
 
   const addInterval = useCallback(
-    (input: {
+    async (input: {
       symbol: string;
       addedAt: string;
       strategyParams: PortfolioStrategyParams;
-    }) => {
+    }): Promise<PortfolioMutationResult> => {
       const symbol = input.symbol.trim().toUpperCase();
-      const params = normalizePortfolioStrategyParams(input.strategyParams);
+      const addedAt = input.addedAt.trim();
+      const normalized = normalizePortfolioStrategyParams(input.strategyParams);
       const nowIso = new Date().toISOString();
+
       return enqueueMutation((prev) => {
+        const hasActive = prev.intervals.some(
+          (item) => item.symbol === symbol && item.status === "ACTIVE"
+        );
+        if (hasActive) {
+          throw new Error(`${symbol} is already active in your portfolio.`);
+        }
         const nextInterval: PortfolioInterval = {
           intervalId: generateIntervalId(symbol),
           symbol,
           strategyId: "norm200_1s",
-          strategyParams: params,
-          addedAt: input.addedAt.trim(),
+          strategyParams: normalized,
+          addedAt,
           removedAt: null,
           status: "ACTIVE",
           exitPriceOverride: null,
@@ -505,36 +469,38 @@ export function usePortfolioSync(
   );
 
   const updateActiveInterval = useCallback(
-    (input: {
+    async (input: {
       intervalId: string;
       addedAt: string;
       strategyParams: PortfolioStrategyParams;
-    }) => {
-      const params = normalizePortfolioStrategyParams(input.strategyParams);
+    }): Promise<PortfolioMutationResult> => {
+      const addedAt = input.addedAt.trim();
+      const normalized = normalizePortfolioStrategyParams(input.strategyParams);
       const nowIso = new Date().toISOString();
+
       return enqueueMutation((prev) => {
         let found = false;
-        const nextIntervals = prev.intervals.map((iv) => {
-          if (iv.intervalId !== input.intervalId) return iv;
+        const intervals = prev.intervals.map((item) => {
+          if (item.intervalId !== input.intervalId) return item;
           found = true;
-          if (iv.status !== "ACTIVE") {
-            throw new Error("Only ACTIVE intervals can be edited.");
+          if (item.status !== "ACTIVE") {
+            throw new Error("Only active portfolio intervals can be updated.");
           }
           return {
-            ...iv,
-            addedAt: input.addedAt.trim(),
-            strategyParams: params,
+            ...item,
+            addedAt,
+            strategyParams: normalized,
             updatedAt: nowIso,
           };
         });
         if (!found) {
-          throw new Error("Selected portfolio interval was not found.");
+          throw new Error("Portfolio interval not found.");
         }
         return {
           ...prev,
           schemaVersion: 1,
           updatedAt: nowIso,
-          intervals: nextIntervals,
+          intervals,
         };
       });
     },
@@ -542,36 +508,41 @@ export function usePortfolioSync(
   );
 
   const closeActiveInterval = useCallback(
-    (input: {
+    async (input: {
       intervalId: string;
       removedAt: string;
       exitPriceOverride: number | null;
-    }) => {
+    }): Promise<PortfolioMutationResult> => {
+      const removedAt = input.removedAt.trim();
       const nowIso = new Date().toISOString();
+
       return enqueueMutation((prev) => {
         let found = false;
-        const nextIntervals = prev.intervals.map((iv) => {
-          if (iv.intervalId !== input.intervalId) return iv;
+        const intervals = prev.intervals.map((item) => {
+          if (item.intervalId !== input.intervalId) return item;
           found = true;
-          if (iv.status !== "ACTIVE") {
-            throw new Error("Interval is already closed.");
+          if (item.status !== "ACTIVE") {
+            throw new Error("Portfolio interval is already closed.");
+          }
+          if (removedAt <= item.addedAt) {
+            throw new Error("Close date must be after the entry date.");
           }
           return {
-            ...iv,
+            ...item,
             status: "CLOSED" as const,
-            removedAt: input.removedAt.trim(),
+            removedAt,
             exitPriceOverride: input.exitPriceOverride,
             updatedAt: nowIso,
           };
         });
         if (!found) {
-          throw new Error("Selected portfolio interval was not found.");
+          throw new Error("Portfolio interval not found.");
         }
         return {
           ...prev,
           schemaVersion: 1,
           updatedAt: nowIso,
-          intervals: nextIntervals,
+          intervals,
         };
       });
     },
@@ -579,28 +550,20 @@ export function usePortfolioSync(
   );
 
   const deleteInterval = useCallback(
-    (intervalId: string) => {
+    async (intervalId: string): Promise<PortfolioMutationResult> => {
       const nowIso = new Date().toISOString();
-      return enqueueMutation((prev) => {
-        const nextIntervals = prev.intervals.filter(
-          (iv) => iv.intervalId !== intervalId
-        );
-        if (nextIntervals.length === prev.intervals.length) {
-          throw new Error("Selected portfolio interval was not found.");
-        }
-        return {
-          ...prev,
-          schemaVersion: 1,
-          updatedAt: nowIso,
-          intervals: nextIntervals,
-        };
-      });
+      return enqueueMutation((prev) => ({
+        ...prev,
+        schemaVersion: 1,
+        updatedAt: nowIso,
+        intervals: prev.intervals.filter((item) => item.intervalId !== intervalId),
+      }));
     },
     [enqueueMutation]
   );
 
   const restoreDocument = useCallback(
-    (nextDocument: PortfolioDocument) => {
+    async (nextDocument: PortfolioDocument): Promise<PortfolioMutationResult> => {
       const nowIso = new Date().toISOString();
       return enqueueMutation(
         () => ({
@@ -636,25 +599,7 @@ export function usePortfolioSync(
                 : {}),
             }))
           : undefined;
-      if (!keyRef.current) {
-        const nextDoc: PortfolioDocument = {
-          ...docRef.current,
-          schemaVersion: 1,
-          updatedAt: nowIso,
-          ...(input.pinnedSymbols !== undefined
-            ? { pinnedSymbols: [...input.pinnedSymbols] }
-            : {}),
-          ...(input.customInstruments !== undefined
-            ? { customInstruments: [...input.customInstruments] }
-            : {}),
-          ...(clonedWatchlists !== undefined
-            ? { watchlists: clonedWatchlists }
-            : {}),
-        };
-        docRef.current = nextDoc;
-        setDocument(nextDoc);
-        return { ok: true };
-      }
+
       return enqueueMutation(
         (prev) => ({
           ...prev,
@@ -676,113 +621,14 @@ export function usePortfolioSync(
     [enqueueMutation]
   );
 
-  const connectExistingKey = useCallback(
-    async (
-      rawKey: string
-    ): Promise<{ ok: boolean; isEmpty?: boolean; error?: string }> => {
-      const trimmed = rawKey.trim();
-      if (!isValidPortfolioKey(trimmed)) {
-        return {
-          ok: false,
-          error:
-            "Key must be 32-128 URL-safe characters ([A-Za-z0-9_-]) with at least 8 unique characters.",
-        };
-      }
-
-      const seq = abortAndBumpReadSeq();
-      const controller = new AbortController();
-      activeReadAbortRef.current = controller;
-
-      setSyncStatus("loading");
-      setSyncError(null);
-      try {
-        const envelope = await fetchPortfolio(trimmed, controller.signal);
-        if (
-          !mountedRef.current ||
-          controller.signal.aborted ||
-          readSeqRef.current !== seq
-        ) {
-          return { ok: false };
-        }
-        activeReadAbortRef.current = null;
-        safeWriteStoredKey(trimmed);
-        keyRef.current = trimmed;
-        docRef.current = envelope.portfolio;
-        versionRef.current = envelope.version;
-        setPortfolioKey(trimmed);
-        setDocument(envelope.portfolio);
-        setVersion(envelope.version);
-        setConflictState(null);
-        setLastSyncOrigin("load");
-        setSyncStatus("synced");
-        setSyncError(null);
-        return { ok: true, isEmpty: envelope.portfolio.intervals.length === 0 };
-      } catch (err) {
-        if (
-          (err instanceof DOMException && err.name === "AbortError") ||
-          controller.signal.aborted ||
-          readSeqRef.current !== seq
-        ) {
-          return { ok: false };
-        }
-        activeReadAbortRef.current = null;
-        if (err instanceof ApiError && err.status === 404) {
-          if (!mountedRef.current) return { ok: false };
-          safeWriteStoredKey(trimmed);
-          const empty = createEmptyPortfolioDocument();
-          keyRef.current = trimmed;
-          docRef.current = empty;
-          versionRef.current = "0";
-          setPortfolioKey(trimmed);
-          setDocument(empty);
-          setVersion("0");
-          setConflictState(null);
-          setLastSyncOrigin("load");
-          setSyncStatus("synced");
-          setSyncError(null);
-          return { ok: true, isEmpty: true };
-        }
-        const message =
-          err instanceof Error
-            ? err.message
-            : "Could not verify workspace key with server.";
-        if (mountedRef.current) {
-          setSyncStatus(keyRef.current ? "error" : "local_only");
-          setSyncError(message);
-        }
-        return { ok: false, error: message };
-      }
-    },
-    [abortAndBumpReadSeq]
-  );
-
-  const disconnectDevice = useCallback(() => {
-    abortAndBumpReadSeq();
-    safeRemoveStoredKey();
-    const empty = createEmptyPortfolioDocument();
-    keyRef.current = null;
-    docRef.current = empty;
-    versionRef.current = "0";
-    setPortfolioKey(null);
-    setDocument(empty);
-    setVersion("0");
-    setConflictState(null);
-    setLastSyncOrigin("none");
-    setSyncStatus("local_only");
-    setSyncError(null);
-  }, [abortAndBumpReadSeq]);
-
   const resolveConflictReloadLatest = useCallback(async (): Promise<PortfolioMutationResult> => {
-    const activeKey = keyRef.current;
-    if (!activeKey) return { ok: false, error: "No active workspace key." };
     setConflictState(null);
-    return loadForKey(activeKey);
-  }, [loadForKey]);
+    return loadAccountPortfolio(null);
+  }, [loadAccountPortfolio]);
 
   const resolveConflictOverwrite = useCallback(async (): Promise<PortfolioMutationResult> => {
-    const activeKey = keyRef.current;
     const conflict = conflictRef.current;
-    if (!activeKey || !conflict) {
+    if (!conflict) {
       return { ok: false, error: "No active conflict to overwrite." };
     }
     const seq = abortAndBumpReadSeq();
@@ -794,7 +640,7 @@ export function usePortfolioSync(
     try {
       let latestVersion = versionRef.current;
       try {
-        const latest = await fetchPortfolio(activeKey, controller.signal);
+        const latest = await fetchPortfolio(controller.signal);
         latestVersion = latest.version;
       } catch (fetchErr) {
         if (fetchErr instanceof ApiError && fetchErr.status === 404) {
@@ -814,12 +660,7 @@ export function usePortfolioSync(
         ...conflict.pendingDocument,
         updatedAt: new Date().toISOString(),
       };
-      const saved = await savePortfolio(
-        activeKey,
-        nextDoc,
-        latestVersion,
-        controller.signal
-      );
+      const saved = await savePortfolio(nextDoc, latestVersion, controller.signal);
       if (
         !mountedRef.current ||
         controller.signal.aborted ||
@@ -856,20 +697,10 @@ export function usePortfolioSync(
     }
   }, [abortAndBumpReadSeq]);
 
-  const buildPairLink = useCallback((): string | null => {
-    const key = keyRef.current;
-    if (!key) return null;
-    const origin =
-      typeof window !== "undefined" && window.location?.origin
-        ? window.location.origin
-        : "";
-    return `${origin}/?view=portfolio&pair=${encodeURIComponent(key)}`;
-  }, []);
-
   const clearError = useCallback(() => {
     setSyncError(null);
     if (syncStatus === "error") {
-      setSyncStatus(keyRef.current ? "synced" : "local_only");
+      setSyncStatus("synced");
     }
   }, [syncStatus]);
 
@@ -879,7 +710,6 @@ export function usePortfolioSync(
 
   return useMemo(
     () => ({
-      portfolioKey,
       document,
       version,
       syncStatus,
@@ -896,14 +726,10 @@ export function usePortfolioSync(
       deleteInterval,
       restoreDocument,
       updateWorkspacePrefs,
-      connectExistingKey,
-      disconnectDevice,
       resolveConflictReloadLatest,
       resolveConflictOverwrite,
-      buildPairLink,
     }),
     [
-      portfolioKey,
       document,
       version,
       syncStatus,
@@ -920,11 +746,8 @@ export function usePortfolioSync(
       deleteInterval,
       restoreDocument,
       updateWorkspacePrefs,
-      connectExistingKey,
-      disconnectDevice,
       resolveConflictReloadLatest,
       resolveConflictOverwrite,
-      buildPairLink,
     ]
   );
 }

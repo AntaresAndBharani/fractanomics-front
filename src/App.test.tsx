@@ -4,6 +4,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { Candle, CandlesResponse, Interval, MarketsResponse } from "./types/market";
 
+vi.mock("./hooks/useAuth", () => ({
+  useAuth: () => ({
+    status: "authenticated",
+    user: {
+      user_id: "usr_test_frcttrdr",
+      username: "frcttrdr",
+      email: "fractanomics@gmail.com",
+      session_expires_at: "2026-12-29T12:00:00Z",
+      remember_me: true,
+    },
+    error: null,
+    sessionExpired: false,
+    retryCheck: vi.fn(),
+    signIn: vi.fn(),
+    signOut: vi.fn().mockResolvedValue(undefined),
+    signOutAll: vi.fn().mockResolvedValue(undefined),
+    changePassword: vi.fn(),
+    clearLocalSession: vi.fn(),
+    clearSessionExpired: vi.fn(),
+  }),
+  clearUserLocalCaches: vi.fn(),
+}));
+
 const {
   mockCreateChart,
   mockSeries,
@@ -1297,10 +1320,13 @@ describe("App Trading Terminal", () => {
       expect(screen.getByTestId("watchlist-item-US500")).toBeInTheDocument();
     });
 
-    // Zero GET /api/v1/portfolio call before user adds any holding
-    expect(
-      fetchMock.mock.calls.some(([u]) => String(u).includes("/api/v1/portfolio"))
-    ).toBe(false);
+    // Authenticated mount loads account-owned portfolio without creating a local pairing key
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([u]) => String(u).includes("/api/v1/portfolio"))
+      ).toBe(true);
+    });
+    expect(window.localStorage.getItem("fractanomics.portfolio.key")).toBeNull();
 
     // Click Portfolio summary card -> ?view=portfolio
     await user.click(screen.getByTestId("portfolio-summary-card"));
@@ -1320,7 +1346,7 @@ describe("App Trading Terminal", () => {
       expect(screen.getByTestId("watchlist-portfolio-US500")).toBeInTheDocument();
     });
     expect(screen.getByTestId("portfolio-performance-chart")).toBeInTheDocument();
-    expect(window.localStorage.getItem("fractanomics.portfolio.key")).toBeTruthy();
+    expect(window.localStorage.getItem("fractanomics.portfolio.key")).toBeNull();
 
     // Alt+P switches cleanly back to Asset Chart view
     await user.keyboard("{Alt>}p{/Alt}");

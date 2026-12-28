@@ -107,7 +107,7 @@ describe("API client", () => {
     });
   });
 
-  it("loads and saves portfolio envelopes with X-Portfolio-Key and If-Match CAS headers", async () => {
+  it("loads and saves account-owned portfolio envelopes with If-Match CAS headers", async () => {
     const wireDoc = {
       schema_version: 1,
       updated_at: "2026-12-16T00:00:00Z",
@@ -141,15 +141,14 @@ describe("API client", () => {
     );
     vi.stubGlobal("fetch", getMock);
 
-    const key = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
-    const loaded = await fetchPortfolio(key);
+    const loaded = await fetchPortfolio();
     expect(loaded.version).toBe("12");
     expect(loaded.portfolio.intervals[0].intervalId).toBe("iv-us500-1");
     expect(getMock).toHaveBeenCalledWith(
       "/api/v1/portfolio",
       expect.objectContaining({
         method: "GET",
-        headers: expect.objectContaining({ "X-Portfolio-Key": key }),
+        credentials: "same-origin",
       })
     );
 
@@ -162,14 +161,14 @@ describe("API client", () => {
     vi.stubGlobal("fetch", putMock);
 
     const domainDoc: PortfolioDocument = loaded.portfolio;
-    const saved = await savePortfolio(key, domainDoc, "12");
+    const saved = await savePortfolio(domainDoc, "12");
     expect(saved.version).toBe("13");
     expect(putMock).toHaveBeenCalledWith(
       "/api/v1/portfolio",
       expect.objectContaining({
         method: "PUT",
+        credentials: "same-origin",
         headers: expect.objectContaining({
-          "X-Portfolio-Key": key,
           "If-Match": '"12"',
         }),
       })
