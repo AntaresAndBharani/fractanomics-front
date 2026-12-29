@@ -11,8 +11,8 @@ import type { AuthUser } from "./api/client";
 
 const TEST_USER: AuthUser = {
   user_id: "usr_1",
-  username: "frcttrdr",
-  email: "fractanomics@gmail.com",
+  username: "testuser",
+  email: "testuser@example.com",
   session_expires_at: "2026-12-29T12:00:00Z",
   remember_me: true,
 };
@@ -90,7 +90,7 @@ describe("auth screens & account menu", () => {
     expect(screen.getByText(/Password updated/i)).toBeInTheDocument();
     expect(screen.getByText("/entries")).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Username"), "frcttrdr");
+    await user.type(screen.getByLabelText("Username"), "testuser");
     const pwdInput = screen.getByLabelText("Password");
     await user.type(pwdInput, "StrongPass123");
     expect(pwdInput).toHaveAttribute("type", "password");
@@ -103,8 +103,24 @@ describe("auth screens & account menu", () => {
 
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() =>
-      expect(onSignIn).toHaveBeenLastCalledWith("frcttrdr", "StrongPass123", true)
+      expect(onSignIn).toHaveBeenLastCalledWith("testuser", "StrongPass123", true)
     );
+  });
+
+  it("ForgotPasswordView uses a generic placeholder with no hardcoded identifiers", () => {
+    render(
+      <ForgotPasswordView
+        theme="dark"
+        onToggleTheme={vi.fn()}
+        onBackToLogin={vi.fn()}
+      />
+    );
+
+    const input = screen.getByLabelText("Username or email") as HTMLInputElement;
+    expect(input.placeholder).toBe("Enter your username or email");
+    expect(input.value).toBe("");
+    const leaked = new RegExp(["frct" + "trdr", "fractanomics@" + "gmail\\.com"].join("|"), "i");
+    expect(document.body.innerHTML).not.toMatch(leaked);
   });
 
   it("ForgotPasswordView submits identifier and renders non-enumerating confirmation", async () => {
@@ -124,7 +140,7 @@ describe("auth screens & account menu", () => {
       />
     );
 
-    await user.type(screen.getByLabelText("Username or email"), "frcttrdr");
+    await user.type(screen.getByLabelText("Username or email"), "testuser");
     await user.click(screen.getByRole("button", { name: "Send reset link" }));
     await waitFor(() => expect(screen.getByText(/Reset link requested/i)).toBeInTheDocument());
   });
@@ -191,7 +207,7 @@ describe("auth screens & account menu", () => {
     );
 
     await user.click(screen.getByTestId("account-menu-trigger"));
-    expect(screen.getByText("fractanomics@gmail.com")).toBeInTheDocument();
+    expect(screen.getByText("testuser@example.com")).toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: "Change password" }));
     expect(onOpenChangePassword).toHaveBeenCalledTimes(1);
 

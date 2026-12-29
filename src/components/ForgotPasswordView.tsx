@@ -114,7 +114,7 @@ export function ForgotPasswordView({
             type="text"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
-            placeholder="frcttrdr or you@example.com"
+            placeholder="Enter your username or email"
             autoComplete="username"
             autoCapitalize="none"
             autoCorrect="off"
