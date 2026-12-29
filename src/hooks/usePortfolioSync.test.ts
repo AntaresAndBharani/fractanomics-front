@@ -72,7 +72,7 @@ describe("usePortfolioSync (account-owned)", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() =>
-      usePortfolioSync({ accountUsername: "frcttrdr" })
+      usePortfolioSync({ accountUsername: "testuser" })
     );
 
     await waitFor(() => expect(result.current.syncStatus).toBe("synced"));
@@ -124,11 +124,11 @@ describe("usePortfolioSync (account-owned)", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() =>
-      usePortfolioSync({ accountUsername: "frcttrdr" })
+      usePortfolioSync({ accountUsername: "testuser" })
     );
 
     await waitFor(() => expect(result.current.version).toBe("5"));
-    expect(result.current.pairNotice).toContain("frcttrdr");
+    expect(result.current.pairNotice).toContain("testuser");
     expect(window.localStorage.getItem(PORTFOLIO_KEY_STORAGE_KEY)).toBeNull();
   });
 
@@ -150,7 +150,7 @@ describe("usePortfolioSync (account-owned)", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() =>
-      usePortfolioSync({ accountUsername: "frcttrdr" })
+      usePortfolioSync({ accountUsername: "testuser" })
     );
 
     await waitFor(() => expect(result.current.version).toBe("9"));

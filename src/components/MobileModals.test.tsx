@@ -145,8 +145,8 @@ describe("PR 4 Standardized Mobile Modals & Drawers", () => {
         onClose={vi.fn()}
         onChangePassword={vi.fn().mockResolvedValue({
           user_id: "usr_1",
-          username: "frcttrdr",
-          email: "fractanomics@gmail.com",
+          username: "testuser",
+          email: "testuser@example.com",
           session_expires_at: "2026-12-29T00:00:00Z",
           remember_me: false,
         })}

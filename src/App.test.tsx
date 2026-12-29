@@ -8,9 +8,9 @@ vi.mock("./hooks/useAuth", () => ({
   useAuth: () => ({
     status: "authenticated",
     user: {
-      user_id: "usr_test_frcttrdr",
-      username: "frcttrdr",
-      email: "fractanomics@gmail.com",
+      user_id: "usr_test_user",
+      username: "testuser",
+      email: "testuser@example.com",
       session_expires_at: "2026-12-29T12:00:00Z",
       remember_me: true,
     },
