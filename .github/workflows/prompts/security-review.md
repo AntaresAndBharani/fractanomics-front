@@ -7,15 +7,16 @@ Inspect the codebase systematically across all of these surfaces:
 
 1. **React 19 / TypeScript Frontend (`src/`)**
    - XSS vectors (`dangerouslySetInnerHTML`, unsafe DOM APIs, unvalidated `href`/`src` URLs allowing `javascript:` or `data:` URIs).
-   - URL query parameter sanitization and validation (`?sd=`, `?pair=`, `?view=`, symbol/strategy params) to prevent open redirects or state corruption.
+   - URL query parameter sanitization and validation (`?sd=`, `?view=`, symbol/strategy params, and the password-reset `?token=` and `returnTo` redirect target handled by `ResetPasswordView` / `LoginView`) to prevent open redirects or state corruption.
    - CSV formula injection in exporters (`buildStrategyCsv`, `buildBuyHoldProfitCsv`, or any other CSV generator).
    - Prototype pollution or unsafe JSON deserialization in portfolio backup/restore imports and `localStorage` parsing.
    - Error handling and state boundaries that could leak internal details.
-2. **Capability Key & Privacy Hygiene (`src/api/`, `src/hooks/`, `src/utils/`)**
-   - Safe handling of `X-Portfolio-Key` and `?pair=` capability tokens (avoiding leaking keys to console logs, third-party endpoints, or cross-origin referrers).
+2. **Session Auth, Credentials & Privacy Hygiene (`src/api/`, `src/hooks/useAuth.ts`, `src/components/{LoginView,ForgotPasswordView,ResetPasswordView,AccountMenu,ChangePasswordModal}.tsx`, `src/utils/`)**
+   - Cookie-session auth with CSRF handling and open-redirect-safe `returnTo`; reset tokens must be read from the URL once and scrubbed from history, never logged or sent to third parties.
+   - Legacy `X-Portfolio-Key` / `?pair=` capability tokens (only for the one-time import path) must not leak to console logs, third-party endpoints, or cross-origin referrers.
    - Zero hardcoded secrets, API keys, tokens, or machine-specific paths anywhere in the repo.
 3. **Nginx Reverse Proxy & Container Hardening (`nginx/`, `Dockerfile`)**
-   - Security response headers in `nginx/default.conf.template` (`Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options` / `frame-ancestors`, `Referrer-Policy`, `Permissions-Policy`).
+   - Security response headers in `nginx/security-headers.conf` included by `nginx/default.conf.template` (`Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options` / `frame-ancestors`, `Referrer-Policy`, `Permissions-Policy`).
    - `/api/*` reverse-proxy path normalization, header forwarding safety, and protection against open proxy / CRLF / smuggling issues.
    - Shell quoting and injection safety in `nginx/15-fractanomics.envsh`.
    - Unprivileged non-root container hygiene in `Dockerfile`.
@@ -25,6 +26,10 @@ Inspect the codebase systematically across all of these surfaces:
 5. **CI/CD Workflows (`.github/workflows/`)**
    - GitHub Actions expression/script injection (untrusted `${{ github.event.* }}` or `${{ inputs.* }}` interpolated directly into `run:` shell blocks).
    - Least-privilege `permissions:` blocks and SHA-256 Git compliance (`actions/checkout@v7`, `actions/setup-node@v7`).
+
+## Vendored Plugin Guidance
+- The vendored `security-guidance` plugin (`.claude/plugins/`) may inject pattern-rule reminders after edits; treat them as hints, never as a substitute for confirming exploitability. Project guidance lives in `.claude/claude-security-guidance.md` and `CLAUDE.md`.
+- Do not modify anything under `.claude/plugins/` (vendored, checksum-verified by `python3 .github/workflows/scripts/sync_claude_plugins.py --check`); report issues there as `manual_action_required`.
 
 ## Severity Classification Rubric (CVSS-Aligned)
 Classify **only real, confirmed** vulnerabilities (no speculative noise, no severity inflation):

@@ -45,11 +45,15 @@ All remediation PRs and tracking issues also carry `security` (`#B60205`) and `a
 
 ## Frontend Audit Scope (`fractanomics-front`)
 
-- React 19 / TypeScript XSS vectors (`dangerouslySetInnerHTML`, unsafe DOM/URLs), query parameter sanitization (`?sd=`, `?pair=`, `?view=`), CSV formula injection (`buildStrategyCsv`, `buildBuyHoldProfitCsv`), prototype pollution / JSON import safety, and `localStorage` parsing.
-- Capability key (`X-Portfolio-Key` / `?pair=`) privacy hygiene and secret scanning.
+- React 19 / TypeScript XSS vectors (`dangerouslySetInnerHTML`, unsafe DOM/URLs), query parameter sanitization (`?sd=`, `?view=`, reset `?token=`, `returnTo`), CSV formula injection (`buildStrategyCsv`, `buildBuyHoldProfitCsv`), prototype pollution / JSON import safety, and `localStorage` parsing.
+- Session-auth UI hygiene (login/reset flows, redirect targets, token scrubbing), legacy capability key (`X-Portfolio-Key` / `?pair=`) import-only privacy hygiene, and secret scanning.
 - Nginx reverse-proxy headers (`CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), `/api/*` proxy traversal/header hardening, `nginx/15-fractanomics.envsh` shell safety, and unprivileged container hygiene.
 - `package.json` / `package-lock.json` dependency CVEs (`npm audit --json` + safe non-breaking fixes).
 - `.github/workflows/` expression injection, least-privilege permissions, and SHA-256 actions compliance.
+
+## Vendored Claude Plugins
+
+The run loads `security-guidance@fractanomics-official-plugins` from the vendored marketplace at `.claude/plugins/` (pinned upstream SHA, SHA-256 manifest verified by `python3 .github/workflows/scripts/sync_claude_plugins.py --check`). Only its deterministic pattern rules are enabled (`ENABLE_PATTERN_RULES=1`, `ENABLE_STOP_REVIEW=0`, `ENABLE_COMMIT_REVIEW=0`). Project guidance is in `.claude/claude-security-guidance.md`. Plugins are refreshed weekly by `update-claude-plugins.yml`. `GH_TOKEN` is scoped to the publish step only (not exposed to `npm ci` or Claude).
 
 ## Required Secrets & Permissions
 
