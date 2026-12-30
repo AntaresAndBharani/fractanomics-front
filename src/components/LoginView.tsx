@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { AlertCircle, Check, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2 } from "lucide-react";
 import { ApiError, type AuthUser } from "../api/client";
 import type { ThemeMode } from "../types/market";
 import { AuthLayout } from "./AuthLayout";
@@ -9,9 +9,8 @@ interface LoginViewProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   returnTo: string;
-  notice?: "reset" | "expired" | null;
+  notice?: "expired" | null;
   onSignIn: (username: string, password: string, rememberMe: boolean) => Promise<AuthUser>;
-  onNavigateForgot: () => void;
 }
 
 export function LoginView({
@@ -20,7 +19,6 @@ export function LoginView({
   returnTo,
   notice,
   onSignIn,
-  onNavigateForgot,
 }: LoginViewProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -56,16 +54,6 @@ export function LoginView({
       title="Sign in to Fractanomics"
       subtitle="Enter your portal credentials to access market charts, strategy tools, and your synced portfolio."
     >
-      {notice === "reset" && !error && (
-        <div
-          role="status"
-          className="flex items-start gap-2 rounded-lg border border-emerald-500/60 bg-emerald-50 dark:bg-emerald-950/30 px-3 py-2.5 text-xs text-emerald-800 dark:text-emerald-300"
-        >
-          <Check className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>Password updated. Sign in with your new password.</span>
-        </div>
-      )}
-
       {notice === "expired" && !error && (
         <div
           role="alert"
@@ -131,13 +119,6 @@ export function LoginView({
             />
             <span>Keep me signed in (30 days)</span>
           </label>
-          <button
-            type="button"
-            onClick={onNavigateForgot}
-            className="font-medium text-blue-600 dark:text-blue-400 hover:underline"
-          >
-            Forgot your password?
-          </button>
         </div>
 
         <button

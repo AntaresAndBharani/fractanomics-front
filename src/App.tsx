@@ -12,7 +12,6 @@ import {
 import { ChartToolbar } from "./components/ChartToolbar";
 import { CohortCrosshairCard } from "./components/CohortCrosshairCard";
 import { ComparatorView } from "./components/ComparatorView";
-import { ForgotPasswordView } from "./components/ForgotPasswordView";
 import { RecentEntriesView } from "./components/RecentEntriesView";
 import { useRecentEntries } from "./hooks/useRecentEntries";
 import { Header } from "./components/Header";
@@ -27,7 +26,6 @@ import { MobileWatchlistSheet } from "./components/MobileWatchlistSheet";
 import { OhlcLegend } from "./components/OhlcLegend";
 import { PortfolioMembershipDialog } from "./components/PortfolioMembershipDialog";
 import { PortfolioWorkspaceView } from "./components/PortfolioWorkspaceView";
-import { ResetPasswordView } from "./components/ResetPasswordView";
 import { StrategyPanel } from "./components/StrategyPanel";
 import { StrategyToolbarControl } from "./components/StrategyToolbarControl";
 import {
@@ -2594,12 +2592,8 @@ export function App() {
   }, [authRoute, pathname, search, searchParams]);
 
   const rawNotice = searchParams.get("notice");
-  const loginNotice: "reset" | "expired" | null =
-    rawNotice === "reset"
-      ? "reset"
-      : auth.sessionExpired || rawNotice === "expired"
-        ? "expired"
-        : null;
+  const loginNotice: "expired" | null =
+    auth.sessionExpired || rawNotice === "expired" ? "expired" : null;
 
   useEffect(() => {
     if (auth.status === "unauthenticated" && authRoute === null) {
@@ -2608,30 +2602,10 @@ export function App() {
         auth.sessionExpired ? "expired" : null
       );
       navigate(target, true);
-    } else if (
-      auth.status === "authenticated" &&
-      (authRoute === "login" || authRoute === "forgot-password")
-    ) {
+    } else if (auth.status === "authenticated" && authRoute === "login") {
       navigate(returnTo, true);
     }
   }, [auth.status, auth.sessionExpired, authRoute, navigate, returnTo]);
-
-  // Allow password reset link to render directly even if an old cookie existed.
-  if (authRoute === "reset-password") {
-    return (
-      <ResetPasswordView
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        initialToken={searchParams.get("token") ?? ""}
-        onResetSuccess={() => {
-          auth.clearLocalSession();
-          navigate(buildLoginHref(null, "reset"), true);
-        }}
-        onRequestNewLink={() => navigate("/forgot-password")}
-        onBackToLogin={() => navigate("/login")}
-      />
-    );
-  }
 
   if (auth.status === "checking") {
     return (
@@ -2679,16 +2653,6 @@ export function App() {
   }
 
   if (auth.status !== "authenticated" || !auth.user) {
-    if (authRoute === "forgot-password") {
-      return (
-        <ForgotPasswordView
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          onBackToLogin={() => navigate("/login")}
-        />
-      );
-    }
-
     return (
       <LoginView
         theme={theme}
@@ -2700,7 +2664,6 @@ export function App() {
           navigate(returnTo, true);
           return signedIn;
         }}
-        onNavigateForgot={() => navigate("/forgot-password")}
       />
     );
   }
