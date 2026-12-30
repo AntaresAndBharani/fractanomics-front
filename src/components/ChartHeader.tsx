@@ -23,6 +23,8 @@ interface ChartHeaderProps {
   onViewStocks?: () => void;
   memberIndices?: readonly string[];
   onSelectIndex?: (indexSymbol: string) => void;
+  ibkrQuantity?: number | null;
+  onOpenIbkr?: () => void;
 }
 
 export function ChartHeader({
@@ -41,6 +43,8 @@ export function ChartHeader({
   onViewStocks,
   memberIndices,
   onSelectIndex,
+  ibkrQuantity,
+  onOpenIbkr,
 }: ChartHeaderProps) {
   const { highRange, lowRange, historySpan } = useMemo(() => {
     let hi: number | null = null;
@@ -157,6 +161,17 @@ export function ChartHeader({
                 )
               )}
             </div>
+          )}
+          {ibkrQuantity != null && ibkrQuantity !== 0 && (
+            <button
+              type="button"
+              data-testid="chart-header-ibkr-badge"
+              onClick={onOpenIbkr}
+              title={`Held in IBKR (${ibkrQuantity} units) — open IBKR Account`}
+              className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border border-indigo-500/50 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 transition-colors"
+            >
+              IBKR • {Number.isInteger(ibkrQuantity) ? ibkrQuantity : ibkrQuantity.toFixed(2)}
+            </button>
           )}
           {isStale && (
             <span className="px-2 py-0.5 rounded text-xs font-medium border border-amber-500 text-amber-600 dark:text-amber-400">

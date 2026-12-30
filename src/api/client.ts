@@ -18,6 +18,12 @@ import type {
   MarketsResponse,
 } from "../types/market";
 import type {
+  IbkrConnectionStatus,
+  IbkrConnectionUpsertPayload,
+  IbkrSnapshotDocument,
+  IbkrSyncResponse,
+} from "../types/ibkr";
+import type {
   PortfolioDocument,
   PortfolioEnvelope,
   PortfolioEnvelopeResponseWire,
@@ -604,3 +610,109 @@ export async function streamRecentEntries(
     reader.releaseLock();
   }
 }
+
+export async function fetchIbkrStatus(
+  signal?: AbortSignal
+): Promise<IbkrConnectionStatus> {
+  const response = await fetch("/api/v1/ibkr/status", {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as IbkrConnectionStatus;
+}
+
+export async function fetchIbkrSnapshot(
+  signal?: AbortSignal
+): Promise<IbkrSnapshotDocument | null> {
+  const response = await fetch("/api/v1/ibkr/snapshot", {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    signal,
+  });
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as IbkrSnapshotDocument;
+}
+
+export async function saveIbkrConnection(
+  payload: IbkrConnectionUpsertPayload,
+  signal?: AbortSignal
+): Promise<IbkrConnectionStatus | IbkrSyncResponse> {
+  const response = await fetch("/api/v1/ibkr/connection", {
+    method: "PUT",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    credentials: "same-origin",
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as IbkrConnectionStatus | IbkrSyncResponse;
+}
+
+export async function deleteIbkrConnection(
+  deleteSnapshot = false,
+  signal?: AbortSignal
+): Promise<IbkrConnectionStatus> {
+  const qs = deleteSnapshot ? "?delete_snapshot=true" : "";
+  const response = await fetch(`/api/v1/ibkr/connection${qs}`, {
+    method: "DELETE",
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as IbkrConnectionStatus;
+}
+
+export async function syncIbkrAccount(
+  signal?: AbortSignal
+): Promise<IbkrSyncResponse> {
+  const response = await fetch("/api/v1/ibkr/sync", {
+    method: "POST",
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as IbkrSyncResponse;
+}
+
+export async function importIbkrXml(
+  xmlBody: string | File,
+  signal?: AbortSignal
+): Promise<IbkrSyncResponse> {
+  const response = await fetch("/api/v1/ibkr/import-xml", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/xml",
+    },
+    credentials: "same-origin",
+    body: xmlBody,
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as IbkrSyncResponse;
+}
+

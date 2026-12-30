@@ -1,0 +1,297 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { IbkrAccountView } from "./IbkrAccountView";
+import type { UseIbkrAccountResult } from "../hooks/useIbkrAccount";
+import type { IbkrSnapshotDocument } from "../types/ibkr";
+
+vi.mock("./IbkrNavChart", () => ({
+  IbkrNavChart: ({ baseCurrency }: { baseCurrency: string }) => (
+    <div data-testid="ibkr-nav-chart-stub">NAV Chart ({baseCurrency})</div>
+  ),
+}));
+
+const SAMPLE_SNAPSHOT: IbkrSnapshotDocument = {
+  schema_version: 1,
+  synced_at: "2026-12-30T17:40:00Z",
+  source: "flex_api",
+  statement_from: "2026-01-01",
+  statement_to: "2026-12-29",
+  resolved_instruments: [],
+  accounts: [
+    {
+      summary: {
+        account_id: "U10924821",
+        account_alias: "Main",
+        base_currency: "EUR",
+        report_date: "2026-12-29",
+        nav_base: 10000,
+        invested_base: 6000,
+        cash_base: 4000,
+        unrealized_pnl_base: 1000,
+        unrealized_pnl_pct: 20,
+        realized_pnl_base: 500,
+        mapped_positions_count: 1,
+        unmapped_positions_count: 1,
+      },
+      positions: [
+        {
+          account_id: "U10924821",
+          ibkr_symbol: "NVDA",
+          portal_symbol: "NVDA",
+          mapped: true,
+          description: "NVIDIA CORP",
+          asset_category: "STK",
+          listing_exchange: "NASDAQ",
+          isin: "US67066G1040",
+          conid: "4815747",
+          currency: "USD",
+          quantity: 10,
+          multiplier: 1,
+          avg_cost: 100,
+          eod_price: 140,
+          position_value_native: 1400,
+          position_value_base: 1260,
+          cost_basis_base: 900,
+          unrealized_pnl_base: 360,
+          unrealized_pnl_pct: 40,
+          fx_rate_to_base: 0.9,
+          report_date: "2026-12-29",
+        },
+        {
+          account_id: "U10924821",
+          ibkr_symbol: "SPX C6000",
+          portal_symbol: null,
+          mapped: false,
+          description: "SPX Call",
+          asset_category: "OPT",
+          listing_exchange: "CBOE",
+          isin: "",
+          conid: "99999",
+          currency: "USD",
+          quantity: 1,
+          multiplier: 100,
+          avg_cost: 10,
+          eod_price: 15,
+          position_value_native: 1500,
+          position_value_base: 1350,
+          cost_basis_base: 900,
+          unrealized_pnl_base: 450,
+          unrealized_pnl_pct: 50,
+          fx_rate_to_base: 0.9,
+          report_date: "2026-12-29",
+        },
+      ],
+      trades: [
+        {
+          trade_id: "T1",
+          account_id: "U10924821",
+          trade_date: "2026-12-20",
+          date_time: "2026-12-20 15:30:00",
+          ibkr_symbol: "NVDA",
+          portal_symbol: "NVDA",
+          mapped: true,
+          description: "NVIDIA CORP",
+          asset_category: "STK",
+          side: "BUY",
+          quantity: 10,
+          trade_price: 100,
+          proceeds: -1000,
+          commission: -1,
+          currency: "USD",
+          realized_pnl_base: 0,
+          fx_rate_to_base: 0.9,
+        },
+      ],
+      cash_balances: [
+        {
+          account_id: "U10924821",
+          currency: "EUR",
+          ending_cash: 4000,
+          fx_rate_to_base: 1,
+          base_value: 4000,
+          interest_ytd: 45,
+          dividends_ytd: 120,
+        },
+      ],
+      cash_flows: [
+        {
+          transaction_id: "TX1",
+          account_id: "U10924821",
+          date: "2026-12-15",
+          flow_type: "Dividends",
+          ibkr_symbol: "NVDA",
+          portal_symbol: "NVDA",
+          description: "NVDA Div",
+          currency: "USD",
+          gross_amount: 10,
+          withholding_tax: 0,
+          net_amount_base: 9,
+          fx_rate_to_base: 0.9,
+        },
+      ],
+      nav_history: [],
+    },
+  ],
+};
+
+function makeBaseIbkr(overrides: Partial<UseIbkrAccountResult> = {}): UseIbkrAccountResult {
+  return {
+    status: {
+      connected: false,
+      has_snapshot: false,
+      encryption_configured: true,
+      token_hint: null,
+      query_id: null,
+      token_expires_at: null,
+      token_expiring_soon: false,
+      token_expired: false,
+      last_synced_at: null,
+      last_sync_source: null,
+      last_sync_error: null,
+      last_sync_error_code: null,
+      account_ids: [],
+    },
+    snapshot: null,
+    loading: false,
+    syncing: false,
+    error: null,
+    errorCode: null,
+    liveOverlay: true,
+    maskIds: true,
+    setLiveOverlay: vi.fn(),
+    setMaskIds: vi.fn(),
+    selectedAccountId: null,
+    setSelectedAccountId: vi.fn(),
+    activeValuation: null,
+    ibkrHeldBySymbol: new Map(),
+    ibkrHeldSymbols: [],
+    ibkrVirtualWatchlist: null,
+    ibkrCatalogInstruments: [],
+    reload: vi.fn(async () => {}),
+    saveConnection: vi.fn(async () => ({ ok: true })),
+    disconnect: vi.fn(async () => ({ ok: true })),
+    syncNow: vi.fn(async () => ({ ok: true })),
+    uploadXml: vi.fn(async () => ({ ok: true })),
+    clearError: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe("IbkrAccountView", () => {
+  it("renders onboarding empty state when no snapshot exists", () => {
+    render(
+      <IbkrAccountView
+        theme="dark"
+        ibkr={makeBaseIbkr()}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+    expect(
+      screen.getByText(/Connect your Interactive Brokers account/i)
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("ibkr-open-flex-setup")).toBeInTheDocument();
+    expect(screen.getByTestId("ibkr-open-xml-upload")).toBeInTheDocument();
+  });
+
+  it("renders populated KPIs, switches tabs, toggles live overlay, and inspects chart", () => {
+    const onInspectSymbol = vi.fn();
+    const setLiveOverlay = vi.fn();
+    const acct = SAMPLE_SNAPSHOT.accounts[0];
+    const ibkr = makeBaseIbkr({
+      snapshot: SAMPLE_SNAPSHOT,
+      status: {
+        ...makeBaseIbkr().status,
+        connected: true,
+        has_snapshot: true,
+        token_hint: "••••4821",
+        query_id: "1048291",
+      },
+      selectedAccountId: "U10924821",
+      setLiveOverlay,
+      activeValuation: {
+        account: acct,
+        positions: acct.positions.map((p, idx) => ({
+          ...p,
+          markPrice: p.eod_price,
+          usingLive: idx === 0,
+          displayValueBase: p.position_value_base,
+          displayUnrealizedBase: p.unrealized_pnl_base,
+          displayUnrealizedPct: p.unrealized_pnl_pct,
+          intradayDeltaBase: 0,
+        })),
+        navBase: 10000,
+        investedBase: 6000,
+        cashBase: 4000,
+        unrealizedBase: 1000,
+        unrealizedPct: 20,
+        realizedBase: 500,
+        intradayDeltaBase: 0,
+        liveMappedCount: 1,
+      },
+    });
+
+    render(
+      <IbkrAccountView
+        theme="dark"
+        ibkr={ibkr}
+        onInspectSymbol={onInspectSymbol}
+      />
+    );
+
+    expect(screen.getByText(/U\*\*\*4821/)).toBeInTheDocument();
+    expect(screen.getByText("IBKR-only")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("ibkr-live-toggle"));
+    expect(setLiveOverlay).toHaveBeenCalledWith(false);
+
+    fireEvent.click(screen.getByRole("button", { name: /Chart/i }));
+    expect(onInspectSymbol).toHaveBeenCalledWith("NVDA");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Trades \(1\)/i }));
+    expect(screen.getByText("BUY")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Cash & FX/i }));
+    expect(screen.getByText("EUR")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Dividends & Flows/i }));
+    expect(screen.getByText("Dividends")).toBeInTheDocument();
+  });
+
+  it("renders error banner while preserving cached snapshot", () => {
+    const acct = SAMPLE_SNAPSHOT.accounts[0];
+    const ibkr = makeBaseIbkr({
+      snapshot: SAMPLE_SNAPSHOT,
+      error: "IBKR Flex token is expired.",
+      errorCode: "IBKR_TOKEN_INVALID",
+      activeValuation: {
+        account: acct,
+        positions: acct.positions.map((p) => ({
+          ...p,
+          markPrice: p.eod_price,
+          usingLive: false,
+          displayValueBase: p.position_value_base,
+          displayUnrealizedBase: p.unrealized_pnl_base,
+          displayUnrealizedPct: p.unrealized_pnl_pct,
+          intradayDeltaBase: 0,
+        })),
+        navBase: 10000,
+        investedBase: 6000,
+        cashBase: 4000,
+        unrealizedBase: 1000,
+        unrealizedPct: 20,
+        realizedBase: 500,
+        intradayDeltaBase: 0,
+        liveMappedCount: 0,
+      },
+    });
+    render(
+      <IbkrAccountView
+        theme="light"
+        ibkr={ibkr}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/IBKR_TOKEN_INVALID/i);
+    expect(screen.getByText("NVDA")).toBeInTheDocument();
+  });
+});

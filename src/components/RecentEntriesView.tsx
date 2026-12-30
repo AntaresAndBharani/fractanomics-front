@@ -129,6 +129,7 @@ export interface RecentEntriesViewProps {
   onRetry: () => void;
   watchlists: readonly RecentEntriesWatchlist[];
   defaultWatchlistSymbols: ReadonlySet<string>;
+  ibkrHeldSymbols?: ReadonlySet<string>;
   onToggleWatchlist: (symbol: string) => void;
   onInspectEntry: (symbol: string, strategyId: string) => void;
 }
@@ -210,6 +211,7 @@ export function RecentEntriesView({
   onRetry,
   watchlists,
   defaultWatchlistSymbols,
+  ibkrHeldSymbols,
   onToggleWatchlist,
   onInspectEntry,
 }: RecentEntriesViewProps) {
@@ -975,6 +977,15 @@ export function RecentEntriesView({
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1 min-w-0">
                         <span className="font-semibold truncate">{item.symbol}</span>
+                        {ibkrHeldSymbols?.has(item.symbol) && (
+                          <span
+                            data-testid={`entries-ibkr-${item.symbol}`}
+                            title="Held in IBKR account"
+                            className="px-1 rounded border border-indigo-500/40 bg-indigo-500/10 text-[9px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0"
+                          >
+                            IBKR
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-500 truncate">{item.name}</div>
                       {renderIndexCell(item)}
@@ -1044,7 +1055,18 @@ export function RecentEntriesView({
                   >
                     <td className="px-3 py-2">{renderIndexCell(item)}</td>
                     <td className="px-3 py-2">
-                      <div className="font-semibold">{item.symbol}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold">{item.symbol}</span>
+                        {ibkrHeldSymbols?.has(item.symbol) && (
+                          <span
+                            data-testid={`entries-ibkr-${item.symbol}`}
+                            title="Held in IBKR account"
+                            className="px-1 rounded border border-indigo-500/40 bg-indigo-500/10 text-[9px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0"
+                          >
+                            IBKR
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-500 truncate max-w-[260px]">
                         {item.name}
                       </div>

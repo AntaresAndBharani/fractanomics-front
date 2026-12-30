@@ -1,0 +1,450 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ApiError,
+  deleteIbkrConnection,
+  fetchIbkrSnapshot,
+  fetchIbkrStatus,
+  importIbkrXml,
+  saveIbkrConnection,
+  syncIbkrAccount,
+} from "../api/client";
+import {
+  IBKR_WATCHLIST_ID,
+  IBKR_WATCHLIST_NAME,
+  type IbkrAccountData,
+  type IbkrConnectionStatus,
+  type IbkrConnectionUpsertPayload,
+  type IbkrPosition,
+  type IbkrPositionViewRow,
+  type IbkrSnapshotDocument,
+  type IbkrSyncResponse,
+} from "../types/ibkr";
+import type { InstrumentSummary } from "../types/market";
+import type {
+  CustomPortfolioInstrument,
+  PortfolioWatchlist,
+} from "../types/portfolio";
+
+export const IBKR_LIVE_OVERLAY_KEY = "fractanomics.ibkr.liveOverlay";
+export const IBKR_MASK_IDS_KEY = "fractanomics.ibkr.maskIds";
+
+const DEFAULT_STATUS: IbkrConnectionStatus = {
+  connected: false,
+  has_snapshot: false,
+  encryption_configured: false,
+  token_hint: null,
+  query_id: null,
+  token_expires_at: null,
+  token_expiring_soon: false,
+  token_expired: false,
+  last_synced_at: null,
+  last_sync_source: null,
+  last_sync_error: null,
+  last_sync_error_code: null,
+  account_ids: [],
+};
+
+function readBoolPref(key: string, fallback: boolean): boolean {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {
+    // Ignore storage errors
+  }
+  return fallback;
+}
+
+function writeBoolPref(key: string, value: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value ? "true" : "false");
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function isSyncResponse(
+  result: IbkrConnectionStatus | IbkrSyncResponse
+): result is IbkrSyncResponse {
+  return "snapshot" in result && "status" in result;
+}
+
+export interface IbkrAccountValuation {
+  account: IbkrAccountData;
+  positions: IbkrPositionViewRow[];
+  navBase: number;
+  investedBase: number;
+  cashBase: number;
+  unrealizedBase: number;
+  unrealizedPct: number;
+  realizedBase: number;
+  intradayDeltaBase: number;
+  liveMappedCount: number;
+}
+
+export interface UseIbkrAccountResult {
+  status: IbkrConnectionStatus;
+  snapshot: IbkrSnapshotDocument | null;
+  loading: boolean;
+  syncing: boolean;
+  error: string | null;
+  errorCode: string | null;
+  liveOverlay: boolean;
+  maskIds: boolean;
+  setLiveOverlay: (next: boolean) => void;
+  setMaskIds: (next: boolean) => void;
+  selectedAccountId: string | null;
+  setSelectedAccountId: (id: string) => void;
+  activeValuation: IbkrAccountValuation | null;
+  ibkrHeldBySymbol: ReadonlyMap<string, IbkrPosition>;
+  ibkrHeldSymbols: string[];
+  ibkrVirtualWatchlist: PortfolioWatchlist | null;
+  ibkrCatalogInstruments: CustomPortfolioInstrument[];
+  reload: () => Promise<void>;
+  saveConnection: (
+    payload: IbkrConnectionUpsertPayload
+  ) => Promise<{ ok: boolean; error?: string; code?: string }>;
+  disconnect: (
+    deleteSnapshot?: boolean
+  ) => Promise<{ ok: boolean; error?: string }>;
+  syncNow: () => Promise<{ ok: boolean; error?: string; code?: string }>;
+  uploadXml: (
+    fileOrXml: File | string
+  ) => Promise<{ ok: boolean; error?: string; code?: string }>;
+  clearError: () => void;
+}
+
+export function useIbkrAccount(
+  quotesBySymbol?: Readonly<Record<string, InstrumentSummary>>
+): UseIbkrAccountResult {
+  const [status, setStatus] = useState<IbkrConnectionStatus>(DEFAULT_STATUS);
+  const [snapshot, setSnapshot] = useState<IbkrSnapshotDocument | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [syncing, setSyncing] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [liveOverlay, setLiveOverlayState] = useState<boolean>(() =>
+    readBoolPref(IBKR_LIVE_OVERLAY_KEY, true)
+  );
+  const [maskIds, setMaskIdsState] = useState<boolean>(() =>
+    readBoolPref(IBKR_MASK_IDS_KEY, true)
+  );
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+
+  const setLiveOverlay = useCallback((next: boolean) => {
+    setLiveOverlayState(next);
+    writeBoolPref(IBKR_LIVE_OVERLAY_KEY, next);
+  }, []);
+
+  const setMaskIds = useCallback((next: boolean) => {
+    setMaskIdsState(next);
+    writeBoolPref(IBKR_MASK_IDS_KEY, next);
+  }, []);
+
+  const clearError = useCallback(() => {
+    setError(null);
+    setErrorCode(null);
+  }, []);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [nextStatus, nextSnapshot] = await Promise.all([
+        fetchIbkrStatus(),
+        fetchIbkrSnapshot().catch((err: unknown) => {
+          if (err instanceof ApiError && err.status === 404) return null;
+          throw err;
+        }),
+      ]);
+      const validStatus =
+        nextStatus && typeof nextStatus.connected === "boolean"
+          ? nextStatus
+          : DEFAULT_STATUS;
+      const validSnapshot =
+        nextSnapshot && Array.isArray(nextSnapshot.accounts)
+          ? nextSnapshot
+          : null;
+      setStatus(validStatus);
+      setSnapshot(validSnapshot);
+      if (validStatus.last_sync_error) {
+        setError(validStatus.last_sync_error);
+        setErrorCode(validStatus.last_sync_error_code);
+      } else {
+        setError(null);
+        setErrorCode(null);
+      }
+      if (validSnapshot && validSnapshot.accounts.length > 0) {
+        setSelectedAccountId((prev) =>
+          prev && validSnapshot.accounts.some((a) => a.summary.account_id === prev)
+            ? prev
+            : validSnapshot.accounts[0].summary.account_id
+        );
+      } else {
+        setSelectedAccountId(null);
+      }
+    } catch (err) {
+      // Never block Terminal / Entries if IBKR status fails to load
+      if (err instanceof ApiError) {
+        setError(err.message);
+        setErrorCode(err.code ?? null);
+      } else if (err instanceof Error) {
+        setError(err.message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const saveConnection = useCallback(
+    async (payload: IbkrConnectionUpsertPayload) => {
+      setSyncing(true);
+      setError(null);
+      setErrorCode(null);
+      try {
+        const res = await saveIbkrConnection(payload);
+        if (isSyncResponse(res)) {
+          setStatus(res.status);
+          setSnapshot(res.snapshot);
+          if (res.snapshot.accounts.length > 0) {
+            setSelectedAccountId(res.snapshot.accounts[0].summary.account_id);
+          }
+        } else {
+          setStatus(res);
+        }
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Failed to save IBKR connection.";
+        const code = err instanceof ApiError ? err.code : undefined;
+        setError(msg);
+        setErrorCode(code ?? null);
+        return { ok: false, error: msg, code };
+      } finally {
+        setSyncing(false);
+      }
+    },
+    []
+  );
+
+  const disconnect = useCallback(async (deleteSnapshot = false) => {
+    setSyncing(true);
+    setError(null);
+    setErrorCode(null);
+    try {
+      const nextStatus = await deleteIbkrConnection(deleteSnapshot);
+      setStatus(nextStatus);
+      if (deleteSnapshot) {
+        setSnapshot(null);
+        setSelectedAccountId(null);
+      }
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to disconnect IBKR account.";
+      setError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  const syncNow = useCallback(async () => {
+    setSyncing(true);
+    setError(null);
+    setErrorCode(null);
+    try {
+      const res = await syncIbkrAccount();
+      setStatus(res.status);
+      setSnapshot(res.snapshot);
+      if (res.snapshot.accounts.length > 0) {
+        setSelectedAccountId((prev) =>
+          prev && res.snapshot.accounts.some((a) => a.summary.account_id === prev)
+            ? prev
+            : res.snapshot.accounts[0].summary.account_id
+        );
+      }
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "IBKR sync failed.";
+      const code = err instanceof ApiError ? err.code : undefined;
+      setError(msg);
+      setErrorCode(code ?? null);
+      return { ok: false, error: msg, code };
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  const uploadXml = useCallback(async (fileOrXml: File | string) => {
+    setSyncing(true);
+    setError(null);
+    setErrorCode(null);
+    try {
+      const res = await importIbkrXml(fileOrXml);
+      setStatus(res.status);
+      setSnapshot(res.snapshot);
+      if (res.snapshot.accounts.length > 0) {
+        setSelectedAccountId((prev) =>
+          prev && res.snapshot.accounts.some((a) => a.summary.account_id === prev)
+            ? prev
+            : res.snapshot.accounts[0].summary.account_id
+        );
+      }
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to import Flex XML.";
+      const code = err instanceof ApiError ? err.code : undefined;
+      setError(msg);
+      setErrorCode(code ?? null);
+      return { ok: false, error: msg, code };
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  const activeAccount = useMemo(() => {
+    if (!snapshot || snapshot.accounts.length === 0) return null;
+    return (
+      snapshot.accounts.find((a) => a.summary.account_id === selectedAccountId) ??
+      snapshot.accounts[0]
+    );
+  }, [snapshot, selectedAccountId]);
+
+  const activeValuation = useMemo<IbkrAccountValuation | null>(() => {
+    if (!activeAccount) return null;
+    let investedBase = 0;
+    let costTotalBase = 0;
+    let intradayDeltaBase = 0;
+    let liveMappedCount = 0;
+
+    const positions: IbkrPositionViewRow[] = activeAccount.positions.map((pos) => {
+      const quote = pos.portal_symbol ? quotesBySymbol?.[pos.portal_symbol] : undefined;
+      const canUseLive =
+        liveOverlay &&
+        pos.mapped &&
+        quote !== undefined &&
+        Number.isFinite(quote.price) &&
+        quote.price > 0;
+      const markPrice = canUseLive ? quote.price : pos.eod_price;
+      const mult = pos.multiplier || 1;
+      const fx = pos.fx_rate_to_base || 1;
+      const displayValueBase = canUseLive
+        ? pos.quantity * mult * markPrice * fx
+        : pos.position_value_base;
+      const deltaBase = canUseLive
+        ? pos.quantity * mult * (markPrice - pos.eod_price) * fx
+        : 0;
+      const displayUnrealizedBase = displayValueBase - pos.cost_basis_base;
+      const displayUnrealizedPct =
+        Math.abs(pos.cost_basis_base) > 1e-9
+          ? (displayUnrealizedBase / Math.abs(pos.cost_basis_base)) * 100
+          : 0;
+
+      investedBase += displayValueBase;
+      costTotalBase += pos.cost_basis_base;
+      intradayDeltaBase += deltaBase;
+      if (canUseLive) liveMappedCount += 1;
+
+      return {
+        ...pos,
+        markPrice,
+        usingLive: canUseLive,
+        displayValueBase,
+        displayUnrealizedBase,
+        displayUnrealizedPct,
+        intradayDeltaBase: deltaBase,
+      };
+    });
+
+    const cashBase = activeAccount.summary.cash_base;
+    const navBase =
+      activeAccount.summary.nav_base + (liveOverlay ? intradayDeltaBase : 0);
+    const unrealizedBase = investedBase - costTotalBase;
+    const unrealizedPct =
+      Math.abs(costTotalBase) > 1e-9
+        ? (unrealizedBase / Math.abs(costTotalBase)) * 100
+        : activeAccount.summary.unrealized_pnl_pct;
+
+    return {
+      account: activeAccount,
+      positions,
+      navBase,
+      investedBase,
+      cashBase,
+      unrealizedBase,
+      unrealizedPct,
+      realizedBase: activeAccount.summary.realized_pnl_base,
+      intradayDeltaBase,
+      liveMappedCount,
+    };
+  }, [activeAccount, liveOverlay, quotesBySymbol]);
+
+  const { ibkrHeldBySymbol, ibkrHeldSymbols } = useMemo(() => {
+    const map = new Map<string, IbkrPosition>();
+    if (snapshot) {
+      for (const acct of snapshot.accounts) {
+        for (const pos of acct.positions) {
+          if (pos.portal_symbol && !map.has(pos.portal_symbol)) {
+            map.set(pos.portal_symbol, pos);
+          }
+        }
+      }
+    }
+    return { ibkrHeldBySymbol: map, ibkrHeldSymbols: [...map.keys()] };
+  }, [snapshot]);
+
+  const ibkrVirtualWatchlist = useMemo<PortfolioWatchlist | null>(() => {
+    if (ibkrHeldSymbols.length === 0) return null;
+    return {
+      id: IBKR_WATCHLIST_ID,
+      name: IBKR_WATCHLIST_NAME,
+      symbols: ibkrHeldSymbols,
+      isDefault: false,
+    };
+  }, [ibkrHeldSymbols]);
+
+  const ibkrCatalogInstruments = useMemo<CustomPortfolioInstrument[]>(() => {
+    if (!snapshot) return [];
+    return snapshot.resolved_instruments.map((item) => ({
+      symbol: item.symbol,
+      name: item.name,
+      category: item.category,
+      group: item.group,
+      assetClass: item.asset_class,
+      currency: item.currency,
+      decimals: item.decimals,
+      provider: item.provider,
+      upstreamSymbol: item.upstream_symbol,
+    }));
+  }, [snapshot]);
+
+  return {
+    status,
+    snapshot,
+    loading,
+    syncing,
+    error,
+    errorCode,
+    liveOverlay,
+    maskIds,
+    setLiveOverlay,
+    setMaskIds,
+    selectedAccountId,
+    setSelectedAccountId,
+    activeValuation,
+    ibkrHeldBySymbol,
+    ibkrHeldSymbols,
+    ibkrVirtualWatchlist,
+    ibkrCatalogInstruments,
+    reload,
+    saveConnection,
+    disconnect,
+    syncNow,
+    uploadXml,
+    clearError,
+  };
+}

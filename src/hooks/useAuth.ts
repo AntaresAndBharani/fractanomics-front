@@ -16,6 +16,7 @@ import {
   PINNED_WATCHLIST_STORAGE_KEY,
   WATCHLISTS_STORAGE_KEY,
 } from "./usePinnedWatchlist";
+import { IBKR_LIVE_OVERLAY_KEY, IBKR_MASK_IDS_KEY } from "./useIbkrAccount";
 import { PORTFOLIO_KEY_STORAGE_KEY } from "./usePortfolioSync";
 import { clearRecentEntriesMemoryCache } from "./useRecentEntries";
 
@@ -28,6 +29,8 @@ const USER_LOCAL_STORAGE_KEYS = [
   PINNED_WATCHLIST_STORAGE_KEY,
   CUSTOM_INSTRUMENTS_STORAGE_KEY,
   SIDEBAR_STATE_STORAGE_KEY,
+  IBKR_LIVE_OVERLAY_KEY,
+  IBKR_MASK_IDS_KEY,
 ];
 
 const CACHE_IDB_NAME = "fractanomics-cache-v1";

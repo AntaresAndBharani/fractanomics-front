@@ -6,6 +6,7 @@ import {
   Settings2,
   Star,
 } from "lucide-react";
+import { isReadOnlyWatchlistId } from "../../types/ibkr";
 import type { PortfolioWatchlist } from "../../types/portfolio";
 import {
   PRIMARY_MARKET_TABS,
@@ -248,7 +249,14 @@ export function SidebarScopeHeader({
                             : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                         }`}
                       >
-                        <span className="truncate">{wl.name}</span>
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span className="truncate">{wl.name}</span>
+                          {isReadOnlyWatchlistId(wl.id) && (
+                            <span className="px-1 rounded border border-indigo-500/40 bg-indigo-500/10 text-[9px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
+                              Auto
+                            </span>
+                          )}
+                        </span>
                         <span className="font-mono text-[11px] opacity-75 shrink-0">
                           {count}
                         </span>

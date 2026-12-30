@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Plus, Star, Zap } from "lucide-react";
+import { isReadOnlyWatchlistId } from "../../types/ibkr";
 import type { PortfolioWatchlist } from "../../types/portfolio";
 import { MAX_WATCHLIST_NAME_LENGTH } from "../../types/portfolio";
 import { useIsMobile } from "../../hooks/useIsMobile";
@@ -23,6 +24,7 @@ export function ActiveTargetBar({
   onCreateWatchlist,
   onOpenManage,
 }: ActiveTargetBarProps) {
+  const editableWatchlists = watchlists.filter((wl) => !isReadOnlyWatchlistId(wl.id));
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -70,7 +72,7 @@ export function ActiveTargetBar({
   const menuContent = (
     <div className="space-y-2">
       <div className="max-h-56 overflow-y-auto thin-scrollbar space-y-1">
-        {watchlists.map((wl) => {
+        {editableWatchlists.map((wl) => {
           const isSelected = wl.id === activeWatchlist.id;
           const count = resolvedCountById.get(wl.id) ?? wl.symbols.length;
           const ruleCount = wl.rules?.length ?? 0;

@@ -62,6 +62,7 @@ interface SidebarAssetRowProps {
   onOpenMembershipDialog?: (symbol: string) => void;
   registerRowEl?: (symbol: string, el: HTMLDivElement | null) => void;
   isSheet?: boolean;
+  ibkrHeldTitle?: string | null;
 }
 
 export function SidebarAssetRow({
@@ -94,6 +95,7 @@ export function SidebarAssetRow({
   onOpenMembershipDialog,
   registerRowEl,
   isSheet = false,
+  ibkrHeldTitle = null,
 }: SidebarAssetRowProps) {
   const quote = row.quote;
   const isPositive = (quote?.change_percent ?? 0) >= 0;
@@ -182,6 +184,15 @@ export function SidebarAssetRow({
                   className="px-1 rounded bg-slate-100 dark:bg-slate-800 text-[9px] font-mono text-slate-500 dark:text-slate-400 shrink-0"
                 >
                   {row.currency}
+                </span>
+              )}
+              {ibkrHeldTitle && (
+                <span
+                  data-testid={`watchlist-ibkr-${row.symbol}`}
+                  title={ibkrHeldTitle}
+                  className="px-1 rounded border border-indigo-500/40 bg-indigo-500/10 text-[9px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0"
+                >
+                  IBKR
                 </span>
               )}
               {isExcludedFromRule && (

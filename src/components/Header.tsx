@@ -17,6 +17,8 @@ interface HeaderProps {
   terminalHref?: string;
   comparatorHref?: string;
   entriesHref?: string;
+  ibkrHref?: string;
+  ibkrStatusTone?: "connected" | "error" | "idle";
   onOpenGuide?: () => void;
   mobileSymbol?: string;
   mobilePriceLabel?: string;
@@ -40,6 +42,8 @@ export function Header({
   terminalHref = "/",
   comparatorHref = "/comparator",
   entriesHref = "/entries",
+  ibkrHref = "/ibkr",
+  ibkrStatusTone = "idle",
   onOpenGuide,
   accountMenu,
   mobileAccountMenu,
@@ -245,6 +249,27 @@ export function Header({
                 }`}
               >
                 Comparator
+              </a>
+              <a
+                href={ibkrHref}
+                data-testid="header-nav-ibkr"
+                aria-current={activeView === "ibkr" ? "page" : undefined}
+                onClick={(e) => handleNavClick(e, "ibkr")}
+                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-1.5 ${
+                  activeView === "ibkr"
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                }`}
+              >
+                <span>IBKR</span>
+                {ibkrStatusTone !== "idle" && (
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      ibkrStatusTone === "error" ? "bg-rose-400" : "bg-emerald-400"
+                    }`}
+                  />
+                )}
               </a>
             </nav>
           )}
