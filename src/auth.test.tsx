@@ -3,9 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountMenu } from "./components/AccountMenu";
 import { ChangePasswordModal } from "./components/ChangePasswordModal";
-import { ForgotPasswordView } from "./components/ForgotPasswordView";
 import { LoginView } from "./components/LoginView";
-import { ResetPasswordView } from "./components/ResetPasswordView";
 import { buildLoginHref, parseAuthRoute, sanitizeReturnTo } from "./utils/urlState";
 import type { AuthUser } from "./api/client";
 
@@ -20,8 +18,8 @@ const TEST_USER: AuthUser = {
 describe("auth url helpers", () => {
   it("parses auth routes and sanitizes returnTo against open redirects", () => {
     expect(parseAuthRoute("/login")).toBe("login");
-    expect(parseAuthRoute("/forgot-password/")).toBe("forgot-password");
-    expect(parseAuthRoute("/reset-password")).toBe("reset-password");
+    expect(parseAuthRoute("/forgot-password/")).toBeNull();
+    expect(parseAuthRoute("/reset-password")).toBeNull();
     expect(parseAuthRoute("/entries")).toBeNull();
 
     expect(sanitizeReturnTo("/entries?window=1Y")).toBe("/entries?window=1Y");
@@ -30,6 +28,7 @@ describe("auth url helpers", () => {
     expect(sanitizeReturnTo("/\\evil")).toBe("/");
     expect(sanitizeReturnTo("/login")).toBe("/");
     expect(sanitizeReturnTo("/reset-password?token=abc")).toBe("/");
+    expect(sanitizeReturnTo("/forgot-password")).toBe("/");
 
     expect(sanitizeReturnTo("/comparator?base=US500&assets=BTC,ETH#x")).toBe(
       "/comparator?base=US500&assets=BTC,ETH#x"
@@ -37,7 +36,6 @@ describe("auth url helpers", () => {
     expect(buildLoginHref("/comparator", "expired")).toBe(
       "/login?returnTo=%2Fcomparator&notice=expired"
     );
-    expect(buildLoginHref("/", "reset")).toBe("/login?notice=reset");
   });
 
   it("rejects returnTo values the URL parser would normalize off-origin", () => {
@@ -72,7 +70,7 @@ describe("auth screens & account menu", () => {
     document.body.style.overflow = "";
   });
 
-  it("LoginView submits credentials with remember_me, toggles password visibility, and shows errors", async () => {
+  it("LoginView submits credentials with remember_me, toggles password visibility, shows expired notice, and omits forgot-password link", async () => {
     const user = userEvent.setup();
     const onSignIn = vi.fn().mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce(TEST_USER);
 
@@ -81,13 +79,13 @@ describe("auth screens & account menu", () => {
         theme="dark"
         onToggleTheme={vi.fn()}
         returnTo="/entries"
-        notice="reset"
+        notice="expired"
         onSignIn={onSignIn}
-        onNavigateForgot={vi.fn()}
       />
     );
 
-    expect(screen.getByText(/Password updated/i)).toBeInTheDocument();
+    expect(screen.getByText(/session expired/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Forgot your password/i)).not.toBeInTheDocument();
     expect(screen.getByText("/entries")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Username"), "testuser");
@@ -105,90 +103,6 @@ describe("auth screens & account menu", () => {
     await waitFor(() =>
       expect(onSignIn).toHaveBeenLastCalledWith("testuser", "StrongPass123", true)
     );
-  });
-
-  it("ForgotPasswordView uses a generic placeholder with no hardcoded identifiers", () => {
-    render(
-      <ForgotPasswordView
-        theme="dark"
-        onToggleTheme={vi.fn()}
-        onBackToLogin={vi.fn()}
-      />
-    );
-
-    const input = screen.getByLabelText("Username or email") as HTMLInputElement;
-    expect(input.placeholder).toBe("Enter your username or email");
-    expect(input.value).toBe("");
-    const leaked = new RegExp(["frct" + "trdr", "fractanomics@" + "gmail\\.com"].join("|"), "i");
-    expect(document.body.innerHTML).not.toMatch(leaked);
-  });
-
-  it("ForgotPasswordView submits identifier and renders non-enumerating confirmation", async () => {
-    const user = userEvent.setup();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ ok: true, message: "sent" }), { status: 200 })
-      )
-    );
-
-    render(
-      <ForgotPasswordView
-        theme="dark"
-        onToggleTheme={vi.fn()}
-        onBackToLogin={vi.fn()}
-      />
-    );
-
-    await user.type(screen.getByLabelText("Username or email"), "testuser");
-    await user.click(screen.getByRole("button", { name: "Send reset link" }));
-    await waitFor(() => expect(screen.getByText(/Reset link requested/i)).toBeInTheDocument());
-  });
-
-  it("ResetPasswordView strips token from URL bar, validates policy, and submits", async () => {
-    const user = userEvent.setup();
-    window.history.replaceState(null, "", "/reset-password?token=valid_token_1234567890");
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ ok: true, message: "updated" }), { status: 200 })
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const onResetSuccess = vi.fn();
-
-    render(
-      <ResetPasswordView
-        theme="dark"
-        onToggleTheme={vi.fn()}
-        initialToken="valid_token_1234567890"
-        onResetSuccess={onResetSuccess}
-        onRequestNewLink={vi.fn()}
-        onBackToLogin={vi.fn()}
-      />
-    );
-
-    expect(window.location.search).toBe("");
-    const submit = screen.getByRole("button", { name: "Save new password" });
-    expect(submit).toBeDisabled();
-
-    await user.type(screen.getByLabelText("New password"), "StrongPass123");
-    await user.type(screen.getByLabelText("Confirm new password"), "StrongPass123");
-    expect(submit).not.toBeDisabled();
-
-    await user.click(submit);
-    await waitFor(() => expect(onResetSuccess).toHaveBeenCalledTimes(1));
-  });
-
-  it("ResetPasswordView shows expired/invalid state for short token", () => {
-    render(
-      <ResetPasswordView
-        theme="dark"
-        onToggleTheme={vi.fn()}
-        initialToken="bad"
-        onResetSuccess={vi.fn()}
-        onRequestNewLink={vi.fn()}
-        onBackToLogin={vi.fn()}
-      />
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent(/expired or was already used/i);
   });
 
   it("AccountMenu opens dropdown, invokes Change password, Sign out, and Sign out of all devices", async () => {
@@ -294,39 +208,5 @@ describe("auth screens & account menu", () => {
     expect(window.localStorage.getItem("fractanomics.watchlist.custom")).toBeNull();
     expect(window.localStorage.getItem("fractanomics.sidebar.state")).toBeNull();
     expect(deleteDatabase).toHaveBeenCalledWith("fractanomics-cache-v1");
-  });
-
-  it("App clears stale authenticated session when completing /reset-password and shows reset banner", async () => {
-    const user = userEvent.setup();
-    const { default: App } = await import("./App");
-    window.history.replaceState(null, "", "/reset-password?token=valid_token_1234567890");
-    window.localStorage.setItem("fractanomics.watchlist.activeId", "wl-stale");
-
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((url: string) => {
-        if (url === "/api/v1/auth/me") {
-          return Promise.resolve(new Response(JSON.stringify(TEST_USER), { status: 200 }));
-        }
-        if (url === "/api/v1/auth/reset-password") {
-          return Promise.resolve(
-            new Response(JSON.stringify({ ok: true, message: "updated" }), { status: 200 })
-          );
-        }
-        return Promise.resolve(new Response("{}", { status: 404 }));
-      })
-    );
-
-    render(<App />);
-    await user.type(screen.getByLabelText("New password"), "StrongPass123");
-    await user.type(screen.getByLabelText("Confirm new password"), "StrongPass123");
-    await user.click(screen.getByRole("button", { name: "Save new password" }));
-
-    await waitFor(() =>
-      expect(screen.getByText(/Password updated\. Sign in with your new password\./i)).toBeInTheDocument()
-    );
-    expect(window.location.pathname).toBe("/login");
-    expect(window.location.search).toBe("?notice=reset");
-    expect(window.localStorage.getItem("fractanomics.watchlist.activeId")).toBeNull();
   });
 });

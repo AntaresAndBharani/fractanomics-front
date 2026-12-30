@@ -187,47 +187,6 @@ export async function logoutAll(signal?: AbortSignal): Promise<AuthMessageRespon
   return (await response.json()) as AuthMessageResponse;
 }
 
-export async function requestPasswordReset(
-  identifier: string,
-  signal?: AbortSignal
-): Promise<AuthMessageResponse> {
-  const response = await fetch("/api/v1/auth/forgot-password", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    credentials: "same-origin",
-    body: JSON.stringify({ identifier }),
-    signal,
-  });
-  if (!response.ok) {
-    throw await parseErrorResponse(response, { suppressUnauthorizedCallback: true });
-  }
-  return (await response.json()) as AuthMessageResponse;
-}
-
-export async function confirmPasswordReset(
-  token: string,
-  newPassword: string,
-  signal?: AbortSignal
-): Promise<AuthMessageResponse> {
-  const response = await fetch("/api/v1/auth/reset-password", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    credentials: "same-origin",
-    body: JSON.stringify({ token, new_password: newPassword }),
-    signal,
-  });
-  if (!response.ok) {
-    throw await parseErrorResponse(response, { suppressUnauthorizedCallback: true });
-  }
-  return (await response.json()) as AuthMessageResponse;
-}
-
 export async function changePassword(
   currentPassword: string,
   newPassword: string,

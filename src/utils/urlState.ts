@@ -18,7 +18,7 @@ import {
 export const MAX_COMPARATOR_ASSETS = 8;
 
 export type AppView = "terminal" | "entries" | "comparator";
-export type AuthRoute = "login" | "forgot-password" | "reset-password";
+export type AuthRoute = "login";
 export type TerminalPaneMode = "chart" | "portfolio" | "watchlist-stats";
 
 export interface ComparatorUrlState {
@@ -445,12 +445,6 @@ export function parseAuthRoute(pathname: string): AuthRoute | null {
   if (/^\/login\/?$/i.test(pathname)) {
     return "login";
   }
-  if (/^\/forgot-password\/?$/i.test(pathname)) {
-    return "forgot-password";
-  }
-  if (/^\/reset-password\/?$/i.test(pathname)) {
-    return "reset-password";
-  }
   return null;
 }
 
@@ -479,8 +473,11 @@ export function sanitizeReturnTo(raw: string | null | undefined): string {
   if (resolved.origin !== sentinelOrigin || resolved.pathname.startsWith("//")) {
     return "/";
   }
-  // Never bounce back into an auth screen after login.
-  if (parseAuthRoute(resolved.pathname) !== null) {
+  // Never bounce back into an auth screen (including removed legacy reset paths) after login.
+  if (
+    parseAuthRoute(resolved.pathname) !== null ||
+    /^\/(forgot-password|reset-password)\/?$/i.test(resolved.pathname)
+  ) {
     return "/";
   }
   return `${resolved.pathname}${resolved.search}${resolved.hash}`;
@@ -488,7 +485,7 @@ export function sanitizeReturnTo(raw: string | null | undefined): string {
 
 export function buildLoginHref(
   returnTo?: string | null,
-  notice?: "reset" | "expired" | null
+  notice?: "expired" | null
 ): string {
   const params = new URLSearchParams();
   const safe = sanitizeReturnTo(returnTo);
