@@ -61,22 +61,40 @@ describe("recentEntriesCsv", () => {
     expect(csvEscape("line1\rline2")).toBe('"line1\rline2"');
   });
 
-  it("builds CRLF CSV with exact headers, strategy labels, and market fallback", () => {
-    const csv = buildRecentEntriesCsv([SAMPLE_SIGNAL, SAMPLE_EXECUTED], (id) =>
+  it("builds CRLF CSV with exact headers, strategy labels, market cap columns, and market fallback", () => {
+    const jpyItem: RecentEntryItem = {
+      ...SAMPLE_EXECUTED,
+      symbol: "7203.T",
+      name: "Toyota Motor Corp.",
+      group: "stocks",
+      indices: ["NIKKEI225"],
+      currency: "JPY",
+      market_cap: 41_921_640_660_992,
+    };
+    const nullCapItem: RecentEntryItem = {
+      ...SAMPLE_EXECUTED,
+      market_cap: null,
+    };
+    const csv = buildRecentEntriesCsv([SAMPLE_SIGNAL, jpyItem, nullCapItem], (id) =>
       id === "norm200_1s" ? "Norm200 1σ" : id
     );
 
     expect(csv.endsWith("\r\n")).toBe(true);
     const lines = csv.split("\r\n").filter((l) => l.length > 0);
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(4);
     expect(lines[0]).toBe(
-      "Symbol,Name,Market,Strategy,Kind,Status,Signal Date,Entry Date,Entry Price,Current Price,Return Since Entry %,Exit Date,Exit Price,Currency"
+      "Symbol,Name,Market,Strategy,Kind,Status,Signal Date,Entry Date,Entry Price,Current Price,Return Since Entry %,Exit Date,Exit Price,Currency,Market Cap (USD),Market Cap (Native)"
     );
     expect(lines[1]).toBe(
-      'AAPL,"Apple, ""Inc.""",US500|US100,Norm200 1σ,signal,signal_pending,2026-12-27,,,245.5,,,,USD'
+      'AAPL,"Apple, ""Inc.""",US500|US100,Norm200 1σ,signal,signal_pending,2026-12-27,,,245.5,,,,USD,3000000000000,3000000000000'
     );
     expect(lines[2]).toBe(
-      "BTCUSD,Bitcoin,crypto,Norm200 1σ,executed,open,2026-12-20,2026-12-21,92000,95450.25,3.75,,,USD"
+      `7203.T,Toyota Motor Corp.,NIKKEI225,Norm200 1σ,executed,open,2026-12-20,2026-12-21,92000,95450.25,3.75,,,JPY,${Math.round(
+        41_921_640_660_992 * 0.0065
+      )},41921640660992`
+    );
+    expect(lines[3]).toBe(
+      "BTCUSD,Bitcoin,crypto,Norm200 1σ,executed,open,2026-12-20,2026-12-21,92000,95450.25,3.75,,,USD,,"
     );
   });
 });
