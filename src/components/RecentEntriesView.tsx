@@ -3,10 +3,13 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   Plus,
   RefreshCw,
   Search,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useIsMobile } from "../hooks/useIsMobile";
 import type { RecentEntriesCacheSource } from "../hooks/useRecentEntries";
@@ -26,17 +29,25 @@ import {
   formatMarketCapDisplay,
   matchesIndexTopPct,
   matchesMarketCapTier,
-  resolveEntryIndexRank,
   toUsdMarketCap,
+  type IndexRankLookup,
   type IndexTopPctFilter,
   type MarketCapTier,
 } from "../utils/marketCap";
 import { buildRecentEntriesCsv, downloadCsv } from "../utils/recentEntriesCsv";
 import {
-  RecentEntriesByIndex,
+  ENTRY_GROUP_LABELS,
+  compareEntriesByIndex,
+  countActiveColumnFilters,
+  createEmptyColumnFilters,
+  matchesAllColumnFilters,
+  resolveEntryIndexCell,
+  type ColumnFilterKey,
+  type ColumnFilterState,
   type RecentEntriesSortKey,
   type RecentEntriesSortState,
-} from "./RecentEntriesByIndex";
+} from "../utils/recentEntriesFilters";
+import { RecentEntriesColumnFilters } from "./RecentEntriesColumnFilters";
 
 export type { RecentEntriesSortKey, RecentEntriesSortState };
 
@@ -44,6 +55,7 @@ const PAGE_SIZE = 50;
 const EMPTY_CATALOG: readonly CatalogInstrument[] = [];
 
 const MOBILE_SORT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "index:asc", label: "Index (A–Z)" },
   { value: "market_cap:desc", label: "Market Cap (High → Low)" },
   { value: "market_cap:asc", label: "Market Cap (Low → High)" },
   { value: "return:desc", label: "% Since Entry (High → Low)" },
@@ -74,14 +86,7 @@ function isPriorDaySnapshot(asOfDate: string): boolean {
 
 type TypeFilter = "all" | "signals" | "open" | "closed";
 
-const GROUP_LABELS: Record<string, string> = {
-  indices: "Indices",
-  commodities: "Commodities",
-  etfs: "ETFs",
-  crypto: "Crypto",
-  crypto_etfs: "Crypto ETFs",
-  stocks: "Stocks",
-};
+const GROUP_LABELS = ENTRY_GROUP_LABELS;
 
 const STATUS_LABELS: Record<RecentEntryTradeStatus, string> = {
   signal_pending: "Signal",
@@ -144,9 +149,13 @@ function typeMatches(item: RecentEntryItem, filter: TypeFilter): boolean {
 function compareEntries(
   sort: RecentEntriesSortState,
   a: RecentEntryItem,
-  b: RecentEntryItem
+  b: RecentEntryItem,
+  indexRankLookup: IndexRankLookup
 ): number {
   const sign = sort.dir === "asc" ? 1 : -1;
+  if (sort.key === "index") {
+    return sign * compareEntriesByIndex(a, b, indexRankLookup);
+  }
   if (sort.key === "market_cap") {
     const am = toUsdMarketCap(a.market_cap, a.currency);
     const bm = toUsdMarketCap(b.market_cap, b.currency);
@@ -182,11 +191,6 @@ function compareEntries(
   }
 }
 
-function marketTag(item: RecentEntryItem): string {
-  if (item.indices.length > 0) return item.indices[0];
-  return GROUP_LABELS[item.group ?? ""] ?? item.category ?? "";
-}
-
 function returnClass(value: number | null): string {
   if (value === null) return "text-slate-400";
   return value >= 0
@@ -211,13 +215,16 @@ export function RecentEntriesView({
 }: RecentEntriesViewProps) {
   const isMobile = useIsMobile();
   const [windowId, setWindowId] = useState<RecentEntryWindow>("2w");
-  const [viewMode, setViewMode] = useState<"table" | "by_index">("table");
   const [strategy, setStrategy] = useState("all");
   const [scope, setScope] = useState("all");
   const [marketCapTier, setMarketCapTier] = useState<MarketCapTier>("all");
   const [topPct, setTopPct] = useState<IndexTopPctFilter>("all");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [query, setQuery] = useState("");
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterState>(() =>
+    createEmptyColumnFilters()
+  );
+  const [colFiltersExpanded, setColFiltersExpanded] = useState(true);
   const [sort, setSort] = useState<RecentEntriesSortState | null>(null);
   const [visible, setVisible] = useState(PAGE_SIZE);
 
@@ -230,7 +237,10 @@ export function RecentEntriesView({
     }
     return map;
   }, [data]);
-  const labelFor = (id: string) => strategyLabels.get(id) ?? id;
+  const labelFor = useCallback(
+    (id: string) => strategyLabels.get(id) ?? id,
+    [strategyLabels]
+  );
 
   const indexOptions = useMemo(() => {
     const set = new Set<string>();
@@ -257,7 +267,7 @@ export function RecentEntriesView({
     return new Set((wl?.symbols ?? []).map((s) => s.toUpperCase()));
   }, [scope, watchlists]);
 
-  const base = useMemo(() => {
+  const level1Base = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (data?.entries ?? []).filter((e) => {
       if (strategy !== "all" && e.strategy_id !== strategy) return false;
@@ -290,6 +300,16 @@ export function RecentEntriesView({
     query,
   ]);
 
+  const level1WindowEntries = useMemo(
+    () => level1Base.filter((e) => e.windows.includes(windowId)),
+    [level1Base, windowId]
+  );
+
+  const base = useMemo(
+    () => level1Base.filter((e) => matchesAllColumnFilters(e, columnFilters)),
+    [level1Base, columnFilters]
+  );
+
   const windowCounts = useMemo(() => {
     const counts: Record<RecentEntryWindow, number> = {
       today: 0,
@@ -306,8 +326,15 @@ export function RecentEntriesView({
   const rows = useMemo(() => {
     const filtered = base.filter((e) => e.windows.includes(windowId));
     if (!sort) return filtered;
-    return [...filtered].sort((a, b) => compareEntries(sort, a, b));
-  }, [base, windowId, sort]);
+    return [...filtered].sort((a, b) =>
+      compareEntries(sort, a, b, indexRankLookup)
+    );
+  }, [base, windowId, sort, indexRankLookup]);
+
+  const activeColFilterCount = useMemo(
+    () => countActiveColumnFilters(columnFilters),
+    [columnFilters]
+  );
 
   const hasFilters =
     strategy !== "all" ||
@@ -315,7 +342,26 @@ export function RecentEntriesView({
     marketCapTier !== "all" ||
     topPct !== "all" ||
     typeFilter !== "all" ||
-    query.trim() !== "";
+    query.trim() !== "" ||
+    activeColFilterCount > 0;
+
+  const handleChangeColumnFilter = useCallback(
+    (key: ColumnFilterKey, nextSelected: ReadonlySet<string>) => {
+      setColumnFilters((prev) => ({ ...prev, [key]: nextSelected }));
+      setVisible(PAGE_SIZE);
+    },
+    []
+  );
+
+  const handleClearColumnFilter = useCallback((key: ColumnFilterKey) => {
+    setColumnFilters((prev) => ({ ...prev, [key]: new Set<string>() }));
+    setVisible(PAGE_SIZE);
+  }, []);
+
+  const handleClearAllColumnFilters = useCallback(() => {
+    setColumnFilters(createEmptyColumnFilters());
+    setVisible(PAGE_SIZE);
+  }, []);
 
   const resetFilters = () => {
     setStrategy("all");
@@ -324,6 +370,7 @@ export function RecentEntriesView({
     setTopPct("all");
     setTypeFilter("all");
     setQuery("");
+    setColumnFilters(createEmptyColumnFilters());
     setVisible(PAGE_SIZE);
   };
 
@@ -412,30 +459,54 @@ export function RecentEntriesView({
     </th>
   );
 
-  const rankBadgeFor = (item: RecentEntryItem) => {
-    const rankInfo = resolveEntryIndexRank(
-      item.symbol,
-      item.indices,
+  const renderIndexCell = (item: RecentEntryItem) => {
+    const cell = resolveEntryIndexCell(
+      item,
       scope,
       topPct,
+      columnFilters.index,
       indexRankLookup
     );
-    if (rankInfo) {
+    if (cell.kind === "asset_class") {
       return (
         <span
-          className="ml-1.5 px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 text-[10px] font-mono text-slate-700 dark:text-slate-300"
-          title={rankInfo.tooltip}
+          className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[11px] font-medium whitespace-nowrap ${
+            cell.highlighted
+              ? "border-blue-600/70 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
+              : "border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300"
+          }`}
         >
-          {rankInfo.indexId} · #{rankInfo.rank}
+          {cell.label}
         </span>
       );
     }
-    const fallbackTag = marketTag(item);
-    return fallbackTag ? (
-      <span className="ml-1.5 px-1 rounded bg-slate-100 dark:bg-slate-800 text-[10px]">
-        {fallbackTag}
-      </span>
-    ) : null;
+    const visibleBadges = cell.badges.slice(0, 2);
+    const overflowCount = cell.badges.length - visibleBadges.length;
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {visibleBadges.map((b) => (
+          <span
+            key={b.indexId}
+            title={cell.tooltip}
+            className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-mono whitespace-nowrap ${
+              b.highlighted
+                ? "border-blue-600/70 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold"
+                : "border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+            }`}
+          >
+            {b.rank !== null ? `${b.indexId} · #${b.rank}` : b.indexId}
+          </span>
+        ))}
+        {overflowCount > 0 && (
+          <span
+            title={cell.tooltip}
+            className="inline-flex items-center px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-[10px] font-mono text-slate-500 dark:text-slate-400"
+          >
+            +{overflowCount}
+          </span>
+        )}
+      </div>
+    );
   };
 
   const mobileSortValue = sort ? `${sort.key}:${sort.dir}` : "default";
@@ -578,36 +649,6 @@ export function RecentEntriesView({
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-[#131b2b]"
-            role="group"
-            aria-label="Entries view mode"
-          >
-            {(
-              [
-                ["table", "Table"],
-                ["by_index", "By Index"],
-              ] as const
-            ).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={viewMode === mode}
-                onClick={() => {
-                  setViewMode(mode);
-                  setVisible(PAGE_SIZE);
-                }}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium ${
-                  viewMode === mode
-                    ? "bg-blue-600 text-white"
-                    : "text-slate-600 dark:text-slate-400"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
           <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-[#131b2b]">
             {[{ id: "all", label: "All" }].concat(
               (data?.strategies ?? []).map((s) => ({
@@ -802,29 +843,64 @@ export function RecentEntriesView({
             </div>
           </div>
 
-          {isMobile && (
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-              <span>Sort:</span>
-              <select
-                aria-label="Sort entries"
-                value={mobileSortValue}
-                onChange={(e) => handleMobileSortChange(e.target.value)}
-                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-xs text-slate-800 dark:text-slate-200"
-              >
-                <option value="default">Default order</option>
-                {mobileSortValue !== "default" &&
-                  !MOBILE_SORT_OPTIONS.some((o) => o.value === mobileSortValue) && (
-                    <option value={mobileSortValue}>Current column sort</option>
-                  )}
-                {MOBILE_SORT_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="toggle-column-filters"
+              aria-expanded={colFiltersExpanded}
+              onClick={() => setColFiltersExpanded((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/40"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Column Filters</span>
+              {activeColFilterCount > 0 && (
+                <span className="px-1.5 rounded-full bg-blue-600 text-white font-mono text-[10px] leading-4">
+                  {activeColFilterCount}
+                </span>
+              )}
+              {colFiltersExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              )}
+            </button>
+
+            {isMobile && (
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <span>Sort:</span>
+                <select
+                  aria-label="Sort entries"
+                  value={mobileSortValue}
+                  onChange={(e) => handleMobileSortChange(e.target.value)}
+                  className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-xs text-slate-800 dark:text-slate-200"
+                >
+                  <option value="default">Default order</option>
+                  {mobileSortValue !== "default" &&
+                    !MOBILE_SORT_OPTIONS.some((o) => o.value === mobileSortValue) && (
+                      <option value={mobileSortValue}>Current column sort</option>
+                    )}
+                  {MOBILE_SORT_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
         </div>
+
+        <RecentEntriesColumnFilters
+          expanded={colFiltersExpanded}
+          allEntries={data?.entries ?? []}
+          windowEntries={level1WindowEntries}
+          filters={columnFilters}
+          labelForStrategy={labelFor}
+          statusLabels={STATUS_LABELS}
+          onChangeColumnFilter={handleChangeColumnFilter}
+          onClearColumn={handleClearColumnFilter}
+          onClearAll={handleClearAllColumnFilters}
+        />
       </div>
 
       {error && data && (
@@ -866,26 +942,6 @@ export function RecentEntriesView({
             />
           ))}
         </div>
-      ) : viewMode === "by_index" ? (
-        <RecentEntriesByIndex
-          rows={rows}
-          catalog={catalog}
-          scope={scope}
-          topPct={topPct}
-          sort={sort}
-          lookup={indexRankLookup}
-          isMobile={isMobile}
-          hasFilters={hasFilters}
-          onResetFilters={resetFilters}
-          labelFor={labelFor}
-          onInspectEntry={onInspectEntry}
-          onToggleSort={toggleSort}
-          compareEntries={compareEntries}
-          renderEntryDateCell={entryDateCell}
-          renderStatusBadge={statusBadge}
-          renderWatchlistButton={watchlistButton}
-          returnClass={returnClass}
-        />
       ) : rows.length === 0 ? (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-8 text-center text-sm text-slate-500 dark:text-slate-400">
           <p>No entries in this window{hasFilters ? " for the current filters" : ""}.</p>
@@ -916,12 +972,12 @@ export function RecentEntriesView({
                   className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-3 space-y-1.5"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                    <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1 min-w-0">
                         <span className="font-semibold truncate">{item.symbol}</span>
-                        {rankBadgeFor(item)}
                       </div>
                       <div className="text-xs text-slate-500 truncate">{item.name}</div>
+                      {renderIndexCell(item)}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span
@@ -958,6 +1014,7 @@ export function RecentEntriesView({
           <table className="w-full text-xs" data-testid="entries-table">
             <thead className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
               <tr>
+                {header("index", "Index")}
                 {header("asset", "Asset")}
                 {header("market_cap", "Market Cap", "text-right")}
                 {header("entry_date", "Entry Date")}
@@ -985,11 +1042,11 @@ export function RecentEntriesView({
                     }}
                     className="border-b border-slate-100 dark:border-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
                   >
+                    <td className="px-3 py-2">{renderIndexCell(item)}</td>
                     <td className="px-3 py-2">
                       <div className="font-semibold">{item.symbol}</div>
                       <div className="text-[11px] text-slate-500 truncate max-w-[260px]">
                         {item.name}
-                        {rankBadgeFor(item)}
                       </div>
                     </td>
                     <td
@@ -1029,7 +1086,7 @@ export function RecentEntriesView({
         </div>
       )}
 
-      {viewMode === "table" && rows.length > shown.length && (
+      {rows.length > shown.length && (
         <div className="flex justify-center">
           <button
             type="button"
