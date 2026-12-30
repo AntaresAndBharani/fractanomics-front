@@ -6,7 +6,10 @@ const workflowsDir = join(__dirname, "..", "..", ".github", "workflows");
 
 // Untrusted / event-derived contexts must reach shell scripts via `env:` only,
 // never as `${{ ... }}` interpolated directly into a `run:` block (CWE-78).
-const UNTRUSTED_EXPR_RE = /\$\{\{\s*(?:github\.event\.|inputs\.|github\.head_ref)/;
+// The scan covers the whole expression body, so wrapped forms such as
+// `format('{0}', inputs.x)` or `a || github.event.x` are caught too.
+// `github.event_name` is a trusted constant and stays allowed.
+const UNTRUSTED_EXPR_RE = /\$\{\{[^}]*?(?:github\.event(?!_)|\binputs\.|github\.head_ref)/;
 
 function findRunBlockInjections(yaml: string): string[] {
   const hits: string[] = [];
@@ -47,8 +50,14 @@ describe("GitHub Actions expression injection guard", () => {
       "    run: |",
       '      PR_NUM="${PR_NUMBER}"',
       "  - run: echo ${{ inputs.target }}",
+      "  - name: wrapped",
+      "    run: |",
+      "      echo ${{ format('{0}', inputs.target) }}",
+      "  - name: trusted constant",
+      "    run: |",
+      "      echo ${{ github.event_name }}",
     ].join("\n");
-    expect(findRunBlockInjections(sample)).toHaveLength(2);
+    expect(findRunBlockInjections(sample)).toHaveLength(3);
   });
 
   const files = readdirSync(workflowsDir).filter((f) => /\.ya?ml$/.test(f));
