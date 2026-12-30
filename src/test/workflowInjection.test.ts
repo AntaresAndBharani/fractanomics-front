@@ -9,7 +9,8 @@ const workflowsDir = join(__dirname, "..", "..", ".github", "workflows");
 // The scan covers the whole expression body, so wrapped forms such as
 // `format('{0}', inputs.x)` or `a || github.event.x` are caught too.
 // `github.event_name` is a trusted constant and stays allowed.
-const UNTRUSTED_EXPR_RE = /\$\{\{[^}]*?(?:github\.event(?!_)|\binputs\.|github\.head_ref)/;
+const UNTRUSTED_EXPR_RE =
+  /\$\{\{(?:(?!\}\}).)*?(?:github\.event(?!_)|\binputs\.|github\.head_ref)/;
 
 function findRunBlockInjections(yaml: string): string[] {
   const hits: string[] = [];
