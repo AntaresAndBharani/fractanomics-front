@@ -87,13 +87,16 @@ jobs:
       - name: Build, push, and deploy tagged preview revision
         if: steps.config.outputs.ready == 'true' && steps.base_service.outputs.exists == 'true'
         id: deploy
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_BACKEND_URL: ${{ steps.base_service.outputs.backend_url }}
         run: |
           REGION="${{ vars.GCP_REGION || 'europe-west1' }}"
           AR_REPO="${{ vars.ARTIFACT_REGISTRY_REPO || 'fractanomics' }}"
-          PR_NUM="${{ github.event.pull_request.number }}"
+          PR_NUM="${PR_NUMBER}"
           TAG="pr-${PR_NUM}"
           IMAGE_BASE="${REGION}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${AR_REPO}/${IMAGE_NAME}"
-          BACKEND_URL="${{ steps.base_service.outputs.backend_url }}"
+          BACKEND_URL="${BASE_BACKEND_URL}"
 
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build -t "${IMAGE_BASE}:${TAG}" .
@@ -145,11 +148,15 @@ jobs:
         if: steps.config.outputs.ready == 'true' && steps.base_service.outputs.exists == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+          DEPLOY_DIGEST: ${{ steps.deploy.outputs.digest }}
+          BASE_BACKEND_URL: ${{ steps.base_service.outputs.backend_url }}
         run: |
-          PR_NUM="${{ github.event.pull_request.number }}"
-          PREVIEW_URL="${{ steps.deploy.outputs.url }}"
-          IMAGE_REF="${{ steps.deploy.outputs.digest }}"
-          BACKEND_URL="${{ steps.base_service.outputs.backend_url }}"
+          PR_NUM="${PR_NUMBER}"
+          PREVIEW_URL="${DEPLOY_URL}"
+          IMAGE_REF="${DEPLOY_DIGEST}"
+          BACKEND_URL="${BASE_BACKEND_URL}"
           BODY="$(printf '<!-- fractanomics-pr-preview -->\n### Ephemeral Frontend Preview\n- **Preview URL:** %s\n- **Proxied Backend:** %s\n- **Image:** `%s`\n' "$PREVIEW_URL" "$BACKEND_URL" "$IMAGE_REF")"
 
           COMMENT_ID="$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/comments" \
