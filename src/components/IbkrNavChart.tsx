@@ -30,15 +30,27 @@ export function IbkrNavChart({ theme, baseCurrency, history }: IbkrNavChartProps
   const seriesRef = useRef<ISeriesApi<"Area"> | null>(null);
   const intervalRef = useRef<Interval>("1D");
 
+  // lightweight-charts throws on unsorted / duplicate / NaN times, so normalize
+  // once up front (last point wins for a duplicated date) and let the range
+  // filter, delta badge and series all share the same chronological data.
+  const sortedHistory = useMemo(() => {
+    const byDate = new Map<string, IbkrNavPoint>();
+    for (const pt of history) {
+      if (Number.isFinite(isoDateToEpoch(pt.date)) && Number.isFinite(pt.total_base)) {
+        byDate.set(pt.date, pt);
+      }
+    }
+    return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }, [history]);
+
   const filteredPoints = useMemo(() => {
-    if (history.length === 0) return [];
-    if (range === "ALL") return history;
-    const latest = Date.parse(`${history[history.length - 1].date}T00:00:00Z`);
-    if (!Number.isFinite(latest)) return history;
+    if (sortedHistory.length === 0) return [];
+    if (range === "ALL") return sortedHistory;
+    const lastDate = sortedHistory[sortedHistory.length - 1].date;
+    const latest = Date.parse(`${lastDate}T00:00:00Z`);
     let cutoff = 0;
     if (range === "YTD") {
-      const year = history[history.length - 1].date.slice(0, 4);
-      cutoff = Date.parse(`${year}-01-01T00:00:00Z`);
+      cutoff = Date.parse(`${lastDate.slice(0, 4)}-01-01T00:00:00Z`);
     } else if (range === "3M") {
       cutoff = latest - 92 * 86_400_000;
     } else if (range === "6M") {
@@ -46,9 +58,11 @@ export function IbkrNavChart({ theme, baseCurrency, history }: IbkrNavChartProps
     } else {
       cutoff = latest - 366 * 86_400_000;
     }
-    const subset = history.filter((pt) => Date.parse(`${pt.date}T00:00:00Z`) >= cutoff);
-    return subset.length >= 2 ? subset : history;
-  }, [history, range]);
+    const subset = sortedHistory.filter(
+      (pt) => Date.parse(`${pt.date}T00:00:00Z`) >= cutoff
+    );
+    return subset.length >= 2 ? subset : sortedHistory;
+  }, [sortedHistory, range]);
 
   const seriesData = useMemo(
     () =>
@@ -121,7 +135,11 @@ export function IbkrNavChart({ theme, baseCurrency, history }: IbkrNavChartProps
 
   useEffect(() => {
     if (!chartRef.current || !seriesRef.current) return;
-    chartRef.current.applyOptions(getBaseChartOptions(theme, intervalRef));
+    chartRef.current.applyOptions({
+      ...getBaseChartOptions(theme, intervalRef),
+      handleScroll: false,
+      handleScale: false,
+    });
     seriesRef.current.setData(seriesData);
     chartRef.current.timeScale().fitContent();
   }, [theme, seriesData]);

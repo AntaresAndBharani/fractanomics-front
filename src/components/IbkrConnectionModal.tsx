@@ -266,6 +266,8 @@ export function IbkrConnectionModal({
                   </span>
                   <input
                     type="password"
+                    autoComplete="off"
+                    spellCheck={false}
                     value={flexToken}
                     onChange={(e) => setFlexToken(e.target.value)}
                     disabled={syncing}

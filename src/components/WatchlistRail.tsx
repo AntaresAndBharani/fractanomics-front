@@ -259,6 +259,15 @@ export function WatchlistRail({
     );
   }, [watchlists, activeWatchlistId]);
 
+  // Mutation target for star / quick-toggle actions. The virtual IBKR Holdings list
+  // is read-only, so fall back to an editable list while it is the viewed list.
+  const targetWatchlist = useMemo(() => {
+    if (!activeWatchlist) return null;
+    if (!isReadOnlyWatchlistId(activeWatchlist.id)) return activeWatchlist;
+    const editable = (watchlists ?? []).filter((w) => !isReadOnlyWatchlistId(w.id));
+    return editable.find((w) => w.isDefault) ?? editable[0] ?? null;
+  }, [activeWatchlist, watchlists]);
+
   const resolvedMemberships = useMemo(() => {
     if (parentResolvedMemberships) return parentResolvedMemberships;
     if (!watchlists || watchlists.length === 0) return new Map<string, ResolvedWatchlistMembership>();
@@ -275,6 +284,10 @@ export function WatchlistRail({
 
   const activeMembership = activeWatchlist
     ? resolvedMemberships.get(activeWatchlist.id)
+    : undefined;
+
+  const targetMembership = targetWatchlist
+    ? resolvedMemberships.get(targetWatchlist.id)
     : undefined;
 
   const effectivePinnedSymbols = activeWatchlist
@@ -915,21 +928,21 @@ export function WatchlistRail({
     (hasExpandedCatalog || scopeRows.length > 0);
 
   const activeIndexRule = useMemo<WatchlistIndexRule | null>(() => {
-    if (!activeWatchlist?.rules) return null;
+    if (!targetWatchlist?.rules) return null;
     const key = selectedStockIndex.trim().toUpperCase();
-    return activeWatchlist.rules.find((r) => r.indexId === key) ?? null;
-  }, [activeWatchlist, selectedStockIndex]);
+    return targetWatchlist.rules.find((r) => r.indexId === key) ?? null;
+  }, [targetWatchlist, selectedStockIndex]);
 
   const handleQuickToggleTarget = useCallback(
     (symbol: string) => {
-      if (activeWatchlist && onToggleSymbolInWatchlist) {
-        const had = activeWatchlist.symbols.includes(symbol);
-        const res = onToggleSymbolInWatchlist(activeWatchlist.id, symbol);
+      if (targetWatchlist && onToggleSymbolInWatchlist) {
+        const had = targetWatchlist.symbols.includes(symbol);
+        const res = onToggleSymbolInWatchlist(targetWatchlist.id, symbol);
         if (res.ok && onNotifyToast) {
           onNotifyToast(
-            `${had ? "Removed" : "Added"} ${symbol} ${had ? "from" : "to"} ${activeWatchlist.name}`,
+            `${had ? "Removed" : "Added"} ${symbol} ${had ? "from" : "to"} ${targetWatchlist.name}`,
             () => {
-              onToggleSymbolInWatchlist(activeWatchlist.id, symbol);
+              onToggleSymbolInWatchlist(targetWatchlist.id, symbol);
             }
           );
         } else if (!res.ok && res.error && onNotifyToast) {
@@ -939,7 +952,7 @@ export function WatchlistRail({
       }
       onTogglePin?.(symbol);
     },
-    [activeWatchlist, onToggleSymbolInWatchlist, onTogglePin, onNotifyToast]
+    [targetWatchlist, onToggleSymbolInWatchlist, onTogglePin, onNotifyToast]
   );
 
   const starPopoverRuleHits = useMemo(() => {
@@ -959,10 +972,10 @@ export function WatchlistRail({
     const useSmartPopover =
       Boolean(watchlists && watchlists.length >= 1) &&
       Boolean(onToggleSymbolInWatchlist);
-    const inTargetManual = activeMembership
-      ? activeMembership.manualSet.has(row.symbol)
+    const inTargetManual = targetMembership
+      ? targetMembership.manualSet.has(row.symbol)
       : pinnedSet?.has(row.symbol) ?? false;
-    const targetRuleHit = activeMembership?.ruleSourceBySymbol.get(row.symbol) ?? null;
+    const targetRuleHit = targetMembership?.ruleSourceBySymbol.get(row.symbol) ?? null;
     const isExcludedFromRule =
       activeTab === "stocks" && activeIndexRule
         ? activeIndexRule.excludedSymbols.includes(row.symbol)
@@ -995,7 +1008,7 @@ export function WatchlistRail({
         isInTargetManual={inTargetManual}
         targetRuleHit={targetRuleHit}
         isExcludedFromRule={isExcludedFromRule}
-        targetWatchlistName={activeWatchlist?.name ?? "Pinned"}
+        targetWatchlistName={targetWatchlist?.name ?? "Pinned"}
         isPinned={pinnedSet?.has(row.symbol) ?? false}
         memberLists={memberLists.filter((wl) => !isReadOnlyWatchlistId(wl.id))}
         useSmartPopover={useSmartPopover}
@@ -1008,10 +1021,10 @@ export function WatchlistRail({
         onTogglePin={onTogglePin}
         onQuickToggleTarget={handleQuickToggleTarget}
         onExcludeFromRule={
-          activeWatchlist && onExcludeSymbolFromRule
+          targetWatchlist && onExcludeSymbolFromRule
             ? (idxId, sym) => {
-                onExcludeSymbolFromRule(activeWatchlist.id, idxId, sym);
-                onNotifyToast?.(`Excluded ${sym} from ${idxId} rule in ${activeWatchlist.name}`);
+                onExcludeSymbolFromRule(targetWatchlist.id, idxId, sym);
+                onNotifyToast?.(`Excluded ${sym} from ${idxId} rule in ${targetWatchlist.name}`);
               }
             : undefined
         }
@@ -1277,20 +1290,20 @@ export function WatchlistRail({
               {activeTab === "stocks" &&
                 !isSearching &&
                 rankedStockResult.totalCount > 0 &&
-                activeWatchlist &&
+                targetWatchlist &&
                 onUpsertIndexRule && (
                   <LivePresetBar
                     indexId={selectedStockIndex.toUpperCase()}
                     indexLabel={formatIndexDisplayLabel(selectedStockIndex).split(" · ")[1] ?? selectedStockIndex}
                     totalCount={rankedStockResult.totalCount}
                     hasMarketCapData={rankedStockResult.hasMarketCapData}
-                    targetWatchlistName={activeWatchlist.name}
+                    targetWatchlistName={targetWatchlist.name}
                     activeRule={activeIndexRule}
                     sortMode={stockSortMode}
                     onChangeSortMode={setStockSortMode}
                     compact={!isSheet}
                     onApplyPreset={(mode, value) => {
-                      const res = onUpsertIndexRule(activeWatchlist.id, {
+                      const res = onUpsertIndexRule(targetWatchlist.id, {
                         indexId: selectedStockIndex,
                         mode,
                         value,
@@ -1304,20 +1317,20 @@ export function WatchlistRail({
                               ? `Top ${value}`
                               : `Top ${value}%`;
                         onNotifyToast?.(
-                          `Live rule set: ${selectedStockIndex.toUpperCase()} ${label} in ${activeWatchlist.name}`
+                          `Live rule set: ${selectedStockIndex.toUpperCase()} ${label} in ${targetWatchlist.name}`
                         );
                       } else if (res.error) {
                         onNotifyToast?.(res.error);
                       }
                     }}
                     onRemoveRule={() => {
-                      onRemoveIndexRule?.(activeWatchlist.id, selectedStockIndex);
+                      onRemoveIndexRule?.(targetWatchlist.id, selectedStockIndex);
                       onNotifyToast?.(
-                        `Removed ${selectedStockIndex.toUpperCase()} live rule from ${activeWatchlist.name}`
+                        `Removed ${selectedStockIndex.toUpperCase()} live rule from ${targetWatchlist.name}`
                       );
                     }}
                     onConvertRuleToStatic={() => {
-                      onConvertRuleToStatic?.(activeWatchlist.id, selectedStockIndex);
+                      onConvertRuleToStatic?.(targetWatchlist.id, selectedStockIndex);
                       onNotifyToast?.(
                         `Converted ${selectedStockIndex.toUpperCase()} rule to static symbols`
                       );
