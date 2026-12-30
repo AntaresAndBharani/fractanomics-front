@@ -38,6 +38,7 @@ import type {
   WatchlistStrategyEntry,
   WatchlistStrategyProgress,
 } from "../hooks/useWatchlistStrategy";
+import { isReadOnlyWatchlistId, type IbkrPosition } from "../types/ibkr";
 import type {
   CatalogInstrument,
   InstrumentSummary,
@@ -132,6 +133,7 @@ interface WatchlistRailProps {
   onStockSignalFilterChange?: (filter: StockSignalFilter) => void;
   onViewIndexStocks?: (indexSymbol: string) => void;
   variant?: "sidebar" | "sheet";
+  ibkrHeldBySymbol?: ReadonlyMap<string, IbkrPosition>;
 }
 
 const MARKET_TAB_LABELS: Partial<Record<WatchlistTab, string>> = {
@@ -178,6 +180,7 @@ export function WatchlistRail({
   onNotifyToast,
   onVisibleSymbolsChange,
   onOpenWatchlistManager,
+  ibkrHeldBySymbol,
   watchlistStatsActive = false,
   activeStatsScope = null,
   onOpenWatchlistStats,
@@ -971,6 +974,13 @@ export function WatchlistRail({
         ? rankBySymbol.get(row.symbol.toUpperCase()) ?? null
         : null;
 
+    const ibkrPos = ibkrHeldBySymbol?.get(row.symbol);
+    const ibkrHeldTitle = ibkrPos
+      ? `Held in IBKR: ${ibkrPos.quantity} @ ${ibkrPos.avg_cost.toFixed(2)} ${ibkrPos.currency}`
+      : null;
+    const isReadOnlyActive =
+      activeTab === "pinned" && isReadOnlyWatchlistId(activeWatchlist?.id);
+
     return (
       <SidebarAssetRow
         key={row.symbol}
@@ -987,11 +997,12 @@ export function WatchlistRail({
         isExcludedFromRule={isExcludedFromRule}
         targetWatchlistName={activeWatchlist?.name ?? "Pinned"}
         isPinned={pinnedSet?.has(row.symbol) ?? false}
-        memberLists={memberLists}
+        memberLists={memberLists.filter((wl) => !isReadOnlyWatchlistId(wl.id))}
         useSmartPopover={useSmartPopover}
-        hasPinAction={Boolean(onTogglePin || onToggleSymbolInWatchlist)}
+        hasPinAction={!isReadOnlyActive && Boolean(onTogglePin || onToggleSymbolInWatchlist)}
         hasPortfolioAction={Boolean(onOpenMembershipDialog)}
         hasViewStocksAction={Boolean(onViewIndexStocks)}
+        ibkrHeldTitle={ibkrHeldTitle}
         onSelectSymbol={onSelectSymbol}
         onViewIndexStocks={handleViewIndexStocksClick}
         onTogglePin={onTogglePin}
@@ -1080,8 +1091,14 @@ export function WatchlistRail({
                 watchlists &&
                 onSelectWatchlist && (
                   <ActiveTargetBar
-                    watchlists={watchlists}
-                    activeWatchlist={activeWatchlist}
+                    watchlists={watchlists.filter((wl) => !isReadOnlyWatchlistId(wl.id))}
+                    activeWatchlist={
+                      isReadOnlyWatchlistId(activeWatchlist.id)
+                        ? (watchlists.find((wl) => !isReadOnlyWatchlistId(wl.id) && wl.isDefault) ??
+                            watchlists.find((wl) => !isReadOnlyWatchlistId(wl.id)) ??
+                            activeWatchlist)
+                        : activeWatchlist
+                    }
                     resolvedCountById={resolvedCountById}
                     onSelectWatchlist={onSelectWatchlist}
                     onCreateWatchlist={
@@ -1613,7 +1630,7 @@ export function WatchlistRail({
             open={true}
             symbol={starPopover.symbol}
             anchorEl={starPopover.anchorEl}
-            watchlists={watchlists}
+            watchlists={watchlists.filter((wl) => !isReadOnlyWatchlistId(wl.id))}
             resolvedCountById={resolvedCountById}
             ruleSourceByWatchlistId={starPopoverRuleHits}
             inPortfolio={activePortfolioBySymbol.has(starPopover.symbol)}

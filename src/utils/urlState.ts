@@ -17,7 +17,7 @@ import {
 
 export const MAX_COMPARATOR_ASSETS = 8;
 
-export type AppView = "terminal" | "entries" | "comparator";
+export type AppView = "terminal" | "entries" | "comparator" | "ibkr";
 export type AuthRoute = "login";
 export type TerminalPaneMode = "chart" | "portfolio" | "watchlist-stats";
 
@@ -309,7 +309,9 @@ export function parseLocationState(
     ? "comparator"
     : /^\/entries\/?$/i.test(pathname)
       ? "entries"
-      : "terminal";
+      : /^\/ibkr\/?$/i.test(pathname)
+        ? "ibkr"
+        : "terminal";
 
   const params = new URLSearchParams(search);
   const base = normalizeSymbol(params.get("base")) ?? DEFAULT_COMPARATOR_URL_STATE.base;
@@ -390,6 +392,10 @@ export function buildLocationHref(
 
   if (view === "entries") {
     return "/entries";
+  }
+
+  if (view === "ibkr") {
+    return "/ibkr";
   }
 
   const base = normalizeSymbol(comparator.base) ?? DEFAULT_COMPARATOR_URL_STATE.base;

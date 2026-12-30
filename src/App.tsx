@@ -15,6 +15,7 @@ import { ComparatorView } from "./components/ComparatorView";
 import { RecentEntriesView } from "./components/RecentEntriesView";
 import { useRecentEntries } from "./hooks/useRecentEntries";
 import { Header } from "./components/Header";
+import { IbkrAccountView } from "./components/IbkrAccountView";
 import {
   InfoGuideDrawer,
   type GuideLiveSnapshot,
@@ -50,6 +51,7 @@ import {
   resolveMarketScopeSymbols,
 } from "./utils/stockIndices";
 import { resolveAllWatchlists } from "./utils/watchlistRules";
+import { IBKR_WATCHLIST_ID, isReadOnlyWatchlistId } from "./types/ibkr";
 import type { WatchlistRuleMode } from "./types/portfolio";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type { AuthUser } from "./api/client";
@@ -57,6 +59,7 @@ import { useAppRoute } from "./hooks/useAppRoute";
 import { useAuth } from "./hooks/useAuth";
 import { useCandleCache } from "./hooks/useCandleCache";
 import { useComparatorData } from "./hooks/useComparatorData";
+import { useIbkrAccount } from "./hooks/useIbkrAccount";
 import { useIsMobile } from "./hooks/useIsMobile";
 import { useMarketData } from "./hooks/useMarketData";
 import {
@@ -271,10 +274,21 @@ function AuthenticatedApp({
     [terminalView, setStatsScope]
   );
 
-  const customCatalogInstruments = useMemo(
-    () => pinnedWatchlist.customInstruments.map(customToCatalogInstrument),
-    [pinnedWatchlist.customInstruments]
-  );
+  const [ibkrCatalogShadow, setIbkrCatalogShadow] = useState<CustomPortfolioInstrument[]>([]);
+  const [ibkrWatchlistSelected, setIbkrWatchlistSelected] = useState(false);
+
+  const customCatalogInstruments = useMemo(() => {
+    const base = pinnedWatchlist.customInstruments.map(customToCatalogInstrument);
+    const seen = new Set(base.map((item) => item.symbol.toUpperCase()));
+    for (const ibkrItem of ibkrCatalogShadow) {
+      const sym = ibkrItem.symbol.toUpperCase();
+      if (!seen.has(sym)) {
+        seen.add(sym);
+        base.push(customToCatalogInstrument(ibkrItem));
+      }
+    }
+    return base;
+  }, [pinnedWatchlist.customInstruments, ibkrCatalogShadow]);
 
   const portfolioActiveSymbols = useMemo(() => {
     const out: string[] = [];
@@ -392,6 +406,43 @@ function AuthenticatedApp({
     scopedSymbols: scopedQuoteSymbols,
     customInstruments: customCatalogInstruments,
   });
+
+  const ibkr = useIbkrAccount(quotesBySymbol);
+  const ibkrHeldSymbolSet = useMemo(
+    () => new Set(ibkr.ibkrHeldSymbols),
+    [ibkr.ibkrHeldSymbols]
+  );
+  const ibkrStatusTone: "connected" | "error" | "idle" = ibkr.error
+    ? "error"
+    : ibkr.status.connected || ibkr.status.has_snapshot
+      ? "connected"
+      : "idle";
+  useEffect(() => {
+    setIbkrCatalogShadow(ibkr.ibkrCatalogInstruments);
+  }, [ibkr.ibkrCatalogInstruments]);
+  const effectiveActiveWatchlistId =
+    ibkrWatchlistSelected && ibkr.ibkrVirtualWatchlist
+      ? IBKR_WATCHLIST_ID
+      : pinnedWatchlist.activeWatchlistId;
+  const handleSelectSidebarWatchlist = useCallback(
+    (id: string) => {
+      if (isReadOnlyWatchlistId(id)) {
+        setIbkrWatchlistSelected(true);
+        return;
+      }
+      setIbkrWatchlistSelected(false);
+      pinnedWatchlist.setActiveWatchlistId(id);
+    },
+    [pinnedWatchlist]
+  );
+  useEffect(() => {
+    if (
+      ibkr.ibkrHeldSymbols.length > 0 &&
+      (view === "ibkr" || effectiveActiveWatchlistId === IBKR_WATCHLIST_ID)
+    ) {
+      ensureMarketQuotes(ibkr.ibkrHeldSymbols);
+    }
+  }, [ibkr.ibkrHeldSymbols, view, effectiveActiveWatchlistId, ensureMarketQuotes]);
 
   useEffect(() => {
     setActiveSymbolShadow(activeSymbol);
@@ -1787,15 +1838,21 @@ function AuthenticatedApp({
     enabled: view === "entries",
     extraSymbols: entriesExtraSymbols,
   });
-  const entriesWatchlists = useMemo(
-    () =>
-      pinnedWatchlist.watchlists.map((wl) => ({
-        id: wl.id,
-        name: wl.name,
-        symbols: resolvedSymbolsByWatchlistId.get(wl.id) ?? [],
-      })),
-    [pinnedWatchlist.watchlists, resolvedSymbolsByWatchlistId]
-  );
+  const entriesWatchlists = useMemo(() => {
+    const base = pinnedWatchlist.watchlists.map((wl) => ({
+      id: wl.id,
+      name: wl.name,
+      symbols: resolvedSymbolsByWatchlistId.get(wl.id) ?? [],
+    }));
+    if (ibkr.ibkrVirtualWatchlist) {
+      base.push({
+        id: ibkr.ibkrVirtualWatchlist.id,
+        name: ibkr.ibkrVirtualWatchlist.name,
+        symbols: ibkr.ibkrVirtualWatchlist.symbols,
+      });
+    }
+    return base;
+  }, [pinnedWatchlist.watchlists, resolvedSymbolsByWatchlistId, ibkr.ibkrVirtualWatchlist]);
   const entriesDefaultSymbols = useMemo(
     () =>
       new Set(
@@ -1899,15 +1956,46 @@ function AuthenticatedApp({
     [membershipDialogSymbol, portfolioSync.document.intervals]
   );
 
+  const sidebarWatchlists = useMemo(
+    () =>
+      ibkr.ibkrVirtualWatchlist
+        ? [...pinnedWatchlist.watchlists, ibkr.ibkrVirtualWatchlist]
+        : pinnedWatchlist.watchlists,
+    [pinnedWatchlist.watchlists, ibkr.ibkrVirtualWatchlist]
+  );
+
+  const sidebarResolvedMembershipsById = useMemo(() => {
+    if (!ibkr.ibkrVirtualWatchlist) return resolvedMembershipsById;
+    const next = new Map(resolvedMembershipsById);
+    next.set(IBKR_WATCHLIST_ID, {
+      resolvedSymbols: ibkr.ibkrVirtualWatchlist.symbols,
+      manualSet: new Set(ibkr.ibkrVirtualWatchlist.symbols),
+      ruleSourceBySymbol: new Map(),
+      ruleResolvedCounts: new Map(),
+    });
+    return next;
+  }, [resolvedMembershipsById, ibkr.ibkrVirtualWatchlist]);
+
+  const handleInspectIbkrSymbol = useCallback(
+    (symbol: string) => {
+      setHoveredReadout(null);
+      setActiveSymbol(symbol);
+      setTerminalView("chart");
+      setView("terminal", catalogSymbols);
+    },
+    [setActiveSymbol, setTerminalView, setView, catalogSymbols]
+  );
+
   const watchlistRailProps = {
     instruments,
     catalog,
     quotesBySymbol,
     pinnedSymbols: pinnedWatchlist.pinnedSymbols,
-    watchlists: pinnedWatchlist.watchlists,
-    resolvedMembershipsById,
-    activeWatchlistId: pinnedWatchlist.activeWatchlistId,
-    onSelectWatchlist: pinnedWatchlist.setActiveWatchlistId,
+    watchlists: sidebarWatchlists,
+    ibkrHeldBySymbol: ibkr.ibkrHeldBySymbol,
+    resolvedMembershipsById: sidebarResolvedMembershipsById,
+    activeWatchlistId: effectiveActiveWatchlistId,
+    onSelectWatchlist: handleSelectSidebarWatchlist,
     onToggleSymbolInWatchlist: handleToggleSymbolInWatchlist,
     onQuickCreateWatchlistWithSymbol: handleQuickCreateWatchlistWithSymbol,
     onCreateWatchlist: handleCreateWatchlist,
@@ -1993,9 +2081,11 @@ function AuthenticatedApp({
         statusTone={statusTone}
         activeView={view}
         onSelectView={(nextView) => setView(nextView, catalogSymbols)}
-        wide={view === "comparator" || view === "entries"}
+        wide={view === "comparator" || view === "entries" || view === "ibkr"}
         terminalHref={terminalHref}
         comparatorHref={comparatorHref}
+        ibkrHref="/ibkr"
+        ibkrStatusTone={ibkrStatusTone}
         onOpenGuide={() => handleOpenGuide()}
         mobileSymbol={view === "terminal" ? activeSymbol : undefined}
         mobilePriceLabel={view === "terminal" ? mobilePriceLabel : undefined}
@@ -2007,6 +2097,9 @@ function AuthenticatedApp({
         accountMenu={
           <AccountMenu
             user={user}
+            onOpenIbkr={() => setView("ibkr", catalogSymbols)}
+            ibkrConnected={ibkr.status.connected || ibkr.status.has_snapshot}
+            ibkrHasError={Boolean(ibkr.error)}
             onOpenChangePassword={() => setChangePasswordModalOpen(true)}
             onSignOut={onSignOut}
             onSignOutAll={onSignOutAll}
@@ -2016,6 +2109,9 @@ function AuthenticatedApp({
           <AccountMenu
             user={user}
             compact
+            onOpenIbkr={() => setView("ibkr", catalogSymbols)}
+            ibkrConnected={ibkr.status.connected || ibkr.status.has_snapshot}
+            ibkrHasError={Boolean(ibkr.error)}
             onOpenChangePassword={() => setChangePasswordModalOpen(true)}
             onSignOut={onSignOut}
             onSignOutAll={onSignOutAll}
@@ -2025,12 +2121,20 @@ function AuthenticatedApp({
 
       {isStale && <StaleBanner warning={staleWarning} onRetry={refresh} />}
 
-      {view === "comparator" ? (
+      {view === "ibkr" ? (
+        <main className="max-w-[1680px] mx-auto p-3 md:p-4">
+          <IbkrAccountView
+            theme={theme}
+            ibkr={ibkr}
+            onInspectSymbol={handleInspectIbkrSymbol}
+          />
+        </main>
+      ) : view === "comparator" ? (
         <ComparatorView
           instruments={instruments}
           catalog={catalog}
           catalogSymbols={catalogSymbols}
-          watchlists={pinnedWatchlist.watchlists}
+          watchlists={sidebarWatchlists}
           marketsLoading={marketsLoading}
           marketsError={marketsError}
           comparatorState={comparator}
@@ -2060,6 +2164,7 @@ function AuthenticatedApp({
           onRetry={recentEntries.retry}
           watchlists={entriesWatchlists}
           defaultWatchlistSymbols={entriesDefaultSymbols}
+          ibkrHeldSymbols={ibkrHeldSymbolSet}
           onToggleWatchlist={handleTogglePin}
           onInspectEntry={handleInspectEntry}
         />
@@ -2181,6 +2286,8 @@ function AuthenticatedApp({
                 onViewStocks={() => handleViewIndexStocks(activeSymbol)}
                 memberIndices={activeCatalogMeta?.indices}
                 onSelectIndex={handleViewIndexStocks}
+                ibkrQuantity={ibkr.ibkrHeldBySymbol.get(activeSymbol)?.quantity ?? null}
+                onOpenIbkr={() => setView("ibkr", catalogSymbols)}
               />
 
               <ChartToolbar

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, KeyRound, Loader2, LogOut, Smartphone, User } from "lucide-react";
+import { ChevronDown, KeyRound, Landmark, Loader2, LogOut, Smartphone, User } from "lucide-react";
 import type { AuthUser } from "../api/client";
 
 interface AccountMenuProps {
   user: AuthUser;
   compact?: boolean;
+  onOpenIbkr?: () => void;
+  ibkrConnected?: boolean;
+  ibkrHasError?: boolean;
   onOpenChangePassword: () => void;
   onSignOut: () => Promise<void>;
   onSignOutAll: () => Promise<void>;
@@ -13,6 +16,9 @@ interface AccountMenuProps {
 export function AccountMenu({
   user,
   compact = false,
+  onOpenIbkr,
+  ibkrConnected = false,
+  ibkrHasError = false,
   onOpenChangePassword,
   onSignOut,
   onSignOutAll,
@@ -129,6 +135,35 @@ export function AccountMenu({
           )}
 
           <div className="p-1.5 space-y-0.5 text-xs">
+            {onOpenIbkr && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={busyAction !== null}
+                onClick={() => {
+                  setOpen(false);
+                  onOpenIbkr();
+                }}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 text-left disabled:opacity-50"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Landmark className="w-3.5 h-3.5 shrink-0 text-indigo-500" />
+                  <span>IBKR Account</span>
+                </span>
+                <span
+                  className={`font-mono text-[10px] ${
+                    ibkrHasError
+                      ? "text-rose-500"
+                      : ibkrConnected
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-slate-400"
+                  }`}
+                >
+                  {ibkrHasError ? "Error" : ibkrConnected ? "Connected" : "Connect"}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               role="menuitem"
