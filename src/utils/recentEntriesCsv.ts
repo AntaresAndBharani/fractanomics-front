@@ -1,4 +1,5 @@
 import type { RecentEntryItem } from "../types/entries";
+import type { IbkrHoldingSummary } from "../types/ibkr";
 import { neutralizeCsvFormula } from "./csvSafety";
 import { toUsdMarketCap } from "./marketCap";
 
@@ -19,6 +20,9 @@ const HEADERS = [
   "Currency",
   "Market Cap (USD)",
   "Market Cap (Native)",
+  "In IBKR Portfolio",
+  "IBKR Value",
+  "IBKR Currency",
 ] as const;
 
 export function csvEscape(value: string | number | null | undefined): string {
@@ -33,11 +37,18 @@ export function csvEscape(value: string | number | null | undefined): string {
 
 export function buildRecentEntriesCsv(
   rows: readonly RecentEntryItem[],
-  strategyLabel: (strategyId: string) => string = (id) => id
+  strategyLabel: (strategyId: string) => string = (id) => id,
+  ibkrHoldingsBySymbol?: ReadonlyMap<string, IbkrHoldingSummary>,
+  ibkrHeldSymbols?: ReadonlySet<string>
 ): string {
   const lines = [HEADERS.join(",")];
   for (const r of rows) {
     const usdCap = toUsdMarketCap(r.market_cap, r.currency);
+    const sym = r.symbol.trim().toUpperCase();
+    const holding = ibkrHoldingsBySymbol?.get(sym);
+    const inIbkr =
+      Boolean(holding) ||
+      Boolean(ibkrHeldSymbols?.has(sym) || ibkrHeldSymbols?.has(r.symbol));
     lines.push(
       [
         r.symbol,
@@ -58,6 +69,9 @@ export function buildRecentEntriesCsv(
         r.currency,
         usdCap === null ? null : Math.round(usdCap),
         r.market_cap === null ? null : Math.round(r.market_cap),
+        inIbkr ? "Yes" : "No",
+        holding ? holding.valueBase.toFixed(2) : null,
+        holding ? holding.baseCurrency : null,
       ]
         .map(csvEscape)
         .join(",")

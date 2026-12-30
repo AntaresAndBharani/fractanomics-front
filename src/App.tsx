@@ -438,7 +438,9 @@ function AuthenticatedApp({
   useEffect(() => {
     if (
       ibkr.ibkrHeldSymbols.length > 0 &&
-      (view === "ibkr" || effectiveActiveWatchlistId === IBKR_WATCHLIST_ID)
+      (view === "ibkr" ||
+        view === "entries" ||
+        effectiveActiveWatchlistId === IBKR_WATCHLIST_ID)
     ) {
       ensureMarketQuotes(ibkr.ibkrHeldSymbols);
     }
@@ -2165,6 +2167,8 @@ function AuthenticatedApp({
           watchlists={entriesWatchlists}
           defaultWatchlistSymbols={entriesDefaultSymbols}
           ibkrHeldSymbols={ibkrHeldSymbolSet}
+          ibkrHoldingsBySymbol={ibkr.ibkrHoldingsBySymbol}
+          ibkrHasSnapshot={ibkr.status.has_snapshot || Boolean(ibkr.snapshot)}
           onToggleWatchlist={handleTogglePin}
           onInspectEntry={handleInspectEntry}
         />

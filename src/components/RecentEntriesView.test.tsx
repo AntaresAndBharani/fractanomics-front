@@ -847,4 +847,180 @@ describe("RecentEntriesView", () => {
     expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("1");
     expect(within(screen.getByTestId("entries-cards")).getByText("BTCUSD")).toBeInTheDocument();
   });
+
+  it("renders IBKR Value column with tooltips, sorts unheld last, and filters via IBKR Portfolio column filter", () => {
+    const { catalog, entries } = buildMarketCapFixtures();
+    const holdings = new Map([
+      [
+        "AAPL",
+        {
+          symbol: "AAPL",
+          valueBase: 14820.5,
+          baseCurrency: "EUR",
+          quantity: 70,
+          avgCost: 218.4,
+          nativeCurrency: "USD",
+          unrealizedPnlBase: 645.2,
+          unrealizedPnlPct: 4.55,
+          usingLive: true,
+          accountCount: 1,
+        },
+      ],
+      [
+        "ITX.MC",
+        {
+          symbol: "ITX.MC",
+          valueBase: 7248,
+          baseCurrency: "EUR",
+          quantity: 30,
+          avgCost: 232.1,
+          nativeCurrency: "EUR",
+          unrealizedPnlBase: 285,
+          unrealizedPnlPct: 4.09,
+          usingLive: false,
+          accountCount: 2,
+        },
+      ],
+    ]);
+
+    render(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        catalog={catalog}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        ibkrHoldingsBySymbol={holdings}
+        ibkrHasSnapshot={true}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    const aaplVal = screen.getByTestId("entries-ibkr-value-AAPL");
+    expect(aaplVal).toHaveTextContent("14,820.50 EUR");
+    expect(aaplVal).toHaveAttribute("title", expect.stringContaining("LIVE"));
+    expect(aaplVal).toHaveAttribute("title", expect.stringContaining("70 @ $218.40"));
+    expect(aaplVal).toHaveAttribute("title", expect.stringContaining("+645.20 EUR (+4.55%)"));
+
+    const itxVal = screen.getByTestId("entries-ibkr-value-ITX.MC");
+    expect(itxVal).toHaveTextContent("7,248.00 EUR");
+    expect(itxVal).toHaveAttribute("title", expect.stringContaining("EOD"));
+    expect(itxVal).toHaveAttribute("title", expect.stringContaining("2 accounts"));
+
+    // Sort by IBKR Value desc -> AAPL, ITX.MC, then unheld rows strictly last
+    const sortBtn = screen.getByRole("button", { name: "Sort by IBKR Value" });
+    fireEvent.click(sortBtn);
+    let rows = within(screen.getByTestId("entries-table")).getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("AAPL");
+    expect(rows[1]).toHaveTextContent("ITX.MC");
+    expect(rows[2]).toHaveTextContent("—");
+
+    // Sort asc -> ITX.MC, AAPL, unheld rows still last
+    fireEvent.click(sortBtn);
+    rows = within(screen.getByTestId("entries-table")).getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("ITX.MC");
+    expect(rows[1]).toHaveTextContent("AAPL");
+    expect(rows[2]).toHaveTextContent("—");
+
+    // Filter columns -> IBKR Portfolio (no search input, fixed 2 options with counts)
+    fireEvent.click(screen.getByTestId("col-filter-ibkr"));
+    const popover = screen.getByTestId("col-filter-popover-ibkr");
+    expect(within(popover).queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(within(popover).queryByTestId("ibkr-filter-disconnected-note")).not.toBeInTheDocument();
+
+    fireEvent.click(within(popover).getByRole("button", { name: /In IBKR Portfolio/ }));
+    expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("2");
+    expect(screen.getByTestId("entries-active-column-chips")).toHaveTextContent(
+      "IBKR Portfolio:In IBKR Portfolio"
+    );
+    rows = within(screen.getByTestId("entries-table")).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+
+    // Switch to Not in IBKR only
+    fireEvent.click(within(popover).getByRole("button", { name: /In IBKR Portfolio/ }));
+    fireEvent.click(within(popover).getByRole("button", { name: /Not in IBKR/ }));
+    expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("4");
+  });
+
+  it("keeps IBKR Value column and filter visible with hint when IBKR is disconnected", () => {
+    const { catalog, entries } = buildMarketCapFixtures();
+    render(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        catalog={catalog}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        ibkrHasSnapshot={false}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Sort by IBKR Value" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("col-filter-ibkr"));
+    const popover = screen.getByTestId("col-filter-popover-ibkr");
+    expect(within(popover).getByTestId("ibkr-filter-disconnected-note")).toHaveTextContent(
+      "Connect or sync your IBKR account on the IBKR tab to match held positions."
+    );
+    expect(within(popover).getByRole("button", { name: /In IBKR Portfolio/ })).toHaveTextContent("0");
+    expect(within(popover).getByRole("button", { name: /Not in IBKR/ })).toHaveTextContent("6");
+  });
+
+  it("shows IBKR value and supports IBKR Value sorting on mobile cards", () => {
+    const { catalog, entries } = buildMarketCapFixtures();
+    mockMobileViewport();
+    const holdings = new Map([
+      [
+        "ITX.MC",
+        {
+          symbol: "ITX.MC",
+          valueBase: 7248,
+          baseCurrency: "EUR",
+          quantity: 30,
+          avgCost: 232.1,
+          nativeCurrency: "EUR",
+          unrealizedPnlBase: 285,
+          unrealizedPnlPct: 4.09,
+          usingLive: false,
+          accountCount: 1,
+        },
+      ],
+    ]);
+
+    render(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        catalog={catalog}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        ibkrHoldingsBySymbol={holdings}
+        ibkrHasSnapshot={true}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    const sortSelect = screen.getByLabelText("Sort entries");
+    fireEvent.change(sortSelect, { target: { value: "ibkr:desc" } });
+    const items = within(screen.getByTestId("entries-cards")).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("ITX.MC");
+    expect(within(items[0]).getByTestId("entries-ibkr-value-ITX.MC")).toHaveTextContent(
+      "7,248.00 EUR"
+    );
+  });
 });

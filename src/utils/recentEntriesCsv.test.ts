@@ -83,18 +83,48 @@ describe("recentEntriesCsv", () => {
     const lines = csv.split("\r\n").filter((l) => l.length > 0);
     expect(lines).toHaveLength(4);
     expect(lines[0]).toBe(
-      "Symbol,Name,Market,Strategy,Kind,Status,Signal Date,Entry Date,Entry Price,Current Price,Return Since Entry %,Exit Date,Exit Price,Currency,Market Cap (USD),Market Cap (Native)"
+      "Symbol,Name,Market,Strategy,Kind,Status,Signal Date,Entry Date,Entry Price,Current Price,Return Since Entry %,Exit Date,Exit Price,Currency,Market Cap (USD),Market Cap (Native),In IBKR Portfolio,IBKR Value,IBKR Currency"
     );
     expect(lines[1]).toBe(
-      'AAPL,"Apple, ""Inc.""",US500|US100,Norm200 1σ,signal,signal_pending,2026-12-27,,,245.5,,,,USD,3000000000000,3000000000000'
+      'AAPL,"Apple, ""Inc.""",US500|US100,Norm200 1σ,signal,signal_pending,2026-12-27,,,245.5,,,,USD,3000000000000,3000000000000,No,,'
     );
     expect(lines[2]).toBe(
       `7203.T,Toyota Motor Corp.,NIKKEI225,Norm200 1σ,executed,open,2026-12-20,2026-12-21,92000,95450.25,3.75,,,JPY,${Math.round(
         41_921_640_660_992 * 0.0065
-      )},41921640660992`
+      )},41921640660992,No,,`
     );
     expect(lines[3]).toBe(
-      "BTCUSD,Bitcoin,crypto,Norm200 1σ,executed,open,2026-12-20,2026-12-21,92000,95450.25,3.75,,,USD,,"
+      "BTCUSD,Bitcoin,crypto,Norm200 1σ,executed,open,2026-12-20,2026-12-21,92000,95450.25,3.75,,,USD,,,No,,"
     );
+  });
+
+  it("exports IBKR portfolio membership, value, and base currency when holdings are provided", () => {
+    const holdings = new Map([
+      [
+        "AAPL",
+        {
+          symbol: "AAPL",
+          valueBase: 14820.5,
+          baseCurrency: "EUR",
+          quantity: 70,
+          avgCost: 218.4,
+          nativeCurrency: "USD",
+          unrealizedPnlBase: 645.2,
+          unrealizedPnlPct: 4.55,
+          usingLive: true,
+          accountCount: 1,
+        },
+      ],
+    ]);
+
+    const csv = buildRecentEntriesCsv(
+      [SAMPLE_SIGNAL, SAMPLE_EXECUTED],
+      (id) => (id === "norm200_1s" ? "Norm200 1σ" : id),
+      holdings,
+      new Set(["AAPL"])
+    );
+    const lines = csv.split("\r\n").filter((l) => l.length > 0);
+    expect(lines[1].endsWith(",Yes,14820.50,EUR")).toBe(true);
+    expect(lines[2].endsWith(",No,,")).toBe(true);
   });
 });

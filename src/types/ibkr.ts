@@ -167,6 +167,19 @@ export interface IbkrPositionViewRow extends IbkrPosition {
   intradayDeltaBase: number;
 }
 
+export interface IbkrHoldingSummary {
+  symbol: string;
+  valueBase: number;
+  baseCurrency: string;
+  quantity: number;
+  avgCost: number;
+  nativeCurrency: string;
+  unrealizedPnlBase: number;
+  unrealizedPnlPct: number;
+  usingLive: boolean;
+  accountCount: number;
+}
+
 export function maskIbkrAccountId(accountId: string, masked: boolean): string {
   if (!masked) return accountId;
   const trimmed = accountId.trim();

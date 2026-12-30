@@ -14,6 +14,7 @@ import {
   type IbkrAccountData,
   type IbkrConnectionStatus,
   type IbkrConnectionUpsertPayload,
+  type IbkrHoldingSummary,
   type IbkrPosition,
   type IbkrPositionViewRow,
   type IbkrSnapshotDocument,
@@ -84,6 +85,122 @@ export interface IbkrAccountValuation {
   liveMappedCount: number;
 }
 
+export function buildIbkrHoldingsBySymbol(
+  snapshot: IbkrSnapshotDocument | null,
+  liveOverlay: boolean,
+  quotesBySymbol?: Readonly<Record<string, InstrumentSummary>>,
+  preferredAccountId?: string | null
+): Map<string, IbkrHoldingSummary> {
+  interface Accumulator {
+    symbol: string;
+    valueBase: number;
+    baseCurrency: string;
+    costBasisBase: number;
+    quantity: number;
+    nativeCostWeighted: number;
+    absQty: number;
+    avgCost: number;
+    nativeCurrency: string;
+    usingLive: boolean;
+    accountIds: Set<string>;
+  }
+
+  const accMap = new Map<string, Accumulator>();
+  if (!snapshot || snapshot.accounts.length === 0) {
+    return new Map();
+  }
+
+  const orderedAccounts = preferredAccountId
+    ? [
+        ...snapshot.accounts.filter((a) => a.summary.account_id === preferredAccountId),
+        ...snapshot.accounts.filter((a) => a.summary.account_id !== preferredAccountId),
+      ]
+    : snapshot.accounts;
+
+  for (const acct of orderedAccounts) {
+    const accountId = acct.summary.account_id;
+    const baseCurrency = (acct.summary.base_currency || "USD").trim().toUpperCase() || "USD";
+    for (const pos of acct.positions) {
+      if (!pos.portal_symbol) continue;
+      const sym = pos.portal_symbol.trim().toUpperCase();
+      if (!sym) continue;
+
+      const quote = quotesBySymbol?.[pos.portal_symbol] ?? quotesBySymbol?.[sym];
+      const canUseLive =
+        liveOverlay &&
+        pos.mapped &&
+        quote !== undefined &&
+        Number.isFinite(quote.price) &&
+        quote.price > 0;
+      const mult = pos.multiplier || 1;
+      const fx = pos.fx_rate_to_base || 1;
+      const valueBase = canUseLive
+        ? pos.quantity * mult * quote.price * fx
+        : pos.position_value_base;
+      const costBasisBase = pos.cost_basis_base;
+      const absQty = Math.abs(pos.quantity);
+      const nativeCurrency = (pos.currency || baseCurrency).trim().toUpperCase() || baseCurrency;
+
+      const existing = accMap.get(sym);
+      if (!existing) {
+        accMap.set(sym, {
+          symbol: sym,
+          valueBase,
+          baseCurrency,
+          costBasisBase,
+          quantity: pos.quantity,
+          nativeCostWeighted: pos.avg_cost * absQty,
+          absQty,
+          avgCost: pos.avg_cost,
+          nativeCurrency,
+          usingLive: canUseLive,
+          accountIds: new Set([accountId]),
+        });
+        continue;
+      }
+
+      // Do not sum positions across accounts with incompatible base currencies.
+      if (existing.baseCurrency !== baseCurrency) {
+        continue;
+      }
+
+      existing.valueBase += valueBase;
+      existing.costBasisBase += costBasisBase;
+      existing.quantity += pos.quantity;
+      existing.usingLive = existing.usingLive || canUseLive;
+      existing.accountIds.add(accountId);
+      if (existing.nativeCurrency === nativeCurrency) {
+        existing.nativeCostWeighted += pos.avg_cost * absQty;
+        existing.absQty += absQty;
+        existing.avgCost =
+          existing.absQty > 1e-9 ? existing.nativeCostWeighted / existing.absQty : existing.avgCost;
+      }
+    }
+  }
+
+  const result = new Map<string, IbkrHoldingSummary>();
+  for (const [sym, acc] of accMap.entries()) {
+    const unrealizedPnlBase = acc.valueBase - acc.costBasisBase;
+    const unrealizedPnlPct =
+      Math.abs(acc.costBasisBase) > 1e-9
+        ? (unrealizedPnlBase / Math.abs(acc.costBasisBase)) * 100
+        : 0;
+    result.set(sym, {
+      symbol: acc.symbol,
+      valueBase: acc.valueBase,
+      baseCurrency: acc.baseCurrency,
+      quantity: acc.quantity,
+      avgCost: acc.avgCost,
+      nativeCurrency: acc.nativeCurrency,
+      unrealizedPnlBase,
+      unrealizedPnlPct,
+      usingLive: acc.usingLive,
+      accountCount: acc.accountIds.size,
+    });
+  }
+  return result;
+}
+
 export interface UseIbkrAccountResult {
   status: IbkrConnectionStatus;
   snapshot: IbkrSnapshotDocument | null;
@@ -99,6 +216,7 @@ export interface UseIbkrAccountResult {
   setSelectedAccountId: (id: string) => void;
   activeValuation: IbkrAccountValuation | null;
   ibkrHeldBySymbol: ReadonlyMap<string, IbkrPosition>;
+  ibkrHoldingsBySymbol: ReadonlyMap<string, IbkrHoldingSummary>;
   ibkrHeldSymbols: string[];
   ibkrVirtualWatchlist: PortfolioWatchlist | null;
   ibkrCatalogInstruments: CustomPortfolioInstrument[];
@@ -397,6 +515,17 @@ export function useIbkrAccount(
     return { ibkrHeldBySymbol: map, ibkrHeldSymbols: [...map.keys()] };
   }, [snapshot]);
 
+  const ibkrHoldingsBySymbol = useMemo(
+    () =>
+      buildIbkrHoldingsBySymbol(
+        snapshot,
+        liveOverlay,
+        quotesBySymbol,
+        activeAccount?.summary.account_id ?? null
+      ),
+    [snapshot, liveOverlay, quotesBySymbol, activeAccount?.summary.account_id]
+  );
+
   const ibkrVirtualWatchlist = useMemo<PortfolioWatchlist | null>(() => {
     if (ibkrHeldSymbols.length === 0) return null;
     return {
@@ -437,6 +566,7 @@ export function useIbkrAccount(
     setSelectedAccountId,
     activeValuation,
     ibkrHeldBySymbol,
+    ibkrHoldingsBySymbol,
     ibkrHeldSymbols,
     ibkrVirtualWatchlist,
     ibkrCatalogInstruments,
