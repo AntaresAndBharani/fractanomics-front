@@ -245,8 +245,11 @@ export function RecentEntriesView({
     for (const e of data?.entries ?? []) {
       if (e.group) set.add(e.group);
     }
+    for (const c of catalog) {
+      if (c.group) set.add(c.group);
+    }
     return [...set].sort();
-  }, [data]);
+  }, [data, catalog]);
 
   const scopeSymbols = useMemo(() => {
     if (!scope.startsWith("wl:")) return null;
@@ -780,7 +783,7 @@ export function RecentEntriesView({
                     title={
                       disabled
                         ? "Index rankings unavailable until catalog loads"
-                        : `Filter to top ${pctOpt}% of constituents by market cap`
+                        : `Filter ranked stock indices to top ${pctOpt}% of constituents by market cap (asset classes remain visible)`
                     }
                     onClick={() => {
                       setTopPct(pctOpt);
@@ -866,6 +869,7 @@ export function RecentEntriesView({
       ) : viewMode === "by_index" ? (
         <RecentEntriesByIndex
           rows={rows}
+          catalog={catalog}
           scope={scope}
           topPct={topPct}
           sort={sort}

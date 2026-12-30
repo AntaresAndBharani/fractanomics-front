@@ -258,8 +258,10 @@ export function getIndexTopCutoff(
 
 /**
  * Check whether an entry qualifies for the active Top % filter.
- * When scoped to a specific index (`index:<IDX>`), checks only that index.
- * Otherwise matches if the entry qualifies in at least one constituent index.
+ * Non-index assets (e.g. Crypto, ETFs, Crypto ETFs, Commodities, Global Indices)
+ * pass through unless scoped to a specific stock index (`index:<IDX>`).
+ * When scoped to a specific index, checks only that index.
+ * Otherwise matches if a constituent stock qualifies in at least one index.
  */
 export function matchesIndexTopPct(
   symbol: string,
@@ -269,10 +271,17 @@ export function matchesIndexTopPct(
   lookup: IndexRankLookup
 ): boolean {
   if (topPct === "all") return true;
+  const isIndexScoped = scope.startsWith("index:");
+  const normalizedItemIndices = itemIndices
+    .map((idx) => idx.trim().toUpperCase())
+    .filter((idx) => idx.length > 0);
+  if (normalizedItemIndices.length === 0) {
+    return !isIndexScoped;
+  }
   const sym = symbol.trim().toUpperCase();
-  const targetIndices = scope.startsWith("index:")
+  const targetIndices = isIndexScoped
     ? [scope.slice(6).trim().toUpperCase()]
-    : itemIndices.map((idx) => idx.trim().toUpperCase());
+    : normalizedItemIndices;
 
   for (const idx of targetIndices) {
     const meta = lookup.byId.get(idx);

@@ -633,9 +633,9 @@ describe("RecentEntriesView", () => {
 
     expect(screen.getByRole("button", { name: "Top 1%" })).not.toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Top 1%" }));
-    // AAPL (#1/100 US500, #1/1 US100), 7203.T (#1/2 NIKKEI225), ITX.MC (#1/1 IBEX35); MIDCO/SMALLJP.T/BTCUSD excluded
-    expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("3");
-    expect(screen.queryByText("BTCUSD")).not.toBeInTheDocument();
+    // AAPL (#1/100 US500, #1/1 US100), 7203.T (#1/2 NIKKEI225), ITX.MC (#1/1 IBEX35), and BTCUSD (asset class passthrough)
+    expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("4");
+    expect(screen.getByText("BTCUSD")).toBeInTheDocument();
     expect(screen.queryByText("MIDCO")).not.toBeInTheDocument();
     expect(screen.queryByText("SMALLJP.T")).not.toBeInTheDocument();
 
@@ -646,9 +646,10 @@ describe("RecentEntriesView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Top 5%" }));
     expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("1");
     expect(screen.getByText("AAPL")).toBeInTheDocument();
+    expect(screen.queryByText("BTCUSD")).not.toBeInTheDocument();
   });
 
-  it("renders collapsible By Index view with multi-index membership, tier badge, empty toggle, and safe row actions", () => {
+  it("renders collapsible By Index view with multi-index membership, asset classes, tier badge, empty toggle, and safe row actions", () => {
     const { catalog, entries } = buildMarketCapFixtures();
     const onInspectEntry = vi.fn();
     const onToggleWatchlist = vi.fn();
@@ -672,20 +673,25 @@ describe("RecentEntriesView", () => {
     fireEvent.click(screen.getByRole("button", { name: "By Index" }));
     expect(screen.getByTestId("entries-by-index")).toBeInTheDocument();
 
-    // Active indices appear (US500, US100, NIKKEI225, IBEX35); empty DAX40 hidden behind toggle
+    // Active stock indices and asset class sections appear; empty DAX40 hidden behind toggle
     expect(screen.getByTestId("index-section-US500")).toBeInTheDocument();
     expect(screen.getByTestId("index-section-US100")).toBeInTheDocument();
+    expect(screen.getByTestId("index-section-class-crypto")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("index-section-class-crypto")).getByText("BTCUSD")
+    ).toBeInTheDocument();
     expect(screen.queryByTestId("index-section-DAX40")).not.toBeInTheDocument();
 
     // Multi-index AAPL appears in BOTH US500 and US100
     expect(within(screen.getByTestId("index-section-US500")).getByText("AAPL")).toBeInTheDocument();
     expect(within(screen.getByTestId("index-section-US100")).getByText("AAPL")).toBeInTheDocument();
 
-    // Apply Top 5% and verify tier badge updates
+    // Apply Top 5% and verify tier badge updates while Crypto stays visible
     fireEvent.click(screen.getByRole("button", { name: "Top 5%" }));
     expect(screen.getByTestId("index-section-US500")).toHaveTextContent(
       "Top 5% · top 5 of 100"
     );
+    expect(screen.getByTestId("index-section-class-crypto")).toBeInTheDocument();
 
     // Toggle collapse on US500
     const us500Toggle = within(screen.getByTestId("index-section-US500")).getByRole(
@@ -697,9 +703,10 @@ describe("RecentEntriesView", () => {
     expect(us500Toggle).toHaveAttribute("aria-expanded", "false");
     expect(within(screen.getByTestId("index-section-US500")).queryByText("AAPL")).not.toBeInTheDocument();
 
-    // Reveal empty index (DAX40)
+    // Reveal empty group (DAX40)
     fireEvent.click(screen.getByTestId("toggle-empty-indices"));
     expect(screen.getByTestId("index-section-DAX40")).toBeInTheDocument();
+    expect(screen.getByTestId("toggle-empty-indices")).toHaveTextContent(/Hide empty groups/);
 
     // Watchlist button inside By Index does not trigger inspect
     const us100Section = screen.getByTestId("index-section-US100");
@@ -718,9 +725,173 @@ describe("RecentEntriesView", () => {
     fireEvent.change(screen.getByLabelText("Search entries"), {
       target: { value: "zzzz-no-match" },
     });
-    expect(screen.getByText(/No index entries in this window/)).toBeInTheDocument();
+    expect(screen.getByText(/No matching entries in this window/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(screen.getByTestId("index-section-US500")).toBeInTheDocument();
+  });
+
+  it("shows all 5 Asset Classes with subtitles, catalog counts, count sorting, scope filtering, and custom fallback in By Index", () => {
+    const makeAsset = (
+      symbol: string,
+      group: CatalogInstrument["group"],
+      asset_class: CatalogInstrument["asset_class"]
+    ): CatalogInstrument => ({
+      symbol,
+      name: symbol,
+      category: group,
+      group,
+      asset_class,
+      currency: "USD",
+      decimals: 2,
+      provider: "yahoo",
+      upstream_symbol: symbol,
+      default_pinned: false,
+      curated: true,
+      indices: [],
+      market_cap: null,
+    });
+
+    const catalog: CatalogInstrument[] = [
+      makeCatalogItem("AAPL", ["US500"], 5_000_000_000_000, "USD"),
+      makeCatalogItem("MSFT", ["US500"], 4_000_000_000_000, "USD"),
+      makeCatalogItem("NVDA", ["US500"], 3_000_000_000_000, "USD"),
+      makeAsset("BTCUSD", "crypto", "crypto_spot"),
+      makeAsset("ETHUSD", "crypto", "crypto_spot"),
+      makeAsset("SOLUSD", "crypto", "crypto_spot"),
+      makeAsset("QQQ", "etfs", "etf"),
+      makeAsset("SPY", "etfs", "etf"),
+      makeAsset("IBIT", "crypto_etfs", "etf"),
+      makeAsset("XAUUSD", "commodities", "continuous_futures"),
+      makeAsset("^GSPC", "indices", "equity_index"),
+    ];
+
+    const entries: RecentEntryItem[] = [
+      makeEntry({
+        symbol: "BTCUSD",
+        name: "Bitcoin Spot",
+        group: "crypto",
+        indices: [],
+        market_cap: null,
+        windows: ["2w"],
+      }),
+      makeEntry({
+        symbol: "ETHUSD",
+        name: "Ethereum Spot",
+        group: "crypto",
+        indices: [],
+        market_cap: null,
+        windows: ["2w"],
+      }),
+      makeEntry({
+        symbol: "SOLUSD",
+        name: "Solana Spot",
+        group: "crypto",
+        indices: [],
+        market_cap: null,
+        windows: ["2w"],
+      }),
+      makeEntry({
+        symbol: "QQQ",
+        name: "Invesco QQQ",
+        group: "etfs",
+        indices: [],
+        market_cap: null,
+        windows: ["2w"],
+      }),
+      makeEntry({
+        symbol: "AAPL",
+        name: "Apple Inc.",
+        group: "stocks",
+        indices: ["US500"],
+        market_cap: 5_000_000_000_000,
+        windows: ["2w"],
+      }),
+      makeEntry({
+        symbol: "MYCUSTOM",
+        name: "Custom Symbol",
+        group: null,
+        indices: [],
+        market_cap: null,
+        curated: false,
+        windows: ["2w"],
+      }),
+    ];
+
+    render(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        catalog={catalog}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    // Crypto ETFs stays selectable in Scope dropdown even with 0 entries in window
+    const scopeSelect = screen.getByLabelText("Scope");
+    expect(within(scopeSelect).getByRole("option", { name: "Crypto ETFs" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "By Index" }));
+
+    // Unified list sorted by matching entry count desc: Crypto (3) before US500 (1)
+    const sectionTestIds = Array.from(
+      screen.getByTestId("entries-by-index").querySelectorAll("[data-testid^='index-section-']")
+    ).map((el) => el.getAttribute("data-testid"));
+    expect(sectionTestIds[0]).toBe("index-section-class-crypto");
+    expect(sectionTestIds).toContain("index-section-class-etfs");
+    expect(sectionTestIds).toContain("index-section-US500");
+    expect(sectionTestIds).toContain("index-section-custom");
+
+    const cryptoSection = screen.getByTestId("index-section-class-crypto");
+    expect(cryptoSection).toHaveTextContent("Crypto");
+    expect(cryptoSection).toHaveTextContent("Spot Pairs");
+    expect(cryptoSection).toHaveTextContent("All · 3");
+    expect(cryptoSection).toHaveTextContent("3 entries");
+    // Unranked asset class rows display em dash in Rank column
+    const cryptoFirstRow = within(cryptoSection).getAllByRole("row")[1];
+    expect(within(cryptoFirstRow).getAllByRole("cell")[0]).toHaveTextContent("—");
+
+    // Empty Asset Classes (Global Indices, Commodities, Crypto ETFs) revealed behind toggle
+    expect(screen.getByTestId("toggle-empty-indices")).toHaveTextContent("Show empty groups (3)");
+    fireEvent.click(screen.getByTestId("toggle-empty-indices"));
+    expect(screen.getByTestId("index-section-class-indices")).toHaveTextContent("Global Benchmarks");
+    expect(screen.getByTestId("index-section-class-commodities")).toHaveTextContent("Futures");
+    expect(screen.getByTestId("index-section-class-crypto_etfs")).toHaveTextContent("Spot ETPs");
+
+    // Scope = class:crypto shows only Crypto
+    fireEvent.change(scopeSelect, { target: { value: "class:crypto" } });
+    expect(screen.getByTestId("index-section-class-crypto")).toBeInTheDocument();
+    expect(screen.queryByTestId("index-section-US500")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("index-section-class-etfs")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("index-section-custom")).not.toBeInTheDocument();
+
+    // Scope = class:crypto with no matches shows only Crypto in empty toggle (not stock indices)
+    fireEvent.change(screen.getByLabelText("Search entries"), {
+      target: { value: "no-match-xyz" },
+    });
+    expect(screen.getByTestId("toggle-empty-indices")).toHaveTextContent("Hide empty groups (1)");
+    fireEvent.change(screen.getByLabelText("Search entries"), { target: { value: "" } });
+
+    // Scope = class:crypto_etfs (0 entries) shows empty Crypto ETFs only
+    fireEvent.change(scopeSelect, { target: { value: "class:crypto_etfs" } });
+    expect(screen.getByText(/No matching entries in this window/)).toBeInTheDocument();
+    expect(screen.getByTestId("index-section-class-crypto_etfs")).toBeInTheDocument();
+
+    // Scope = class:stocks shows only Stock Indices
+    fireEvent.change(scopeSelect, { target: { value: "class:stocks" } });
+    expect(screen.getByTestId("index-section-US500")).toBeInTheDocument();
+    expect(screen.queryByTestId("index-section-class-crypto")).not.toBeInTheDocument();
+
+    // Scope = index:US500 shows only US500
+    fireEvent.change(scopeSelect, { target: { value: "index:US500" } });
+    expect(screen.getByTestId("index-section-US500")).toBeInTheDocument();
+    expect(screen.queryByTestId("index-section-class-crypto")).not.toBeInTheDocument();
   });
 
   it("supports mobile sort selector and Market Cap display on cards and By Index view", () => {
@@ -754,9 +925,12 @@ describe("RecentEntriesView", () => {
     expect(items[0]).toHaveTextContent("SMALLJP.T");
     expect(items[5]).toHaveTextContent("BTCUSD");
 
-    // Mobile By Index cards
+    // Mobile By Index cards: Stock Index shows #1, Asset Class omits #rank prefix
     fireEvent.click(screen.getByRole("button", { name: "By Index" }));
     expect(screen.getByTestId("entries-by-index")).toBeInTheDocument();
     expect(within(screen.getByTestId("index-section-US500")).getByText("#1")).toBeInTheDocument();
+    const mobileCrypto = screen.getByTestId("index-section-class-crypto");
+    expect(within(mobileCrypto).getByText("BTCUSD")).toBeInTheDocument();
+    expect(within(mobileCrypto).queryByText(/^#\d+$/)).not.toBeInTheDocument();
   });
 });

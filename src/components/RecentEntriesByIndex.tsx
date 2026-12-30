@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight } from "lucide-react";
 import type { RecentEntryItem } from "../types/entries";
+import type { CatalogInstrument } from "../types/market";
 import {
   formatMarketCapDisplay,
   getIndexTopCutoff,
@@ -8,7 +9,14 @@ import {
   type IndexTopPctFilter,
 } from "../utils/marketCap";
 import { formatPrice, formatSignedPercent } from "../utils/format";
-import { formatIndexDisplayLabel } from "../utils/stockIndices";
+import {
+  ASSET_CLASS_MARKET_DEFS,
+  countMarketGroups,
+  formatIndexDisplayLabel,
+} from "../utils/stockIndices";
+
+const EMPTY_CATALOG: readonly CatalogInstrument[] = [];
+const ASSET_CLASS_TABS = new Set<string>(ASSET_CLASS_MARKET_DEFS.map((d) => d.tab));
 
 export type RecentEntriesSortKey =
   | "asset"
@@ -26,8 +34,12 @@ export interface RecentEntriesSortState {
 }
 
 interface IndexSectionData {
-  indexId: string;
-  country: string;
+  id: string;
+  testIdSuffix: string;
+  kind: "index" | "asset_class" | "custom";
+  title: string;
+  emptyLabel: string;
+  subtitle: string;
   totalCount: number | null;
   hasMarketCapData: boolean;
   cutoff: number | null;
@@ -36,6 +48,7 @@ interface IndexSectionData {
 
 export interface RecentEntriesByIndexProps {
   rows: readonly RecentEntryItem[];
+  catalog?: readonly CatalogInstrument[];
   scope: string;
   topPct: IndexTopPctFilter;
   sort: RecentEntriesSortState | null;
@@ -59,6 +72,7 @@ export interface RecentEntriesByIndexProps {
 
 export function RecentEntriesByIndex({
   rows,
+  catalog = EMPTY_CATALOG,
   scope,
   topPct,
   sort,
@@ -82,68 +96,17 @@ export function RecentEntriesByIndex({
     const scopedIndexId = scope.startsWith("index:")
       ? scope.slice(6).trim().toUpperCase()
       : null;
+    const scopedClass = scope.startsWith("class:")
+      ? scope.slice(6).trim().toLowerCase()
+      : null;
 
-    let candidates: Array<{
-      indexId: string;
-      country: string;
-      totalCount: number | null;
-      hasMarketCapData: boolean;
-      rankBySymbol: Map<string, number> | null;
-    }>;
+    const includeStockIndices = !scopedClass || scopedClass === "stocks";
+    const includeAssetClasses =
+      !scopedIndexId && (!scopedClass || scopedClass !== "stocks");
 
-    if (lookup.indices.length > 0) {
-      const filtered = scopedIndexId
-        ? lookup.indices.filter((m) => m.indexId === scopedIndexId)
-        : lookup.indices;
-      candidates = filtered.map((m) => ({
-        indexId: m.indexId,
-        country: m.country,
-        totalCount: m.totalCount,
-        hasMarketCapData: m.hasMarketCapData,
-        rankBySymbol: m.rankBySymbol,
-      }));
-    } else {
-      const seen = new Set<string>();
-      for (const item of rows) {
-        for (const raw of item.indices) {
-          const idx = raw.trim().toUpperCase();
-          if (!idx) continue;
-          if (scopedIndexId && idx !== scopedIndexId) continue;
-          seen.add(idx);
-        }
-      }
-      candidates = [...seen].sort().map((idx) => ({
-        indexId: idx,
-        country: "",
-        totalCount: null,
-        hasMarketCapData: false,
-        rankBySymbol: null,
-      }));
-    }
-
-    const active: IndexSectionData[] = [];
-    const empty: IndexSectionData[] = [];
-
-    for (const meta of candidates) {
-      const cutoff =
-        meta.totalCount !== null && meta.hasMarketCapData && topPct !== "all"
-          ? getIndexTopCutoff(meta.totalCount, topPct)
-          : null;
-
-      const matched: Array<{ item: RecentEntryItem; rank: number | null }> = [];
-      for (const item of rows) {
-        if (!item.indices.some((raw) => raw.trim().toUpperCase() === meta.indexId)) {
-          continue;
-        }
-        const rank = meta.rankBySymbol?.get(item.symbol.trim().toUpperCase()) ?? null;
-        if (topPct !== "all") {
-          if (!meta.hasMarketCapData || cutoff === null || rank === null || rank > cutoff) {
-            continue;
-          }
-        }
-        matched.push({ item, rank });
-      }
-
+    const sortMatched = (
+      matched: Array<{ item: RecentEntryItem; rank: number | null }>
+    ) => {
       if (sort !== null) {
         matched.sort((a, b) => compareEntries(sort, a.item, b.item));
       } else {
@@ -157,27 +120,168 @@ export function RecentEntriesByIndex({
           return a.item.symbol.localeCompare(b.item.symbol);
         });
       }
+    };
 
-      const section: IndexSectionData = {
-        indexId: meta.indexId,
-        country: meta.country,
-        totalCount: meta.totalCount,
-        hasMarketCapData: meta.hasMarketCapData,
-        cutoff,
-        matched,
-      };
-      if (matched.length > 0) {
-        active.push(section);
+    const active: IndexSectionData[] = [];
+    const empty: IndexSectionData[] = [];
+
+    if (includeStockIndices) {
+      let candidates: Array<{
+        indexId: string;
+        country: string;
+        totalCount: number | null;
+        hasMarketCapData: boolean;
+        rankBySymbol: Map<string, number> | null;
+      }>;
+
+      if (lookup.indices.length > 0) {
+        const filtered = scopedIndexId
+          ? lookup.indices.filter((m) => m.indexId === scopedIndexId)
+          : lookup.indices;
+        candidates = filtered.map((m) => ({
+          indexId: m.indexId,
+          country: m.country,
+          totalCount: m.totalCount,
+          hasMarketCapData: m.hasMarketCapData,
+          rankBySymbol: m.rankBySymbol,
+        }));
       } else {
-        empty.push(section);
+        const seen = new Set<string>();
+        for (const item of rows) {
+          for (const raw of item.indices) {
+            const idx = raw.trim().toUpperCase();
+            if (!idx) continue;
+            if (scopedIndexId && idx !== scopedIndexId) continue;
+            seen.add(idx);
+          }
+        }
+        candidates = [...seen].sort().map((idx) => ({
+          indexId: idx,
+          country: "",
+          totalCount: null,
+          hasMarketCapData: false,
+          rankBySymbol: null,
+        }));
+      }
+
+      for (const meta of candidates) {
+        const cutoff =
+          meta.totalCount !== null && meta.hasMarketCapData && topPct !== "all"
+            ? getIndexTopCutoff(meta.totalCount, topPct)
+            : null;
+
+        const matched: Array<{ item: RecentEntryItem; rank: number | null }> = [];
+        for (const item of rows) {
+          if (!item.indices.some((raw) => raw.trim().toUpperCase() === meta.indexId)) {
+            continue;
+          }
+          const rank = meta.rankBySymbol?.get(item.symbol.trim().toUpperCase()) ?? null;
+          if (topPct !== "all") {
+            if (!meta.hasMarketCapData || cutoff === null || rank === null || rank > cutoff) {
+              continue;
+            }
+          }
+          matched.push({ item, rank });
+        }
+
+        sortMatched(matched);
+
+        const section: IndexSectionData = {
+          id: meta.indexId,
+          testIdSuffix: meta.indexId,
+          kind: "index",
+          title: formatIndexDisplayLabel(meta.indexId),
+          emptyLabel: meta.indexId,
+          subtitle: meta.country,
+          totalCount: meta.totalCount,
+          hasMarketCapData: meta.hasMarketCapData,
+          cutoff,
+          matched,
+        };
+        if (matched.length > 0) {
+          active.push(section);
+        } else {
+          empty.push(section);
+        }
       }
     }
 
-    // Sort active indices by matching entry count desc (preserving canonical tie-break order).
+    if (includeAssetClasses) {
+      const groupCounts = catalog.length > 0 ? countMarketGroups(catalog) : null;
+      const rowGroupSet = new Set<string>();
+      for (const item of rows) {
+        if (item.indices.length > 0) continue;
+        const grp = item.group?.trim().toLowerCase();
+        if (grp) rowGroupSet.add(grp);
+      }
+
+      for (const def of ASSET_CLASS_MARKET_DEFS) {
+        if (scopedClass && scopedClass !== def.tab) continue;
+        const catalogCount = groupCounts ? (groupCounts[def.tab] ?? 0) : 0;
+        if (catalogCount === 0 && !rowGroupSet.has(def.tab) && scopedClass !== def.tab) {
+          continue;
+        }
+        const matched: Array<{ item: RecentEntryItem; rank: number | null }> = [];
+        for (const item of rows) {
+          if (item.indices.length > 0) continue;
+          if ((item.group ?? "").trim().toLowerCase() !== def.tab) continue;
+          matched.push({ item, rank: null });
+        }
+        sortMatched(matched);
+
+        const subtitle = def.fullLabel.includes(" · ")
+          ? def.fullLabel.split(" · ")[1]
+          : "Asset Class";
+        const section: IndexSectionData = {
+          id: `class:${def.tab}`,
+          testIdSuffix: `class-${def.tab}`,
+          kind: "asset_class",
+          title: def.label,
+          emptyLabel: def.label,
+          subtitle,
+          totalCount: catalogCount > 0 ? catalogCount : null,
+          hasMarketCapData: false,
+          cutoff: null,
+          matched,
+        };
+        if (matched.length > 0) {
+          active.push(section);
+        } else {
+          empty.push(section);
+        }
+      }
+    }
+
+    if (!scopedIndexId && !scopedClass) {
+      const customMatched: Array<{ item: RecentEntryItem; rank: number | null }> = [];
+      for (const item of rows) {
+        if (item.indices.length > 0) continue;
+        const grp = (item.group ?? "").trim().toLowerCase();
+        if (grp && ASSET_CLASS_TABS.has(grp)) continue;
+        customMatched.push({ item, rank: null });
+      }
+      if (customMatched.length > 0) {
+        sortMatched(customMatched);
+        active.push({
+          id: "custom",
+          testIdSuffix: "custom",
+          kind: "custom",
+          title: "Other / Custom",
+          emptyLabel: "Other / Custom",
+          subtitle: "Watchlist",
+          totalCount: null,
+          hasMarketCapData: false,
+          cutoff: null,
+          matched: customMatched,
+        });
+      }
+    }
+
+    // Sort active groups by matching entry count desc (preserving canonical tie-break order).
     active.sort((a, b) => b.matched.length - a.matched.length);
 
     return { activeSections: active, emptySections: empty };
-  }, [rows, scope, topPct, sort, lookup, compareEntries]);
+  }, [rows, catalog, scope, topPct, sort, lookup, compareEntries]);
 
   const toggleCollapse = (indexId: string) => {
     setCollapsedIds((prev) => {
@@ -215,7 +319,7 @@ export function RecentEntriesByIndex({
   );
 
   const renderSection = (section: IndexSectionData) => {
-    const collapsed = collapsedIds.has(section.indexId);
+    const collapsed = collapsedIds.has(section.id);
     const tierBadge =
       section.totalCount !== null
         ? topPct !== "all" && section.cutoff !== null
@@ -228,14 +332,14 @@ export function RecentEntriesByIndex({
 
     return (
       <section
-        key={section.indexId}
-        data-testid={`index-section-${section.indexId}`}
+        key={section.id}
+        data-testid={`index-section-${section.testIdSuffix}`}
         className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] overflow-hidden"
       >
         <button
           type="button"
           aria-expanded={!collapsed}
-          onClick={() => toggleCollapse(section.indexId)}
+          onClick={() => toggleCollapse(section.id)}
           className="w-full px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
         >
           <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
@@ -251,11 +355,11 @@ export function RecentEntriesByIndex({
               />
             )}
             <span className="font-semibold text-slate-900 dark:text-slate-100">
-              {formatIndexDisplayLabel(section.indexId)}
+              {section.title}
             </span>
-            {section.country && (
+            {section.subtitle && (
               <span className="text-slate-500 dark:text-slate-400">
-                {section.country}
+                {section.subtitle}
               </span>
             )}
             {tierBadge && (
@@ -278,14 +382,14 @@ export function RecentEntriesByIndex({
         {!collapsed &&
           (section.matched.length === 0 ? (
             <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-              No matching entries in {section.indexId} for the active filters.
+              No matching entries in {section.emptyLabel} for the active filters.
             </div>
           ) : isMobile ? (
             <ul className="border-t border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/60">
               {section.matched.map(({ item, rank }) => {
                 const mc = formatMarketCapDisplay(item.market_cap, item.currency);
                 return (
-                  <li key={`${section.indexId}:${item.symbol}:${item.strategy_id}:${item.signal_date}`}>
+                  <li key={`${section.id}:${item.symbol}:${item.strategy_id}:${item.signal_date}`}>
                     <div
                       role="button"
                       tabIndex={0}
@@ -368,7 +472,7 @@ export function RecentEntriesByIndex({
                     const mc = formatMarketCapDisplay(item.market_cap, item.currency);
                     return (
                       <tr
-                        key={`${section.indexId}:${item.symbol}:${item.strategy_id}:${item.signal_date}`}
+                        key={`${section.id}:${item.symbol}:${item.strategy_id}:${item.signal_date}`}
                         tabIndex={0}
                         onClick={() => onInspectEntry(item.symbol, item.strategy_id)}
                         onKeyDown={(e) => {
@@ -433,7 +537,7 @@ export function RecentEntriesByIndex({
       <div className="space-y-3" data-testid="entries-by-index">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-8 text-center text-sm text-slate-500 dark:text-slate-400">
           <p>
-            No index entries in this window{hasFilters ? " for the current filters" : ""}.
+            No matching entries in this window{hasFilters ? " for the current filters" : ""}.
           </p>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             {hasFilters && (
@@ -453,8 +557,8 @@ export function RecentEntriesByIndex({
                 className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
               >
                 {showEmpty
-                  ? `Hide empty indices (${emptySections.length})`
-                  : `Show empty indices (${emptySections.length})`}
+                  ? `Hide empty groups (${emptySections.length})`
+                  : `Show empty groups (${emptySections.length})`}
               </button>
             )}
           </div>
@@ -472,7 +576,7 @@ export function RecentEntriesByIndex({
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
           <span className="text-slate-500 dark:text-slate-400">
             {activeSections.length} active{" "}
-            {activeSections.length === 1 ? "index" : "indices"} ·{" "}
+            {activeSections.length === 1 ? "group" : "groups"} ·{" "}
             {emptySections.length} with no matching entries
           </span>
           <button
@@ -482,8 +586,8 @@ export function RecentEntriesByIndex({
             className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/40"
           >
             {showEmpty
-              ? `Hide empty indices (${emptySections.length})`
-              : `Show empty indices (${emptySections.length})`}
+              ? `Hide empty groups (${emptySections.length})`
+              : `Show empty groups (${emptySections.length})`}
           </button>
         </div>
       )}
