@@ -22,6 +22,8 @@ export interface RecentEntriesColumnFiltersProps {
   filters: ColumnFilterState;
   ibkrHeldSymbols?: ReadonlySet<string>;
   ibkrHasSnapshot?: boolean;
+  confluenceSymbols?: ReadonlySet<string>;
+  registeredStrategyIds?: readonly string[];
   labelForStrategy: (strategyId: string) => string;
   statusLabels: Record<RecentEntryTradeStatus, string>;
   onChangeColumnFilter: (key: ColumnFilterKey, nextSelected: ReadonlySet<string>) => void;
@@ -36,6 +38,8 @@ export function RecentEntriesColumnFilters({
   filters,
   ibkrHeldSymbols,
   ibkrHasSnapshot = false,
+  confluenceSymbols,
+  registeredStrategyIds,
   labelForStrategy,
   statusLabels,
   onChangeColumnFilter,
@@ -130,7 +134,7 @@ export function RecentEntriesColumnFilters({
   const facetOptions = useMemo(() => {
     if (!openKey) return [];
     const facetPool = windowEntries.filter((item) =>
-      matchesAllColumnFilters(item, filters, openKey, ibkrHeldSymbols)
+      matchesAllColumnFilters(item, filters, openKey, ibkrHeldSymbols, confluenceSymbols)
     );
     return buildColumnFilterOptions(
       openKey,
@@ -139,7 +143,9 @@ export function RecentEntriesColumnFilters({
       filters[openKey],
       labelForStrategy,
       statusLabels,
-      ibkrHeldSymbols
+      ibkrHeldSymbols,
+      confluenceSymbols,
+      registeredStrategyIds
     );
   }, [
     openKey,
@@ -149,6 +155,8 @@ export function RecentEntriesColumnFilters({
     labelForStrategy,
     statusLabels,
     ibkrHeldSymbols,
+    confluenceSymbols,
+    registeredStrategyIds,
   ]);
 
   const visibleOptions = useMemo(() => {

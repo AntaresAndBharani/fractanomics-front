@@ -225,7 +225,7 @@ export function useWatchlistStatsSimulation({
 
   const symbolsKey = uniqueSymbols.join(",");
   const bundleScopesKey = uniqueBundleScopes.join(",");
-  const paramsKey = buildStrategyParamsKey(params);
+  const paramsKey = buildStrategyParamsKey(params, strategyId);
   const scanKey = `${enabled ? 1 : 0}|${strategyId}|${symbolsKey}|${paramsKey}|${refreshTick}|${scopeRefreshTick}`;
 
   const retryFailed = useCallback(() => {

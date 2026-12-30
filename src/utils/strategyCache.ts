@@ -64,7 +64,13 @@ export interface StrategyCacheStorage {
   clearAll: () => Promise<void>;
 }
 
-export function buildStrategyParamsKey(params: Norm200StrategyParams): string {
+export function buildStrategyParamsKey(
+  params: Norm200StrategyParams,
+  strategyId?: StrategyId
+): string {
+  if (strategyId === "ha_ma_1m") {
+    return `${params.allocation}:${params.feePct}:${params.slPct}:${params.timeStopBars}:${params.startDate ?? ""}`;
+  }
   return `${params.allocation}:${params.feePct}:${params.slPct}:${params.timeStopBars}:${params.reArmDepth}:${params.startDate ?? ""}`;
 }
 

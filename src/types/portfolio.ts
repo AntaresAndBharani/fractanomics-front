@@ -53,7 +53,7 @@ export interface PortfolioStrategyParams {
 export interface PortfolioInterval {
   intervalId: string;
   symbol: string;
-  strategyId: "norm200_1s";
+  strategyId: "norm200_1s" | "ha_ma_1m";
   strategyParams: PortfolioStrategyParams;
   addedAt: string;
   removedAt: string | null;
@@ -121,7 +121,7 @@ export interface PortfolioStrategyParamsWire {
 export interface PortfolioIntervalWire {
   interval_id: string;
   symbol: string;
-  strategy_id: "norm200_1s";
+  strategy_id: "norm200_1s" | "ha_ma_1m";
   strategy_params: PortfolioStrategyParamsWire;
   added_at: string;
   removed_at: string | null;

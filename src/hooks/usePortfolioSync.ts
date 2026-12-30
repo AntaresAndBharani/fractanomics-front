@@ -59,6 +59,7 @@ export interface PortfolioSyncControls {
   addInterval: (input: {
     symbol: string;
     addedAt: string;
+    strategyId?: "norm200_1s" | "ha_ma_1m";
     strategyParams: PortfolioStrategyParams;
   }) => Promise<PortfolioMutationResult>;
   updateActiveInterval: (input: {
@@ -452,10 +453,12 @@ export function usePortfolioSync(
     async (input: {
       symbol: string;
       addedAt: string;
+      strategyId?: "norm200_1s" | "ha_ma_1m";
       strategyParams: PortfolioStrategyParams;
     }): Promise<PortfolioMutationResult> => {
       const symbol = input.symbol.trim().toUpperCase();
       const addedAt = input.addedAt.trim();
+      const strategyId = input.strategyId ?? "norm200_1s";
       const normalized = normalizePortfolioStrategyParams(input.strategyParams);
       const nowIso = new Date().toISOString();
 
@@ -469,7 +472,7 @@ export function usePortfolioSync(
         const nextInterval: PortfolioInterval = {
           intervalId: generateIntervalId(symbol),
           symbol,
-          strategyId: "norm200_1s",
+          strategyId,
           strategyParams: normalized,
           addedAt,
           removedAt: null,

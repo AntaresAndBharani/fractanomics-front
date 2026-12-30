@@ -247,9 +247,10 @@ describe("RecentEntriesView", () => {
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "index:IBEX35" } });
     expect(screen.getByText("SAN.MC")).toBeInTheDocument();
 
-    // Reset scope and filter by Strategy
+    // Reset scope and filter by Strategy via column filter popover (top switch removed)
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "all" } });
-    fireEvent.click(screen.getByRole("button", { name: "Other" }));
+    fireEvent.click(screen.getByTestId("col-filter-strategy"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Other"));
     expect(screen.getByText("BTCUSD")).toBeInTheDocument();
     expect(screen.queryByText("AAPL")).not.toBeInTheDocument();
 

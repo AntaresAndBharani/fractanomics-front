@@ -58,7 +58,7 @@ export const COLUMN_FILTER_DEFINITIONS: readonly ColumnFilterDefinition[] = [
   { key: "entry_price", label: "Entry Price", kind: "bucket" },
   { key: "current_price", label: "Current Price", kind: "bucket" },
   { key: "return", label: "% Since Entry", kind: "bucket" },
-  { key: "strategy", label: "Strategy", kind: "discrete" },
+  { key: "strategy", label: "Strategy", kind: "discrete", searchable: false },
   { key: "status", label: "Status", kind: "discrete" },
   { key: "ibkr", label: "IBKR Portfolio", kind: "discrete", searchable: false },
 ];
@@ -74,8 +74,32 @@ export const ENTRY_GROUP_LABELS: Record<string, string> = {
 
 export const ENTRY_DATE_SIGNAL_VALUE = "__signal__";
 export const ENTRY_DATE_NONE_VALUE = "__none__";
+export const STRATEGY_CONFLUENCE_OPTION_VALUE = "__both__";
 export const IBKR_FILTER_HELD_VALUE = "held";
 export const IBKR_FILTER_NOT_HELD_VALUE = "not_held";
+
+/** Returns uppercased symbols that have signals/entries from >= 2 distinct strategies. */
+export function computeConfluenceSymbols(
+  entries: readonly RecentEntryItem[]
+): Set<string> {
+  const bySymbol = new Map<string, Set<string>>();
+  for (const item of entries) {
+    const sym = item.symbol.trim().toUpperCase();
+    let set = bySymbol.get(sym);
+    if (!set) {
+      set = new Set<string>();
+      bySymbol.set(sym, set);
+    }
+    set.add(item.strategy_id);
+  }
+  const confluence = new Set<string>();
+  for (const [sym, strats] of bySymbol.entries()) {
+    if (strats.size >= 2) {
+      confluence.add(sym);
+    }
+  }
+  return confluence;
+}
 
 const STATUS_ORDER: readonly RecentEntryTradeStatus[] = [
   "signal_pending",
@@ -315,7 +339,8 @@ export function matchesColumnFilter(
   item: RecentEntryItem,
   key: ColumnFilterKey,
   selected: ReadonlySet<string>,
-  ibkrHeldSymbols?: ReadonlySet<string>
+  ibkrHeldSymbols?: ReadonlySet<string>,
+  confluenceSymbols?: ReadonlySet<string>
 ): boolean {
   if (selected.size === 0) return true;
   if (isNumericBucketKey(key)) {
@@ -329,8 +354,13 @@ export function matchesColumnFilter(
       return selected.has(item.symbol.trim().toUpperCase());
     case "entry_date":
       return selected.has(getEntryDateFilterKey(item));
-    case "strategy":
-      return selected.has(item.strategy_id);
+    case "strategy": {
+      if (selected.has(item.strategy_id)) return true;
+      if (selected.has(STRATEGY_CONFLUENCE_OPTION_VALUE)) {
+        return Boolean(confluenceSymbols?.has(item.symbol.trim().toUpperCase()));
+      }
+      return false;
+    }
     case "status":
       return selected.has(item.trade_status);
     case "ibkr": {
@@ -346,11 +376,20 @@ export function matchesAllColumnFilters(
   item: RecentEntryItem,
   filters: ColumnFilterState,
   excludeKey?: ColumnFilterKey,
-  ibkrHeldSymbols?: ReadonlySet<string>
+  ibkrHeldSymbols?: ReadonlySet<string>,
+  confluenceSymbols?: ReadonlySet<string>
 ): boolean {
   for (const def of COLUMN_FILTER_DEFINITIONS) {
     if (def.key === excludeKey) continue;
-    if (!matchesColumnFilter(item, def.key, filters[def.key], ibkrHeldSymbols)) {
+    if (
+      !matchesColumnFilter(
+        item,
+        def.key,
+        filters[def.key],
+        ibkrHeldSymbols,
+        confluenceSymbols
+      )
+    ) {
       return false;
     }
   }
@@ -370,6 +409,7 @@ function formatDiscreteOptionValueLabel(
       if (value === ENTRY_DATE_NONE_VALUE) return "—";
       return value;
     case "strategy":
+      if (value === STRATEGY_CONFLUENCE_OPTION_VALUE) return "Both (same asset)";
       return labelForStrategy(value);
     case "status":
       return statusLabels[value as RecentEntryTradeStatus] ?? value;
@@ -393,8 +433,55 @@ export function buildColumnFilterOptions(
   selected: ReadonlySet<string>,
   labelForStrategy: (strategyId: string) => string,
   statusLabels: Record<RecentEntryTradeStatus, string>,
-  ibkrHeldSymbols?: ReadonlySet<string>
+  ibkrHeldSymbols?: ReadonlySet<string>,
+  confluenceSymbols?: ReadonlySet<string>,
+  registeredStrategyIds?: readonly string[]
 ): ColumnFilterOption[] {
+  if (key === "strategy") {
+    const countMap = new Map<string, number>();
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const sid of registeredStrategyIds ?? []) {
+      if (!seen.has(sid)) {
+        seen.add(sid);
+        ids.push(sid);
+        countMap.set(sid, 0);
+      }
+    }
+    for (const item of allEntries) {
+      if (!seen.has(item.strategy_id)) {
+        seen.add(item.strategy_id);
+        ids.push(item.strategy_id);
+        countMap.set(item.strategy_id, 0);
+      }
+    }
+    for (const val of selected) {
+      if (val !== STRATEGY_CONFLUENCE_OPTION_VALUE && !seen.has(val)) {
+        seen.add(val);
+        ids.push(val);
+        countMap.set(val, 0);
+      }
+    }
+    let bothCount = 0;
+    for (const item of facetPool) {
+      countMap.set(item.strategy_id, (countMap.get(item.strategy_id) ?? 0) + 1);
+      if (confluenceSymbols?.has(item.symbol.trim().toUpperCase())) {
+        bothCount += 1;
+      }
+    }
+    const out: ColumnFilterOption[] = ids.map((sid) => ({
+      value: sid,
+      label: labelForStrategy(sid),
+      count: countMap.get(sid) ?? 0,
+    }));
+    out.push({
+      value: STRATEGY_CONFLUENCE_OPTION_VALUE,
+      label: "Both (same asset)",
+      count: bothCount,
+    });
+    return out;
+  }
+
   if (key === "ibkr") {
     let heldCount = 0;
     let notHeldCount = 0;
@@ -433,8 +520,6 @@ export function buildColumnFilterOptions(
         return [item.symbol.trim().toUpperCase()];
       case "entry_date":
         return [getEntryDateFilterKey(item)];
-      case "strategy":
-        return [item.strategy_id];
       case "status":
         return [item.trade_status];
     }
@@ -544,7 +629,11 @@ export function formatColumnFilterChipSummary(
               : val
         );
       } else if (key === "strategy") {
-        labels.push(labelForStrategy(val));
+        labels.push(
+          val === STRATEGY_CONFLUENCE_OPTION_VALUE
+            ? "Both (same asset)"
+            : labelForStrategy(val)
+        );
       } else if (key === "status") {
         labels.push(statusLabels[val as RecentEntryTradeStatus] ?? val);
       } else if (key === "ibkr") {

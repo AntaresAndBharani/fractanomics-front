@@ -39,10 +39,12 @@ import {
   type IndexTopPctFilter,
   type MarketCapTier,
 } from "../utils/marketCap";
+import { STRATEGIES } from "../strategies/registry";
 import { buildRecentEntriesCsv, downloadCsv } from "../utils/recentEntriesCsv";
 import {
   ENTRY_GROUP_LABELS,
   compareEntriesByIndex,
+  computeConfluenceSymbols,
   countActiveColumnFilters,
   createEmptyColumnFilters,
   matchesAllColumnFilters,
@@ -259,7 +261,6 @@ export function RecentEntriesView({
 }: RecentEntriesViewProps) {
   const isMobile = useIsMobile();
   const [windowId, setWindowId] = useState<RecentEntryWindow>("2w");
-  const [strategy, setStrategy] = useState("all");
   const [scope, setScope] = useState("all");
   const [marketCapTier, setMarketCapTier] = useState<MarketCapTier>("all");
   const [topPct, setTopPct] = useState<IndexTopPctFilter>("all");
@@ -298,10 +299,20 @@ export function RecentEntriesView({
 
   const strategyLabels = useMemo(() => {
     const map = new Map<string, string>();
+    for (const s of STRATEGIES) {
+      map.set(s.id, s.shortName || s.name);
+    }
     for (const s of data?.strategies ?? []) {
       map.set(s.strategy_id, s.short_name || s.name);
     }
     return map;
+  }, [data]);
+  const registeredStrategyIds = useMemo(() => {
+    const ids = new Set<string>(STRATEGIES.map((s) => s.id));
+    for (const s of data?.strategies ?? []) {
+      ids.add(s.strategy_id);
+    }
+    return [...ids];
   }, [data]);
   const labelFor = useCallback(
     (id: string) => strategyLabels.get(id) ?? id,
@@ -336,7 +347,6 @@ export function RecentEntriesView({
   const level1Base = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (data?.entries ?? []).filter((e) => {
-      if (strategy !== "all" && e.strategy_id !== strategy) return false;
       if (scopeSymbols && !scopeSymbols.has(e.symbol.toUpperCase())) return false;
       if (scope.startsWith("class:") && e.group !== scope.slice(6)) return false;
       if (scope.startsWith("index:") && !e.indices.includes(scope.slice(6))) return false;
@@ -356,7 +366,6 @@ export function RecentEntriesView({
     });
   }, [
     data,
-    strategy,
     scope,
     scopeSymbols,
     typeFilter,
@@ -371,12 +380,23 @@ export function RecentEntriesView({
     [level1Base, windowId]
   );
 
+  const windowConfluenceSymbols = useMemo(
+    () => computeConfluenceSymbols(level1WindowEntries),
+    [level1WindowEntries]
+  );
+
   const base = useMemo(
     () =>
       level1Base.filter((e) =>
-        matchesAllColumnFilters(e, columnFilters, undefined, effectiveIbkrHeldSet)
+        matchesAllColumnFilters(
+          e,
+          columnFilters,
+          undefined,
+          effectiveIbkrHeldSet,
+          windowConfluenceSymbols
+        )
       ),
-    [level1Base, columnFilters, effectiveIbkrHeldSet]
+    [level1Base, columnFilters, effectiveIbkrHeldSet, windowConfluenceSymbols]
   );
 
   const windowCounts = useMemo(() => {
@@ -386,11 +406,20 @@ export function RecentEntriesView({
       "1w": 0,
       "2w": 0,
     };
-    for (const e of base) {
-      for (const w of e.windows) counts[w] += 1;
+    const windows: RecentEntryWindow[] = ["today", "3d", "1w", "2w"];
+    for (const w of windows) {
+      const inWindow = level1Base.filter((e) => e.windows.includes(w));
+      const conf = computeConfluenceSymbols(inWindow);
+      let count = 0;
+      for (const e of inWindow) {
+        if (matchesAllColumnFilters(e, columnFilters, undefined, effectiveIbkrHeldSet, conf)) {
+          count += 1;
+        }
+      }
+      counts[w] = count;
     }
     return counts;
-  }, [base]);
+  }, [level1Base, columnFilters, effectiveIbkrHeldSet]);
 
   const rows = useMemo(() => {
     const filtered = base.filter((e) => e.windows.includes(windowId));
@@ -406,7 +435,6 @@ export function RecentEntriesView({
   );
 
   const hasFilters =
-    strategy !== "all" ||
     scope !== "all" ||
     marketCapTier !== "all" ||
     topPct !== "all" ||
@@ -433,7 +461,6 @@ export function RecentEntriesView({
   }, []);
 
   const resetFilters = () => {
-    setStrategy("all");
     setScope("all");
     setMarketCapTier("all");
     setTopPct("all");
@@ -456,9 +483,35 @@ export function RecentEntriesView({
       rows,
       labelFor,
       normalizedIbkrHoldings,
-      effectiveIbkrHeldSet
+      effectiveIbkrHeldSet,
+      windowConfluenceSymbols
     );
     downloadCsv(`recent-entries-${windowId}-${data?.as_of_date ?? "latest"}.csv`, csv);
+  };
+
+  const renderStrategyBadge = (item: RecentEntryItem) => {
+    const sym = item.symbol.trim().toUpperCase();
+    const isConfluence = windowConfluenceSymbols.has(sym);
+    const pillClass =
+      item.strategy_id === "ha_ma_1m"
+        ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+        : "border-blue-500/35 bg-blue-500/10 text-blue-700 dark:text-blue-300";
+    return (
+      <span className="inline-flex items-center gap-1 flex-wrap">
+        <span className={`px-1.5 py-0.5 rounded border text-[11px] font-medium ${pillClass}`}>
+          {labelFor(item.strategy_id)}
+        </span>
+        {isConfluence && (
+          <span
+            data-testid={`entries-both-${item.symbol}-${item.strategy_id}`}
+            title="Asset triggered in both strategies within this window"
+            className="px-1.5 py-0.5 rounded border border-fuchsia-500/40 bg-fuchsia-500/10 text-[10px] font-semibold text-fuchsia-700 dark:text-fuchsia-300"
+          >
+            Both
+          </span>
+        )}
+      </span>
+    );
   };
 
   const shown = rows.slice(0, visible);
@@ -723,32 +776,6 @@ export function RecentEntriesView({
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-[#131b2b]">
-            {[{ id: "all", label: "All" }].concat(
-              (data?.strategies ?? []).map((s) => ({
-                id: s.strategy_id,
-                label: s.short_name || s.name,
-              }))
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={strategy === opt.id}
-                onClick={() => {
-                  setStrategy(opt.id);
-                  setVisible(PAGE_SIZE);
-                }}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium ${
-                  strategy === opt.id
-                    ? "bg-blue-600 text-white"
-                    : "text-slate-600 dark:text-slate-400"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
           <select
             aria-label="Scope"
             value={scope}
@@ -971,6 +998,8 @@ export function RecentEntriesView({
           filters={columnFilters}
           ibkrHeldSymbols={effectiveIbkrHeldSet}
           ibkrHasSnapshot={effectiveIbkrHasSnapshot}
+          confluenceSymbols={windowConfluenceSymbols}
+          registeredStrategyIds={registeredStrategyIds}
           labelForStrategy={labelFor}
           statusLabels={STATUS_LABELS}
           onChangeColumnFilter={handleChangeColumnFilter}
@@ -1093,9 +1122,12 @@ export function RecentEntriesView({
                       {watchlistButton(item)}
                     </div>
                   </div>
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                    {renderStrategyBadge(item)}
+                    {statusBadge(item)}
+                  </div>
                   <div className="flex items-center justify-between text-xs">
                     {entryDateCell(item)}
-                    {statusBadge(item)}
                   </div>
                   <div className="flex items-center justify-between text-xs font-mono tabular-nums">
                     <span>
@@ -1193,11 +1225,7 @@ export function RecentEntriesView({
                         ? "—"
                         : formatSignedPercent(item.return_since_entry_pct)}
                     </td>
-                    <td className="px-3 py-2">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px]">
-                        {labelFor(item.strategy_id)}
-                      </span>
-                    </td>
+                    <td className="px-3 py-2">{renderStrategyBadge(item)}</td>
                     <td className="px-3 py-2">{statusBadge(item)}</td>
                     <td
                       className={`px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap ${

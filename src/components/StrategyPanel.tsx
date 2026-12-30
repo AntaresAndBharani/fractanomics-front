@@ -328,6 +328,7 @@ export function StrategyPanel({
   }
 
   if (validSimulation.insufficientHistory) {
+    const isHaMa = validSimulation.strategyId === "ha_ma_1m";
     return (
       <div
         data-testid="strategy-panel-insufficient"
@@ -335,10 +336,11 @@ export function StrategyPanel({
       >
         <span>
           <strong className="text-slate-900 dark:text-slate-100">
-            Norm200 ±1σ ({symbol})
+            {isHaMa ? "HA MA 1M" : "Norm200 ±1σ"} ({symbol})
           </strong>{" "}
-          — insufficient 1D history ({validSimulation.closedCandleCount} closed bars
-          available; needs ≥ 220 closed daily bars for Norm200 &amp; MA Speed(200) warmup).
+          {isHaMa
+            ? `— insufficient history (${validSimulation.closedCandleCount} closed daily bars available; needs ≥ 200 closed daily bars and ≥ 2 closed monthly HA candles).`
+            : `— insufficient 1D history (${validSimulation.closedCandleCount} closed bars available; needs ≥ 220 closed daily bars for Norm200 & MA Speed(200) warmup).`}
         </span>
         <button
           type="button"
@@ -351,6 +353,7 @@ export function StrategyPanel({
     );
   }
 
+  const isHaMaActive = validSimulation.strategyId === "ha_ma_1m";
   const { kpis, status, cohorts } = validSimulation;
   const bh = kpis.benchmarkBuyHold;
   const bhp = kpis.benchmarkBuyHoldProfit;
@@ -384,8 +387,11 @@ export function StrategyPanel({
       <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800/80">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
-            <span className="w-2 h-2 rounded-full bg-cyan-500" aria-hidden="true" />
-            <span>Norm200 ±1σ</span>
+            <span
+              className={`w-2 h-2 rounded-full ${isHaMaActive ? "bg-amber-500" : "bg-cyan-500"}`}
+              aria-hidden="true"
+            />
+            <span>{isHaMaActive ? "HA MA 1M" : "Norm200 ±1σ"}</span>
           </span>
           <span
             className={`px-2 py-0.5 rounded-full border font-mono text-[11px] ${
@@ -767,9 +773,9 @@ export function StrategyPanel({
                 0 trade cohorts triggered on {symbol} (1D) under current parameters.
               </p>
               <p>
-                Entries require a closed 1D Norm200 z-score crossing up above -1.0σ (after
-                arming below -{params.reArmDepth.toFixed(1)}σ) confirmed by MA Speed (200)
-                &gt; 20-bar MA before invalidation.
+                {isHaMaActive
+                  ? "Entries require a closed monthly Heikin Ashi green-after-red reversal followed by daily SMA 21, 50, and 100 all above SMA 200."
+                  : `Entries require a closed 1D Norm200 z-score crossing up above -1.0σ (after arming below -${params.reArmDepth.toFixed(1)}σ) confirmed by MA Speed (200) > 20-bar MA before invalidation.`}
               </p>
               <div className="flex items-center justify-center gap-3 pt-1">
                 {params.startDate !== null && (

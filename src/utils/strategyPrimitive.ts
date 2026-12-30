@@ -25,11 +25,13 @@ type CanvasTarget2D = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 export interface StrategyLayerVisibility {
   showMarkers: boolean;
   showSlLines: boolean;
+  showMaStack: boolean;
 }
 
 export const DEFAULT_STRATEGY_LAYER_VISIBILITY: StrategyLayerVisibility = {
   showMarkers: true,
   showSlLines: true,
+  showMaStack: true,
 };
 
 export interface StrategyPricePrimitiveOptions {

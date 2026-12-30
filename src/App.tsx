@@ -1310,12 +1310,19 @@ function AuthenticatedApp({
     setInfoDrawerOpen(true);
   };
 
-  const snapChartToStrategyDefaults = () => {
+  const snapChartToStrategyDefaults = (targetId?: StrategyId | null) => {
+    const resolved = targetId ?? terminalStrategy.strategyId ?? "norm200_1s";
     setHoveredReadout(null);
     setIntervalValue("1D");
-    setShowIndexNorm(true);
-    setShowNorm200(true);
-    setNormStdDev(1);
+    if (resolved === "ha_ma_1m") {
+      setShowIndexNorm(false);
+      setShowMaSpeed(false);
+      setStrategyLayers((prev) => ({ ...prev, showMaStack: true }));
+    } else {
+      setShowIndexNorm(true);
+      setShowNorm200(true);
+      setNormStdDev(1);
+    }
   };
 
   const clearCohortInspection = () => {
@@ -1326,8 +1333,8 @@ function AuthenticatedApp({
 
   const handleSelectStrategy = (nextId: StrategyId | null) => {
     clearCohortInspection();
-    if (nextId !== null && terminalStrategy.strategyId === null) {
-      snapChartToStrategyDefaults();
+    if (nextId !== null && nextId !== terminalStrategy.strategyId) {
+      snapChartToStrategyDefaults(nextId);
     }
     updateTerminalStrategy((prev) => ({ ...prev, strategyId: nextId }));
   };
@@ -1440,16 +1447,18 @@ function AuthenticatedApp({
     if (interval !== "1D") {
       reasons.push(`Chart on ${interval} (markers hidden; simulation stays 1D)`);
     }
-    if (!showIndexNorm || !showNorm200) {
-      reasons.push("Norm200 sub-pane hidden");
-    }
-    if (normStdDev !== 1) {
-      reasons.push(
-        `Band width ${normStdDev === "off" ? "Off" : `±${normStdDev}σ`} (strategy uses ±1σ)`
-      );
+    if (terminalStrategy.strategyId === "norm200_1s") {
+      if (!showIndexNorm || !showNorm200) {
+        reasons.push("Norm200 sub-pane hidden");
+      }
+      if (normStdDev !== 1) {
+        reasons.push(
+          `Band width ${normStdDev === "off" ? "Off" : `±${normStdDev}σ`} (strategy uses ±1σ)`
+        );
+      }
     }
     return reasons;
-  }, [strategyEnabled, interval, showIndexNorm, showNorm200, normStdDev]);
+  }, [strategyEnabled, terminalStrategy.strategyId, interval, showIndexNorm, showNorm200, normStdDev]);
 
   const strategyDrifted = driftReasons.length > 0;
   const strategyDriftSummary = driftReasons.join(" • ");
@@ -2254,6 +2263,7 @@ function AuthenticatedApp({
                 }}
                 strategyId={terminalStrategy.strategyId ?? DEFAULT_STRATEGY_ID}
                 strategyEnabled={strategyEnabled}
+                onSelectStrategy={(nextId) => handleSelectStrategy(nextId)}
                 params={strategyParams}
                 onUpdateStrategyParams={handleUpdateStrategyParams}
                 getMeta={getWatchlistAssetMeta}

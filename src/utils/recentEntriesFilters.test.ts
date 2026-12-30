@@ -6,8 +6,10 @@ import {
   ENTRY_DATE_SIGNAL_VALUE,
   IBKR_FILTER_HELD_VALUE,
   IBKR_FILTER_NOT_HELD_VALUE,
+  STRATEGY_CONFLUENCE_OPTION_VALUE,
   buildColumnFilterOptions,
   compareEntriesByIndex,
+  computeConfluenceSymbols,
   countActiveColumnFilters,
   createEmptyColumnFilters,
   formatColumnFilterChipSummary,
@@ -301,5 +303,60 @@ describe("recentEntriesFilters", () => {
         STATUS_LABELS
       )
     ).toBe("Not in IBKR");
+  });
+
+  it("supports strategy confluence detection, Both (same asset) filter, and always-visible registered strategies", () => {
+    const aaplSigma = makeEntry({ symbol: "AAPL", strategy_id: "norm200_1s" });
+    const aaplHaMa = makeEntry({ symbol: "AAPL", strategy_id: "ha_ma_1m" });
+    const msftSigma = makeEntry({ symbol: "MSFT", strategy_id: "norm200_1s" });
+    const entries = [aaplSigma, aaplHaMa, msftSigma];
+
+    const confluence = computeConfluenceSymbols(entries);
+    expect([...confluence]).toEqual(["AAPL"]);
+
+    expect(
+      matchesColumnFilter(
+        aaplSigma,
+        "strategy",
+        new Set([STRATEGY_CONFLUENCE_OPTION_VALUE]),
+        undefined,
+        confluence
+      )
+    ).toBe(true);
+    expect(
+      matchesColumnFilter(
+        msftSigma,
+        "strategy",
+        new Set([STRATEGY_CONFLUENCE_OPTION_VALUE]),
+        undefined,
+        confluence
+      )
+    ).toBe(false);
+
+    const options = buildColumnFilterOptions(
+      "strategy",
+      entries,
+      entries,
+      new Set(),
+      (id) => (id === "ha_ma_1m" ? "HA MA 1M" : "Norm200 1σ"),
+      STATUS_LABELS,
+      undefined,
+      confluence,
+      ["norm200_1s", "ha_ma_1m"]
+    );
+    expect(options).toEqual([
+      { value: "norm200_1s", label: "Norm200 1σ", count: 2 },
+      { value: "ha_ma_1m", label: "HA MA 1M", count: 1 },
+      { value: STRATEGY_CONFLUENCE_OPTION_VALUE, label: "Both (same asset)", count: 2 },
+    ]);
+
+    expect(
+      formatColumnFilterChipSummary(
+        "strategy",
+        new Set([STRATEGY_CONFLUENCE_OPTION_VALUE]),
+        (id) => id,
+        STATUS_LABELS
+      )
+    ).toBe("Both (same asset)");
   });
 });

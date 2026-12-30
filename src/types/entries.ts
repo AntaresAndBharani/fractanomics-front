@@ -39,8 +39,8 @@ export interface RecentEntryItem {
   trade_status: RecentEntryTradeStatus;
   exit_date: string | null;
   exit_price: number | null;
-  z_score: number;
-  norm_value: number;
+  z_score: number | null;
+  norm_value: number | null;
   last_closed_date: string;
   age_calendar_days: number;
   windows: RecentEntryWindow[];

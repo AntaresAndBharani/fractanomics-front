@@ -155,6 +155,7 @@ describe("StrategyPricePrimitive", () => {
     expect(DEFAULT_STRATEGY_LAYER_VISIBILITY).toEqual({
       showMarkers: true,
       showSlLines: true,
+      showMaStack: true,
     });
 
     const bottomView = primitive.paneViews()[0];
