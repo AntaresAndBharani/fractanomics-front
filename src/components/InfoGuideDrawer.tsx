@@ -746,7 +746,37 @@ export function InfoGuideDrawer({
 
           {activeTab === "strategy" && (
             <section data-testid="guide-strategy-rulebook" className="space-y-2.5">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <div className="p-2.5 rounded-lg border border-amber-500/40 bg-amber-50/50 dark:bg-amber-950/20 space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  Monthly HA + MA Stack (<span className="font-mono">HA MA 1M</span>) — Strategy Rulebook
+                </div>
+                <p>
+                  Evaluates strictly on closed UTC monthly (<span className="font-mono">1M</span>)
+                  Heikin Ashi candles paired with closed daily (<span className="font-mono">1D</span>)
+                  Simple Moving Averages (<span className="font-mono">SMA 21 / 50 / 100 / 200</span>)
+                  with zero lookahead into in-progress months.
+                </p>
+                <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+                  <li>
+                    <strong>Entry Trigger:</strong> Closed monthly HA candle turns{" "}
+                    <strong>Green</strong> after one or more <strong>Red</strong> months (exact-float
+                    dojis are neutral).
+                  </li>
+                  <li>
+                    <strong>Entry Confirmation:</strong> Daily <span className="font-mono">SMA 21</span>,{" "}
+                    <span className="font-mono">50</span>, and <span className="font-mono">100</span>{" "}
+                    all strictly above <span className="font-mono">SMA 200</span> (waits until aligned;
+                    canceled if monthly HA flips Red). Fills next daily open.
+                  </li>
+                  <li>
+                    <strong>Mirror Exit:</strong> Closed monthly HA flips <strong>Red</strong> after{" "}
+                    <strong>Green</strong>, followed by daily <span className="font-mono">21/50/100</span>{" "}
+                    all below <span className="font-mono">SMA 200</span> (plus Initial SL and Time Stop).
+                  </li>
+                </ul>
+              </div>
+
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pt-1">
                 Norm200 ±1σ Mean Reversion — Strategy Rulebook
               </h3>
 

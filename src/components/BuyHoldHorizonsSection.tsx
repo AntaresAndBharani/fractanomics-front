@@ -360,9 +360,12 @@ export function BuyHoldHorizonsSection({
                 </p>
                 <p>
                   <strong>Strict pre-start history gate:</strong> an asset is eligible for a
-                  horizon only when Norm200 ±1σ and MA Speed200 Avg20 are warmed up on or
-                  before the first bar ≥ Jan 1. This can differ slightly from Card 8 above,
-                  which admits late IPOs once warmed up inside the window.
+                  horizon only when{" "}
+                  {strategyId === "ha_ma_1m"
+                    ? "daily SMA 21/50/100/200 and ≥ 2 closed monthly HA candles"
+                    : "Norm200 ±1σ and MA Speed200 Avg20"}{" "}
+                  are warmed up on or before the first bar ≥ Jan 1. This can differ slightly
+                  from Card 8 above, which admits late IPOs once warmed up inside the window.
                 </p>
                 <p>
                   <strong>XIRR:</strong> date-bucketed money-weighted annualized return

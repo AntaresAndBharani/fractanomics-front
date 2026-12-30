@@ -124,7 +124,7 @@ export function useWatchlistStrategy({
 
   const symbolsKey = symbols.join(",");
   const bundleScopesKey = uniqueBundleScopes.join(",");
-  const paramsKey = buildStrategyParamsKey(params);
+  const paramsKey = buildStrategyParamsKey(params, strategyId ?? undefined);
 
   // Background scan effect: intentionally excludes activeSymbol from deps so selecting
   // a different row in a large index never aborts, wipes, or refetches the full scan.

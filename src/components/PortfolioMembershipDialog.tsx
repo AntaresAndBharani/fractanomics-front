@@ -13,7 +13,9 @@ import {
   DEFAULT_NORM200_PARAMS,
   NORM200_PARAM_LIMITS,
   type Norm200StrategyParams,
+  type StrategyId,
 } from "../strategies/types";
+import { STRATEGIES, getStrategyById } from "../strategies/registry";
 import { simulateNorm200MeanReversion } from "../strategies/norm200MeanReversion";
 import type { PortfolioMutationResult } from "../hooks/usePortfolioSync";
 import type { Candle, InstrumentSummary } from "../types/market";
@@ -49,6 +51,7 @@ interface PortfolioMembershipDialogProps {
   onAddInterval: (input: {
     symbol: string;
     addedAt: string;
+    strategyId?: StrategyId;
     strategyParams: PortfolioStrategyParams;
   }) => Promise<PortfolioMutationResult>;
   onUpdateActiveInterval: (input: {
@@ -86,6 +89,7 @@ export function PortfolioMembershipDialog({
   const todayIso = getUtcTodayIsoDate();
   const isMobile = useIsMobile();
 
+  const [selectedStrategyId, setSelectedStrategyId] = useState<StrategyId>("norm200_1s");
   const [allocationStr, setAllocationStr] = useState(
     String(DEFAULT_NORM200_PARAMS.allocation)
   );
@@ -109,6 +113,7 @@ export function PortfolioMembershipDialog({
     const base = activeInterval
       ? activeInterval.strategyParams
       : defaultPortfolioStrategyParams(chartStrategyParams);
+    setSelectedStrategyId(activeInterval ? activeInterval.strategyId : "norm200_1s");
     setAllocationStr(String(base.allocation));
     setFeePctStr(String(base.feePct));
     setSlPctStr(String(base.slPct));
@@ -323,17 +328,30 @@ export function PortfolioMembershipDialog({
     let simulatedRealizedPnl: number | null = null;
     let liquidatedCohorts = 0;
     if (candles1D.length > 0) {
-      const sim = simulateNorm200MeanReversion(
-        candles1D,
-        { ...activeInterval.strategyParams, startDate: null },
-        {
-          symbol,
-          windowStartDate: activeInterval.addedAt,
-          windowEndDate: removedAt,
-          liquidateOnWindowEnd: true,
-          liquidationPriceOverride: overridePrice,
-        }
-      );
+      const def = getStrategyById(activeInterval.strategyId);
+      const sim = def
+        ? def.simulate(
+            candles1D,
+            { ...activeInterval.strategyParams, startDate: null },
+            {
+              symbol,
+              windowStartDate: activeInterval.addedAt,
+              windowEndDate: removedAt,
+              liquidateOnWindowEnd: true,
+              liquidationPriceOverride: overridePrice,
+            }
+          )
+        : simulateNorm200MeanReversion(
+            candles1D,
+            { ...activeInterval.strategyParams, startDate: null },
+            {
+              symbol,
+              windowStartDate: activeInterval.addedAt,
+              windowEndDate: removedAt,
+              liquidateOnWindowEnd: true,
+              liquidationPriceOverride: overridePrice,
+            }
+          );
       simulatedRealizedPnl = sim.kpis.realizedPnlDollars;
       liquidatedCohorts = sim.cohorts.filter(
         (c) => c.status === "closed_portfolio_exit"
@@ -379,6 +397,7 @@ export function PortfolioMembershipDialog({
     const res = await onAddInterval({
       symbol,
       addedAt,
+      strategyId: selectedStrategyId,
       strategyParams: parsedForm.params,
     });
     setSubmittingAction(null);
@@ -592,7 +611,7 @@ export function PortfolioMembershipDialog({
               className="w-full px-3 py-2.5 flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-200"
             >
               <span>
-                Strategy Parameters (<code>norm200_1s</code>)
+                Strategy Parameters (<code>{selectedStrategyId}</code>)
               </span>
               <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                 <span>
@@ -607,6 +626,29 @@ export function PortfolioMembershipDialog({
             </button>
             {paramsExpanded && (
               <div className="px-3 pb-3 pt-1 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                {mode === "add" && (
+                  <div>
+                    <label
+                      htmlFor="portfolio-strategy-select"
+                      className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1"
+                    >
+                      Strategy
+                    </label>
+                    <select
+                      id="portfolio-strategy-select"
+                      data-testid="portfolio-strategy-select"
+                      value={selectedStrategyId}
+                      onChange={(e) => setSelectedStrategyId(e.target.value as StrategyId)}
+                      className={`w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] ${inputTextClass} text-slate-900 dark:text-slate-100`}
+                    >
+                      {STRATEGIES.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.shortName})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     Saved per interval; decoupled from URL exploration controls.
@@ -674,24 +716,26 @@ export function PortfolioMembershipDialog({
                       className={`w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] font-mono ${inputTextClass} text-slate-900 dark:text-slate-100`}
                     />
                   </div>
-                  <div>
-                    <label
-                      htmlFor="portfolio-rearm-input"
-                      className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1"
-                    >
-                      Re-Arm Depth (σ)
-                    </label>
-                    <input
-                      id="portfolio-rearm-input"
-                      type="number"
-                      step={NORM200_PARAM_LIMITS.reArmDepth.step}
-                      min={NORM200_PARAM_LIMITS.reArmDepth.min}
-                      max={NORM200_PARAM_LIMITS.reArmDepth.max}
-                      value={reArmStr}
-                      onChange={(e) => setReArmStr(e.target.value)}
-                      className={`w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] font-mono ${inputTextClass} text-slate-900 dark:text-slate-100`}
-                    />
-                  </div>
+                  {selectedStrategyId !== "ha_ma_1m" && (
+                    <div>
+                      <label
+                        htmlFor="portfolio-rearm-input"
+                        className="block text-[11px] text-slate-600 dark:text-slate-300 mb-1"
+                      >
+                        Re-Arm Depth (σ)
+                      </label>
+                      <input
+                        id="portfolio-rearm-input"
+                        type="number"
+                        step={NORM200_PARAM_LIMITS.reArmDepth.step}
+                        min={NORM200_PARAM_LIMITS.reArmDepth.min}
+                        max={NORM200_PARAM_LIMITS.reArmDepth.max}
+                        value={reArmStr}
+                        onChange={(e) => setReArmStr(e.target.value)}
+                        className={`w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] font-mono ${inputTextClass} text-slate-900 dark:text-slate-100`}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             )}

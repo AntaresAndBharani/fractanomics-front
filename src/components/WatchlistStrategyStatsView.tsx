@@ -15,7 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useIsMobile } from "../hooks/useIsMobile";
-import { getStrategyById } from "../strategies/registry";
+import { STRATEGIES, getStrategyById } from "../strategies/registry";
 import {
   NORM200_PARAM_LIMITS,
   type AssetStrategyStatusCode,
@@ -98,6 +98,7 @@ export interface WatchlistStrategyStatsViewProps {
   onOpenMobileRuleIndex?: (indexId: string) => void;
   strategyId: StrategyId;
   strategyEnabled: boolean;
+  onSelectStrategy?: (id: StrategyId) => void;
   params: Norm200StrategyParams;
   onUpdateStrategyParams: (patch: Partial<Norm200StrategyParams>) => void;
   getMeta: (symbol: string) => WatchlistAssetMeta;
@@ -187,6 +188,7 @@ export function WatchlistStrategyStatsView({
   onOpenMobileRuleIndex,
   strategyId,
   strategyEnabled,
+  onSelectStrategy,
   params,
   onUpdateStrategyParams,
   getMeta,
@@ -907,17 +909,45 @@ export function WatchlistStrategyStatsView({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-            <span
-              title={
-                strategyEnabled
-                  ? `Active Terminal strategy: ${strategyLabel}`
-                  : `Evaluating ${strategyLabel} for watchlist stats without turning on chart overlays`
-              }
-              className="min-h-[32px] px-2.5 py-1 rounded-lg border border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/40 text-xs font-medium text-cyan-700 dark:text-cyan-300 inline-flex items-center gap-1.5"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-500" aria-hidden="true" />
-              <span>{strategyLabel}</span>
-            </span>
+            {onSelectStrategy ? (
+              <div
+                role="group"
+                aria-label="Stats strategy selector"
+                data-testid="watchlist-stats-strategy-switcher"
+                className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-[#0b0f17] p-0.5"
+              >
+                {STRATEGIES.map((s) => {
+                  const active = s.id === strategyId;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onSelectStrategy(s.id)}
+                      className={`min-h-[28px] px-2.5 py-0.5 rounded-md text-xs font-medium transition-colors ${
+                        active
+                          ? "bg-blue-600 text-white shadow-sm"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                      }`}
+                    >
+                      {s.shortName}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <span
+                title={
+                  strategyEnabled
+                    ? `Active Terminal strategy: ${strategyLabel}`
+                    : `Evaluating ${strategyLabel} for watchlist stats without turning on chart overlays`
+                }
+                className="min-h-[32px] px-2.5 py-1 rounded-lg border border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/40 text-xs font-medium text-cyan-700 dark:text-cyan-300 inline-flex items-center gap-1.5"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-500" aria-hidden="true" />
+                <span>{strategyLabel}</span>
+              </span>
+            )}
 
             {/* Editable Start Date */}
             {editingStartDate ? (

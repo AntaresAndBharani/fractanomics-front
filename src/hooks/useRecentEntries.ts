@@ -1,3 +1,4 @@
+import { STRATEGIES } from "../strategies/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
@@ -23,6 +24,7 @@ interface CachedRecentEntries {
 }
 
 const MAX_EXTRA_SYMBOLS = 200;
+const RECENT_ENTRIES_CLIENT_CACHE_PREFIX = `v2:${STRATEGIES.map((s) => s.id).sort().join(",")}`;
 
 const memoryCache = new Map<string, CachedRecentEntries>();
 
@@ -90,13 +92,14 @@ export function useRecentEntries({
         .join(","),
     [extraSymbols]
   );
+  const cacheKey = `${RECENT_ENTRIES_CLIENT_CACHE_PREFIX}:${extraKey}`;
 
   useEffect(() => {
     if (!enabled) return;
     const dataDay = getDataDayKey();
     const forced = forceRefreshRef.current;
     forceRefreshRef.current = false;
-    const cached = memoryCache.get(extraKey);
+    const cached = memoryCache.get(cacheKey);
     if (!forced && cached && cached.dataDay === dataDay) {
       setData(cached.payload);
       setCacheSource("memory");
@@ -128,9 +131,9 @@ export function useRecentEntries({
             } else if (frame.type === "result") {
               received = true;
               const record = { payload: frame.payload, dataDay };
-              memoryCache.set(extraKey, record);
+              memoryCache.set(cacheKey, record);
               void writeRecentEntriesCache({
-                key: extraKey,
+                key: cacheKey,
                 dataDay,
                 cachedAt: Date.now(),
                 payload: frame.payload,
@@ -171,11 +174,11 @@ export function useRecentEntries({
       }
 
       if (!forced) {
-        const idbHit = await readRecentEntriesCache(extraKey);
+        const idbHit = await readRecentEntriesCache(cacheKey);
         if (controller.signal.aborted) return;
         if (idbHit) {
           if (idbHit.dataDay === dataDay) {
-            memoryCache.set(extraKey, { payload: idbHit.payload, dataDay });
+            memoryCache.set(cacheKey, { payload: idbHit.payload, dataDay });
             setData(idbHit.payload);
             setCacheSource("indexeddb");
             setLoading(false);
@@ -199,9 +202,9 @@ export function useRecentEntries({
           controller.signal
         );
         if (controller.signal.aborted) return;
-        memoryCache.set(extraKey, { payload, dataDay });
+        memoryCache.set(cacheKey, { payload, dataDay });
         void writeRecentEntriesCache({
-          key: extraKey,
+          key: cacheKey,
           dataDay,
           cachedAt: Date.now(),
           payload,
@@ -228,18 +231,18 @@ export function useRecentEntries({
     void run();
 
     return () => controller.abort();
-  }, [enabled, extraKey, tick]);
+  }, [enabled, extraKey, cacheKey, tick]);
 
   const refresh = useCallback(() => {
     forceRefreshRef.current = true;
-    memoryCache.delete(extraKey);
+    memoryCache.delete(cacheKey);
     setTick((t) => t + 1);
-  }, [extraKey]);
+  }, [cacheKey]);
 
   const retry = useCallback(() => {
-    memoryCache.delete(extraKey);
+    memoryCache.delete(cacheKey);
     setTick((t) => t + 1);
-  }, [extraKey]);
+  }, [cacheKey]);
 
   return { data, loading, refreshing, cacheSource, progress, error, refresh, retry };
 }

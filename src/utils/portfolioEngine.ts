@@ -5,6 +5,7 @@ import {
   type StrategyDailyPoint,
   type StrategySimulationResult,
 } from "../strategies/types";
+import { getStrategyById } from "../strategies/registry";
 import { simulateNorm200MeanReversion } from "../strategies/norm200MeanReversion";
 import type { AssetClass, Candle, CatalogGroup } from "../types/market";
 import {
@@ -410,7 +411,7 @@ export function parsePortfolioDocumentWire(
     if (symbol.includes("..") || !DYNAMIC_SYMBOL_RE.test(symbol)) {
       throw new Error(`Interval #${idx + 1} has invalid symbol '${symbol}'.`);
     }
-    if (item.strategy_id !== "norm200_1s") {
+    if (item.strategy_id !== "norm200_1s" && item.strategy_id !== "ha_ma_1m") {
       throw new Error(`Unsupported strategy_id '${String(item.strategy_id)}'.`);
     }
     if (!isRecord(item.strategy_params)) {
@@ -499,7 +500,7 @@ export function parsePortfolioDocumentWire(
     return {
       intervalId: item.interval_id,
       symbol,
-      strategyId: "norm200_1s",
+      strategyId: item.strategy_id,
       strategyParams: {
         allocation,
         feePct,
@@ -763,26 +764,50 @@ export function computePortfolioAnalytics({
           sortedDaily: [],
         };
       }
-      const indicators = indicatorsBySymbol.get(interval.symbol);
-      const sim = simulateNorm200MeanReversion(
-        closed,
-        {
-          ...interval.strategyParams,
-          startDate: null,
-        },
-        {
-          symbol: interval.symbol,
-          nowEpochSeconds: nowSec,
-          indicators,
-          windowStartDate: interval.addedAt,
-          windowEndDate:
-            interval.status === "CLOSED" ? interval.removedAt : null,
-          liquidateOnWindowEnd: interval.status === "CLOSED",
-          liquidationPriceOverride:
-            interval.status === "CLOSED" ? interval.exitPriceOverride : null,
-          includeDailySeries: true,
-        }
-      );
+      const indicators =
+        interval.strategyId === "norm200_1s"
+          ? indicatorsBySymbol.get(interval.symbol)
+          : undefined;
+      const strategyDef = getStrategyById(interval.strategyId);
+      const sim = strategyDef
+        ? strategyDef.simulate(
+            closed,
+            {
+              ...interval.strategyParams,
+              startDate: null,
+            },
+            {
+              symbol: interval.symbol,
+              nowEpochSeconds: nowSec,
+              indicators,
+              windowStartDate: interval.addedAt,
+              windowEndDate:
+                interval.status === "CLOSED" ? interval.removedAt : null,
+              liquidateOnWindowEnd: interval.status === "CLOSED",
+              liquidationPriceOverride:
+                interval.status === "CLOSED" ? interval.exitPriceOverride : null,
+              includeDailySeries: true,
+            }
+          )
+        : simulateNorm200MeanReversion(
+            closed,
+            {
+              ...interval.strategyParams,
+              startDate: null,
+            },
+            {
+              symbol: interval.symbol,
+              nowEpochSeconds: nowSec,
+              indicators,
+              windowStartDate: interval.addedAt,
+              windowEndDate:
+                interval.status === "CLOSED" ? interval.removedAt : null,
+              liquidateOnWindowEnd: interval.status === "CLOSED",
+              liquidationPriceOverride:
+                interval.status === "CLOSED" ? interval.exitPriceOverride : null,
+              includeDailySeries: true,
+            }
+          );
 
       const lastClosedBar = closed.length > 0 ? closed[closed.length - 1] : null;
       const dailyByDate = new Map<string, StrategyDailyPoint>();

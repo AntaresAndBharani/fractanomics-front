@@ -227,7 +227,10 @@ export function useBuyHoldHorizons({
   const symbolsKey = uniqueSymbols.join(",");
   const excludedKey = sortedExcluded.join(",");
   // Intentionally omits params.startDate!
-  const paramsKeyWithoutStart = `${params.allocation}|${params.feePct}|${params.slPct}|${params.timeStopBars}|${params.reArmDepth}`;
+  const paramsKeyWithoutStart =
+    strategyId === "ha_ma_1m"
+      ? `${params.allocation}|${params.feePct}|${params.slPct}|${params.timeStopBars}`
+      : `${params.allocation}|${params.feePct}|${params.slPct}|${params.timeStopBars}|${params.reArmDepth}`;
   const todayKey = getUtcDayKey();
   const cacheKey = `${strategyId}|${scopeKind}|${scopeId}|${symbolsKey}|${excludedKey}|${paramsKeyWithoutStart}|${todayKey}`;
 

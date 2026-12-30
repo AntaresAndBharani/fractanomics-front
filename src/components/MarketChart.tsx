@@ -566,6 +566,21 @@ export function MarketChart({
         addPriceMaOverlay(indicators.sma1000, theme === "dark" ? "#f472b6" : "#db2777", 2);
       }
 
+      if (
+        strategyEnabled &&
+        interval === "1D" &&
+        strategyLayers.showMaStack &&
+        strategySimulation?.strategyId === "ha_ma_1m" &&
+        strategySimulation.symbol === symbol &&
+        strategySimulation.maStackOverlay
+      ) {
+        const stack = strategySimulation.maStackOverlay;
+        addPriceMaOverlay(stack.sma21, theme === "dark" ? "#38bdf8" : "#0284c7", 1);
+        addPriceMaOverlay(stack.sma50, theme === "dark" ? "#f59e0b" : "#d97706", 1);
+        addPriceMaOverlay(stack.sma100, theme === "dark" ? "#a855f7" : "#7e22ce", 1);
+        addPriceMaOverlay(stack.sma200, theme === "dark" ? "#f43f5e" : "#be123c", 2);
+      }
+
       // Synced Index Normalization Sub-Pane (Pane 1, always Linear)
       let hasRenderedNormPane = false;
       if (showIndexNorm) {
@@ -1073,6 +1088,9 @@ export function MarketChart({
     decimals,
     chartType,
     theme,
+    strategyEnabled,
+    strategySimulation,
+    strategyLayers.showMaStack,
   ]);
 
   // Pan/zoom viewport to a selected cohort when requested from Trade Ledger
@@ -1097,11 +1115,21 @@ export function MarketChart({
 
   const showRegimePill =
     strategyEnabled &&
+    strategySimulation?.strategyId === "norm200_1s" &&
     showIndexNorm &&
     showNorm200 &&
-    strategySimulation &&
     strategySimulation.symbol === symbol &&
     !strategySimulation.insufficientHistory;
+
+  const showHaMaPill =
+    strategyEnabled &&
+    strategySimulation?.strategyId === "ha_ma_1m" &&
+    interval === "1D" &&
+    strategySimulation.symbol === symbol &&
+    !strategySimulation.insufficientHistory &&
+    Boolean(strategySimulation.status.haMaContext);
+
+  const haMaCtx = showHaMaPill ? strategySimulation?.status.haMaContext : undefined;
 
   return (
     <div className="relative w-full h-full">
@@ -1126,6 +1154,36 @@ export function MarketChart({
         >
           <span className="w-1.5 h-1.5 rounded-full bg-cyan-500" aria-hidden="true" />
           <span>Norm200 Regime: {strategySimulation.status.label}</span>
+        </div>
+      )}
+      {showHaMaPill && strategySimulation && haMaCtx && (
+        <div
+          data-testid="hama-status-badge"
+          className="pointer-events-none absolute bottom-8 left-2.5 z-10 inline-flex items-center gap-2 px-2.5 py-0.5 rounded border border-amber-500/40 bg-white/90 dark:bg-[#131b2b]/90 text-[10px] font-mono text-slate-800 dark:text-slate-100 shadow-sm"
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              haMaCtx.monthlyHaColor === "green"
+                ? "bg-emerald-500"
+                : haMaCtx.monthlyHaColor === "red"
+                  ? "bg-rose-500"
+                  : "bg-slate-400"
+            }`}
+            aria-hidden="true"
+          />
+          <span>
+            1M HA:{" "}
+            {haMaCtx.monthlyHaColor === "green"
+              ? "Green"
+              : haMaCtx.monthlyHaColor === "red"
+                ? "Red"
+                : "Neutral"}
+            {haMaCtx.flippedGreen ? " (Flip ▲)" : haMaCtx.flippedRed ? " (Flip ▼)" : ""}
+          </span>
+          <span className="text-slate-400">·</span>
+          <span>MA {haMaCtx.maAbove200Count}/3 &gt; 200</span>
+          <span className="text-slate-400">·</span>
+          <span>{strategySimulation.status.label}</span>
         </div>
       )}
     </div>

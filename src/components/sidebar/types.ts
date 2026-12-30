@@ -1,6 +1,7 @@
 import type {
   AssetStrategyStatus,
   AssetStrategyStatusCode,
+  StrategyId,
 } from "../../strategies/types";
 import type { CatalogInstrument, InstrumentSummary } from "../../types/market";
 
@@ -127,7 +128,23 @@ export function signalDotClass(code: AssetStrategyStatusCode): string {
   }
 }
 
+export function getSignalFilterDefs(
+  strategyId?: StrategyId | null
+): ReadonlyArray<{ id: StockSignalFilter; label: string }> {
+  if (strategyId === "ha_ma_1m") {
+    return [
+      { id: "all", label: "All" },
+      { id: "entry_signal", label: "Entry" },
+      { id: "awaiting_speed", label: "Wait MAs" },
+      { id: "primed", label: "HA Red" },
+      { id: "open", label: "Open" },
+    ];
+  }
+  return SIGNAL_FILTER_DEFS;
+}
+
 export function formatCompactSignalLabel(status: AssetStrategyStatus): string {
+  const isHaMa = status.strategyId === "ha_ma_1m";
   switch (status.code) {
     case "entry_signal":
       return "ENTRY";
@@ -136,13 +153,13 @@ export function formatCompactSignalLabel(status: AssetStrategyStatus): string {
         ? `OPEN ×${status.openCohortCount}`
         : "OPEN";
     case "awaiting_speed":
-      return "WAIT SPD";
+      return isHaMa ? "WAIT MAs" : "WAIT SPD";
     case "primed":
-      return "PRIMED";
+      return isHaMa ? "HA RED" : "PRIMED";
     case "rearm_pending":
       return "RE-ARM";
     case "insufficient":
-      return "< 200D";
+      return isHaMa ? "< 200D/2M" : "< 200D";
     case "flat":
     default:
       return "FLAT";

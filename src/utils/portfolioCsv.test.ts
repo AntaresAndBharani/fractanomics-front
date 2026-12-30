@@ -69,7 +69,7 @@ describe("portfolioCsv", () => {
     });
 
     const activeCsv = buildPortfolioTabCsv("active", analytics);
-    expect(activeCsv).toContain("Interval ID,Symbol,Added Date");
+    expect(activeCsv).toContain("Interval ID,Symbol,Strategy ID,Added Date");
     expect(activeCsv).toContain("BTCUSD");
     expect(buildPortfolioTabCsv("closed", analytics)).toContain("Removed Date");
     expect(buildPortfolioTabCsv("lots", analytics)).toContain("Cohort ID");

@@ -111,6 +111,7 @@ describe("PortfolioMembershipDialog", () => {
       expect(onAdd).toHaveBeenCalledWith({
         symbol: "BTCUSD",
         addedAt: "2026-02-15",
+        strategyId: "norm200_1s",
         strategyParams: expect.objectContaining({ allocation: 5000 }),
       })
     );

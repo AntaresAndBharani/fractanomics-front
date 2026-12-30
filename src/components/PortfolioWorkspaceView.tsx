@@ -247,7 +247,7 @@ export function PortfolioWorkspaceView({
                 Portfolio Performance
               </h1>
               <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-300">
-                Norm200 ±1σ • Strategy-Synced
+                Multi-Strategy • Strategy-Synced
               </span>
               {isMultiCurrency && (
                 <span

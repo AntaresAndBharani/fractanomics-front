@@ -287,7 +287,10 @@ export function buildTerminalHref(
     if (normalized.timeStopBars !== DEFAULT_NORM200_PARAMS.timeStopBars) {
       params.set("tstop", String(normalized.timeStopBars));
     }
-    if (normalized.reArmDepth !== DEFAULT_NORM200_PARAMS.reArmDepth) {
+    if (
+      state.strategyId !== "ha_ma_1m" &&
+      normalized.reArmDepth !== DEFAULT_NORM200_PARAMS.reArmDepth
+    ) {
       params.set("rearm", String(normalized.reArmDepth));
     }
     if (normalized.startDate !== null) {

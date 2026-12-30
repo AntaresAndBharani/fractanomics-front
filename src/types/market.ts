@@ -267,7 +267,7 @@ export interface BuyHoldHorizonResult {
 }
 
 export interface BuyHoldHorizonsStreamRequest {
-  strategy_id: "norm200_1s";
+  strategy_id: "norm200_1s" | "ha_ma_1m";
   scope_kind: "market" | "watchlist";
   scope_id: string;
   symbols: string[];
@@ -285,7 +285,7 @@ export interface BuyHoldHorizonsStreamRequest {
 export interface BuyHoldHorizonsStreamMeta {
   type: "meta";
   request_id: string;
-  strategy_id: "norm200_1s";
+  strategy_id: "norm200_1s" | "ha_ma_1m";
   scope_kind: "market" | "watchlist";
   scope_id: string;
   reference_end_date: string;

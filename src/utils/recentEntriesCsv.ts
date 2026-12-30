@@ -23,6 +23,7 @@ const HEADERS = [
   "In IBKR Portfolio",
   "IBKR Value",
   "IBKR Currency",
+  "Confluence",
 ] as const;
 
 export function csvEscape(value: string | number | null | undefined): string {
@@ -39,7 +40,8 @@ export function buildRecentEntriesCsv(
   rows: readonly RecentEntryItem[],
   strategyLabel: (strategyId: string) => string = (id) => id,
   ibkrHoldingsBySymbol?: ReadonlyMap<string, IbkrHoldingSummary>,
-  ibkrHeldSymbols?: ReadonlySet<string>
+  ibkrHeldSymbols?: ReadonlySet<string>,
+  confluenceSymbols?: ReadonlySet<string>
 ): string {
   const lines = [HEADERS.join(",")];
   for (const r of rows) {
@@ -49,6 +51,7 @@ export function buildRecentEntriesCsv(
     const inIbkr =
       Boolean(holding) ||
       Boolean(ibkrHeldSymbols?.has(sym) || ibkrHeldSymbols?.has(r.symbol));
+    const isConfluence = Boolean(confluenceSymbols?.has(sym));
     lines.push(
       [
         r.symbol,
@@ -72,6 +75,7 @@ export function buildRecentEntriesCsv(
         inIbkr ? "Yes" : "No",
         holding ? holding.valueBase.toFixed(2) : null,
         holding ? holding.baseCurrency : null,
+        isConfluence ? "Yes" : "No",
       ]
         .map(csvEscape)
         .join(",")

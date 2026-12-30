@@ -1,7 +1,7 @@
 import type { Candle, CandleFlag } from "../types/market";
 import type { ComputedIndicators } from "../utils/indicators";
 
-export type StrategyId = "norm200_1s";
+export type StrategyId = "norm200_1s" | "ha_ma_1m";
 
 export interface StrategyParamField {
   key: string;
@@ -206,6 +206,26 @@ export type AssetStrategyStatusCode =
   | "rearm_pending"
   | "flat";
 
+export interface HaMaStatusContext {
+  monthlyHaColor: "green" | "red" | "neutral" | null;
+  flippedGreen: boolean;
+  flippedRed: boolean;
+  maAbove200Count: number;
+  sma21: number | null;
+  sma50: number | null;
+  sma100: number | null;
+  sma200: number | null;
+  awaitingMaStack: boolean;
+  awaitingExitMaStack: boolean;
+}
+
+export interface MaStackOverlay {
+  sma21: Array<{ time: number; value: number }>;
+  sma50: Array<{ time: number; value: number }>;
+  sma100: Array<{ time: number; value: number }>;
+  sma200: Array<{ time: number; value: number }>;
+}
+
 export interface AssetStrategyStatus {
   strategyId: StrategyId;
   code: AssetStrategyStatusCode;
@@ -220,6 +240,7 @@ export interface AssetStrategyStatus {
   exitPendingNextOpen: boolean;
   openCohortCount: number;
   openUnrealizedPnlDollars: number;
+  haMaContext?: HaMaStatusContext;
 }
 
 export interface StrategyDailyPoint {
@@ -247,6 +268,7 @@ export interface StrategySimulationResult {
   kpis: StrategyKpis;
   status: AssetStrategyStatus;
   dailySeries?: StrategyDailyPoint[];
+  maStackOverlay?: MaStackOverlay;
 }
 
 export interface SimulateOptions {

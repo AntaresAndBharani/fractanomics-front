@@ -33,6 +33,7 @@ export function buildPortfolioTabCsv(
     const header = toCsvLine([
       "Interval ID",
       "Symbol",
+      "Strategy ID",
       "Added Date",
       "Alloc per Signal ($)",
       "Fee (%)",
@@ -54,6 +55,7 @@ export function buildPortfolioTabCsv(
       return toCsvLine([
         iv.intervalId,
         iv.symbol,
+        iv.strategyId,
         iv.addedAt,
         iv.strategyParams.allocation.toFixed(2),
         iv.strategyParams.feePct.toFixed(4),

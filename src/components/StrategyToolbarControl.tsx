@@ -497,13 +497,6 @@ export function StrategyToolbarControl({
             </button>
           );
         })}
-
-        <div
-          aria-disabled="true"
-          className="px-3 py-1.5 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 dark:text-slate-500"
-        >
-          More strategies coming soon (SMA Trend, Vol Breakout)
-        </div>
       </div>
 
       {/* Active Strategy Settings */}
@@ -524,7 +517,9 @@ export function StrategyToolbarControl({
                 onClick={onSnapToDefaults}
                 className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-medium text-[11px] transition-colors"
               >
-                Snap to 1D • Norm200 • 1σ
+                {strategyId === "ha_ma_1m"
+                  ? "Snap to 1D • MA Stack"
+                  : "Snap to 1D • Norm200 • 1σ"}
               </button>
             </div>
           )}
@@ -704,39 +699,41 @@ export function StrategyToolbarControl({
                 )}
               </div>
 
-              <div>
-                <label
-                  htmlFor="strat-param-rearm"
-                  className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
-                >
-                  Re-arm Depth (σ)
-                </label>
-                <input
-                  id="strat-param-rearm"
-                  type="number"
-                  inputMode="decimal"
-                  min={NORM200_PARAM_LIMITS.reArmDepth.min}
-                  max={NORM200_PARAM_LIMITS.reArmDepth.max}
-                  step={NORM200_PARAM_LIMITS.reArmDepth.step}
-                  value={draft.reArmDepth}
-                  aria-invalid={Boolean(errors.reArmDepth)}
-                  onChange={(e) => handleFieldChange("reArmDepth", e.target.value)}
-                  onBlur={() => commitDraftImmediate(draft)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") commitDraftImmediate(draft);
-                  }}
-                  className={`w-full px-2 py-1.5 rounded-md border bg-white dark:bg-[#0b0f17] font-mono tabular-nums ${
-                    isMobile ? "text-base" : "text-xs"
-                  } text-slate-900 dark:text-slate-100 ${
-                    errors.reArmDepth
-                      ? "border-rose-500 focus:outline-none"
-                      : "border-slate-200 dark:border-slate-700 focus:border-cyan-500 focus:outline-none"
-                  }`}
-                />
-                {errors.reArmDepth && (
-                  <p className="mt-0.5 text-[10px] text-rose-500">{errors.reArmDepth}</p>
-                )}
-              </div>
+              {strategyId !== "ha_ma_1m" && (
+                <div>
+                  <label
+                    htmlFor="strat-param-rearm"
+                    className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    Re-arm Depth (σ)
+                  </label>
+                  <input
+                    id="strat-param-rearm"
+                    type="number"
+                    inputMode="decimal"
+                    min={NORM200_PARAM_LIMITS.reArmDepth.min}
+                    max={NORM200_PARAM_LIMITS.reArmDepth.max}
+                    step={NORM200_PARAM_LIMITS.reArmDepth.step}
+                    value={draft.reArmDepth}
+                    aria-invalid={Boolean(errors.reArmDepth)}
+                    onChange={(e) => handleFieldChange("reArmDepth", e.target.value)}
+                    onBlur={() => commitDraftImmediate(draft)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitDraftImmediate(draft);
+                    }}
+                    className={`w-full px-2 py-1.5 rounded-md border bg-white dark:bg-[#0b0f17] font-mono tabular-nums ${
+                      isMobile ? "text-base" : "text-xs"
+                    } text-slate-900 dark:text-slate-100 ${
+                      errors.reArmDepth
+                        ? "border-rose-500 focus:outline-none"
+                        : "border-slate-200 dark:border-slate-700 focus:border-cyan-500 focus:outline-none"
+                    }`}
+                  />
+                  {errors.reArmDepth && (
+                    <p className="mt-0.5 text-[10px] text-rose-500">{errors.reArmDepth}</p>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
@@ -807,6 +804,17 @@ export function StrategyToolbarControl({
                 />
                 <span>SL Lines</span>
               </label>
+              {strategyId === "ha_ma_1m" && (
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={layers.showMaStack}
+                    onChange={(e) => onUpdateLayers({ showMaStack: e.target.checked })}
+                    className="rounded border-slate-300 dark:border-slate-600 text-cyan-600"
+                  />
+                  <span>MA Stack (21/50/100/200)</span>
+                </label>
+              )}
             </div>
           </div>
 
