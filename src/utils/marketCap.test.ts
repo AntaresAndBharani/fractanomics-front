@@ -133,8 +133,10 @@ describe("marketCap utilities", () => {
     // S3 is #3 of 20 in US100 (fails Top 10% of 20=2), but #3 of 100 in US500 (passes Top 10% of 100=10)
     expect(matchesIndexTopPct("S3", ["US500", "US100"], 10, "index:US100", lookup)).toBe(false);
     expect(matchesIndexTopPct("S3", ["US500", "US100"], 10, "all", lookup)).toBe(true);
-    // Non-index asset excluded when topPct filter is active
-    expect(matchesIndexTopPct("BTCUSD", [], 25, "all", lookup)).toBe(false);
+    // Non-index assets pass through Top % unless scoped to a specific stock index
+    expect(matchesIndexTopPct("BTCUSD", [], 25, "all", lookup)).toBe(true);
+    expect(matchesIndexTopPct("BTCUSD", [], 25, "class:crypto", lookup)).toBe(true);
+    expect(matchesIndexTopPct("BTCUSD", [], 25, "index:US500", lookup)).toBe(false);
     expect(matchesIndexTopPct("BTCUSD", [], "all", "all", lookup)).toBe(true);
 
     const badgeAll = resolveEntryIndexRank("S3", ["US100", "US500"], "all", 10, lookup);
