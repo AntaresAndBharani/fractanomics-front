@@ -17,6 +17,7 @@ import {
   WATCHLISTS_STORAGE_KEY,
 } from "./usePinnedWatchlist";
 import { PORTFOLIO_KEY_STORAGE_KEY } from "./usePortfolioSync";
+import { clearRecentEntriesMemoryCache } from "./useRecentEntries";
 
 export type AuthStatus = "checking" | "authenticated" | "unauthenticated" | "error";
 
@@ -32,6 +33,7 @@ const USER_LOCAL_STORAGE_KEYS = [
 const CACHE_IDB_NAME = "fractanomics-cache-v1";
 
 export function clearUserLocalCaches(): void {
+  clearRecentEntriesMemoryCache();
   try {
     for (const key of USER_LOCAL_STORAGE_KEYS) {
       window.localStorage.removeItem(key);

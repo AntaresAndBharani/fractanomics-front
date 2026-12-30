@@ -2051,6 +2051,8 @@ function AuthenticatedApp({
         <RecentEntriesView
           data={recentEntries.data}
           loading={recentEntries.loading}
+          refreshing={recentEntries.refreshing}
+          cacheSource={recentEntries.cacheSource}
           progress={recentEntries.progress}
           error={recentEntries.error}
           onRefresh={recentEntries.refresh}
