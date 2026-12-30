@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import { useIsMobile } from "../hooks/useIsMobile";
+import type { RecentEntriesCacheSource } from "../hooks/useRecentEntries";
 import {
   RECENT_ENTRY_WINDOWS,
   type RecentEntriesPayload,
@@ -27,6 +28,20 @@ const WINDOW_LABELS: Record<RecentEntryWindow, string> = {
   "1w": "Last Week",
   "2w": "Last 2 Weeks",
 };
+
+function formatUtcTimestamp(iso: string | undefined | null): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const hh = String(parsed.getUTCHours()).padStart(2, "0");
+  const mm = String(parsed.getUTCMinutes()).padStart(2, "0");
+  return `${hh}:${mm} UTC`;
+}
+
+function isPriorDaySnapshot(asOfDate: string): boolean {
+  const expectedAsOf = new Date(Date.now() - 26 * 3600 * 1000).toISOString().slice(0, 10);
+  return asOfDate < expectedAsOf;
+}
 
 type TypeFilter = "all" | "signals" | "open" | "closed";
 type SortKey =
@@ -79,6 +94,8 @@ export interface RecentEntriesWatchlist {
 export interface RecentEntriesViewProps {
   data: RecentEntriesPayload | null;
   loading: boolean;
+  refreshing?: boolean;
+  cacheSource?: RecentEntriesCacheSource;
   progress: { loaded: number; total: number } | null;
   error: string | null;
   onRefresh: () => void;
@@ -138,6 +155,8 @@ function returnClass(value: number | null): string {
 export function RecentEntriesView({
   data,
   loading,
+  refreshing = false,
+  cacheSource = null,
   progress,
   error,
   onRefresh,
@@ -318,6 +337,11 @@ export function RecentEntriesView({
     </th>
   );
 
+  const busy = loading || refreshing;
+  const updatedTime = formatUtcTimestamp(data?.built_at);
+  const priorDay = data ? isPriorDaySnapshot(data.as_of_date) : false;
+  const showFallbackProgress = loading && progress !== null;
+
   return (
     <main
       className="max-w-[1680px] mx-auto px-4 py-4 space-y-4"
@@ -328,25 +352,61 @@ export function RecentEntriesView({
           <h2 className="text-lg font-semibold tracking-tight">Recent Entries</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {data
-              ? `As of ${data.as_of_date} · ${data.scanned_count} of ${data.total_universe_count} assets scanned${
-                  data.cached ? " · cached" : ""
-                }`
+              ? `As of ${data.as_of_date} · ${data.scanned_count} of ${data.total_universe_count} assets`
               : "Strategy entries and pending signals across the curated universe"}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            Refresh
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-xs font-mono">
+            {data && (
+              <span
+                data-testid="entries-freshness-pill"
+                title={
+                  priorDay
+                    ? "Showing the latest available precomputed snapshot while today's daily update completes."
+                    : cacheSource === "live_fallback"
+                      ? "Computed live because no precomputed snapshot was available yet."
+                      : "Precomputed daily after market sync. Click Refresh to check for a newer snapshot."
+                }
+                className={`px-2.5 py-1.5 inline-flex items-center gap-1.5 ${
+                  priorDay || cacheSource === "live_fallback"
+                    ? "text-amber-700 dark:text-amber-300"
+                    : cacheSource === "network"
+                      ? "text-cyan-700 dark:text-cyan-300"
+                      : "text-emerald-700 dark:text-emerald-300"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    priorDay || cacheSource === "live_fallback"
+                      ? "bg-amber-500"
+                      : cacheSource === "network"
+                        ? "bg-cyan-500"
+                        : "bg-emerald-500"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  As of {data.as_of_date}
+                  {updatedTime ? ` · Updated ${updatedTime}` : ""}
+                </span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={busy}
+              className={`px-3 py-1.5 font-sans text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50 ${
+                data ? "border-l border-slate-200 dark:border-slate-700" : ""
+              }`}
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              Refresh
+            </button>
+          </div>
           <button
             type="button"
             onClick={handleExport}
@@ -359,7 +419,7 @@ export function RecentEntriesView({
         </div>
       </div>
 
-      {loading && (
+      {showFallbackProgress && (
         <div
           role="progressbar"
           aria-label="Scanning assets"

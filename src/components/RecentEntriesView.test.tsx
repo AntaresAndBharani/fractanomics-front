@@ -161,6 +161,52 @@ describe("RecentEntriesView", () => {
     expect(screen.getByTestId("entries-skeleton")).toBeInTheDocument();
   });
 
+  it("hides progress bar during fast snapshot load when progress is null", () => {
+    render(
+      <RecentEntriesView
+        data={null}
+        loading={true}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getByTestId("entries-skeleton")).toBeInTheDocument();
+  });
+
+  it("shows freshness pill and keeps rows visible while refreshing", () => {
+    const payload = makePayload(SAMPLE_ENTRIES);
+    render(
+      <RecentEntriesView
+        data={payload}
+        loading={false}
+        refreshing={true}
+        cacheSource="indexeddb"
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId("entries-freshness-pill")).toHaveTextContent(
+      "As of 2026-12-27 · Updated 10:00 UTC"
+    );
+    expect(screen.getByTestId("entries-table")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+  });
+
   it("filters by KPI window, strategy, scope, type, and search, and supports reset", () => {
     render(
       <RecentEntriesView

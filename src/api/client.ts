@@ -1,4 +1,5 @@
 import type {
+  RecentEntriesPayload,
   RecentEntriesStreamFrame,
   RecentEntriesStreamRequest,
 } from "../types/entries";
@@ -519,6 +520,35 @@ export async function streamBuyHoldHorizons(
   } finally {
     reader.releaseLock();
   }
+}
+
+export async function fetchRecentEntries(
+  request?: RecentEntriesStreamRequest,
+  signal?: AbortSignal
+): Promise<RecentEntriesPayload> {
+  const params = new URLSearchParams();
+  if (request?.strategy_ids && request.strategy_ids.length > 0) {
+    params.set("strategy_ids", request.strategy_ids.join(","));
+  }
+  if (request?.extra_symbols && request.extra_symbols.length > 0) {
+    params.set("extra_symbols", request.extra_symbols.join(","));
+  }
+  if (request?.refresh) {
+    params.set("refresh", "true");
+  }
+  const qs = params.toString();
+  const response = await fetch(`/api/v1/strategies/recent-entries${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+    },
+    credentials: "same-origin",
+    signal,
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as RecentEntriesPayload;
 }
 
 export async function streamRecentEntries(

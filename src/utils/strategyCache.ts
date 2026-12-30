@@ -13,7 +13,7 @@ import type {
 import type { WatchlistAssetStatSummary } from "./watchlistStatsEngine";
 
 export const STRATEGY_CACHE_DB_NAME = "fractanomics-cache-v1";
-export const STRATEGY_CACHE_DB_VERSION = 1;
+export const STRATEGY_CACHE_DB_VERSION = 2;
 export const MEMORY_SUMMARY_MAX_ENTRIES = 600;
 export const MEMORY_STATUS_MAX_ENTRIES = 2_400;
 export const IDB_SUMMARY_MAX_ENTRIES = 6_000;
@@ -167,6 +167,10 @@ class IndexedDbStrategyStorage implements StrategyCacheStorage {
           if (!db.objectStoreNames.contains("candles_1d")) {
             const store = db.createObjectStore("candles_1d", { keyPath: "symbol" });
             store.createIndex("by_accessed_at", "accessedAt", { unique: false });
+          }
+          if (!db.objectStoreNames.contains("recent_entries")) {
+            const store = db.createObjectStore("recent_entries", { keyPath: "key" });
+            store.createIndex("by_cached_at", "cachedAt", { unique: false });
           }
         };
         req.onsuccess = () => {
