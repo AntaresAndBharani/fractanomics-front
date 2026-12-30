@@ -11,12 +11,12 @@ React 19 / TypeScript / Vite single-page app (`AntaresAndBharani/fractanomics-fr
 - Vendored plugin integrity: `python3 .github/workflows/scripts/sync_claude_plugins.py --check`
 
 ## Layout
-- `src/components/` UI (auth screens: `LoginView`, `ForgotPasswordView`, `ResetPasswordView`, `AccountMenu`, `ChangePasswordModal`); `src/hooks/` (`useAuth`, data and simulation hooks); `src/api/`, `src/strategies/`, `src/utils/`, `src/test/`
+- `src/components/` UI (auth screens: `LoginView`, `AccountMenu`, `ChangePasswordModal`); `src/hooks/` (`useAuth`, data and simulation hooks); `src/api/`, `src/strategies/`, `src/utils/`, `src/test/`
 - `nginx/` (`default.conf.template`, shared `security-headers.conf`), `Dockerfile`, `docs/architecture.md`
 - `.github/workflows/` CI, previews, deploys, Claude workflows; `.claude/plugins/` vendored plugin marketplace (never hand-edit)
 
 ## Invariants
-- Cookie-session auth with CSRF; reset tokens come from `?token=` and `returnTo` must stay open-redirect safe. Legacy `X-Portfolio-Key` / `?pair=` is import-only.
+- Cookie-session auth with CSRF; `returnTo` must stay open-redirect safe (legacy `/forgot-password` and `/reset-password` are rejected); password resets are operator CLI-only. Legacy `X-Portfolio-Key` / `?pair=` is import-only.
 - Security headers live in `nginx/security-headers.conf` and must be included in every `location` that sets headers.
 - Repo uses Git `sha256` objects: workflows must use `actions/checkout@v7`, `actions/setup-node@v7`, `actions/setup-python@v7`.
 - Never put `${{ inputs.* }}` / `${{ github.event.* }}` directly in `run:` blocks; pass them via `env:`.

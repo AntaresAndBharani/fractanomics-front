@@ -7,12 +7,12 @@ Inspect the codebase systematically across all of these surfaces:
 
 1. **React 19 / TypeScript Frontend (`src/`)**
    - XSS vectors (`dangerouslySetInnerHTML`, unsafe DOM APIs, unvalidated `href`/`src` URLs allowing `javascript:` or `data:` URIs).
-   - URL query parameter sanitization and validation (`?sd=`, `?view=`, symbol/strategy params, and the password-reset `?token=` and `returnTo` redirect target handled by `ResetPasswordView` / `LoginView`) to prevent open redirects or state corruption.
+   - URL query parameter sanitization and validation (`?sd=`, `?view=`, symbol/strategy params, and the `returnTo` redirect target handled by `LoginView` / `sanitizeReturnTo`, which must also reject legacy `/forgot-password` and `/reset-password` paths) to prevent open redirects or state corruption.
    - CSV formula injection in exporters (`buildStrategyCsv`, `buildBuyHoldProfitCsv`, or any other CSV generator).
    - Prototype pollution or unsafe JSON deserialization in portfolio backup/restore imports and `localStorage` parsing.
    - Error handling and state boundaries that could leak internal details.
-2. **Session Auth, Credentials & Privacy Hygiene (`src/api/`, `src/hooks/useAuth.ts`, `src/components/{LoginView,ForgotPasswordView,ResetPasswordView,AccountMenu,ChangePasswordModal}.tsx`, `src/utils/`)**
-   - Cookie-session auth with CSRF handling and open-redirect-safe `returnTo`; reset tokens must be read from the URL once and scrubbed from history, never logged or sent to third parties.
+2. **Session Auth, Credentials & Privacy Hygiene (`src/api/`, `src/hooks/useAuth.ts`, `src/components/{LoginView,AccountMenu,ChangePasswordModal}.tsx`, `src/utils/`)**
+   - Cookie-session auth with CSRF handling and open-redirect-safe `returnTo`; password resets are operator CLI-only (no email/token reset flow in the SPA).
    - Legacy `X-Portfolio-Key` / `?pair=` capability tokens (only for the one-time import path) must not leak to console logs, third-party endpoints, or cross-origin referrers.
    - Zero hardcoded secrets, API keys, tokens, or machine-specific paths anywhere in the repo.
 3. **Nginx Reverse Proxy & Container Hardening (`nginx/`, `Dockerfile`)**
