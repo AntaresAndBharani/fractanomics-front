@@ -939,7 +939,9 @@ export function simulateHaMaStack(
           lastMonthFlippedRed = false;
           awaitingExitMaStack = false;
           if (maReady && bullishStack) {
-            pendingEntry = { signalBarIndex: i, signalTime: bar.time, signalIsoDate: barIso, barFlags };
+            if (!isClosingBar) {
+              pendingEntry = { signalBarIndex: i, signalTime: bar.time, signalIsoDate: barIso, barFlags };
+            }
             awaitingEntryMaStack = false;
           } else {
             awaitingEntryMaStack = true;
