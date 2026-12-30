@@ -15,7 +15,8 @@ export type RecentEntriesSortKey =
   | "current_price"
   | "return"
   | "strategy"
-  | "status";
+  | "status"
+  | "ibkr";
 
 export interface RecentEntriesSortState {
   key: RecentEntriesSortKey;
@@ -31,7 +32,8 @@ export type ColumnFilterKey =
   | "current_price"
   | "return"
   | "strategy"
-  | "status";
+  | "status"
+  | "ibkr";
 
 export type ColumnFilterState = Record<ColumnFilterKey, ReadonlySet<string>>;
 
@@ -45,6 +47,7 @@ export interface ColumnFilterDefinition {
   key: ColumnFilterKey;
   label: string;
   kind: "discrete" | "bucket";
+  searchable?: boolean;
 }
 
 export const COLUMN_FILTER_DEFINITIONS: readonly ColumnFilterDefinition[] = [
@@ -57,6 +60,7 @@ export const COLUMN_FILTER_DEFINITIONS: readonly ColumnFilterDefinition[] = [
   { key: "return", label: "% Since Entry", kind: "bucket" },
   { key: "strategy", label: "Strategy", kind: "discrete" },
   { key: "status", label: "Status", kind: "discrete" },
+  { key: "ibkr", label: "IBKR Portfolio", kind: "discrete", searchable: false },
 ];
 
 export const ENTRY_GROUP_LABELS: Record<string, string> = {
@@ -70,6 +74,8 @@ export const ENTRY_GROUP_LABELS: Record<string, string> = {
 
 export const ENTRY_DATE_SIGNAL_VALUE = "__signal__";
 export const ENTRY_DATE_NONE_VALUE = "__none__";
+export const IBKR_FILTER_HELD_VALUE = "held";
+export const IBKR_FILTER_NOT_HELD_VALUE = "not_held";
 
 const STATUS_ORDER: readonly RecentEntryTradeStatus[] = [
   "signal_pending",
@@ -271,6 +277,17 @@ export function getEntryDateFilterKey(item: RecentEntryItem): string {
   return date || ENTRY_DATE_NONE_VALUE;
 }
 
+export function isSymbolHeldInIbkr(
+  symbol: string,
+  ibkrHeldSymbols?: ReadonlySet<string>
+): boolean {
+  if (!ibkrHeldSymbols || ibkrHeldSymbols.size === 0) return false;
+  return (
+    ibkrHeldSymbols.has(symbol.trim().toUpperCase()) ||
+    ibkrHeldSymbols.has(symbol)
+  );
+}
+
 export function createEmptyColumnFilters(): ColumnFilterState {
   return {
     index: new Set<string>(),
@@ -282,6 +299,7 @@ export function createEmptyColumnFilters(): ColumnFilterState {
     return: new Set<string>(),
     strategy: new Set<string>(),
     status: new Set<string>(),
+    ibkr: new Set<string>(),
   };
 }
 
@@ -296,7 +314,8 @@ export function countActiveColumnFilters(filters: ColumnFilterState): number {
 export function matchesColumnFilter(
   item: RecentEntryItem,
   key: ColumnFilterKey,
-  selected: ReadonlySet<string>
+  selected: ReadonlySet<string>,
+  ibkrHeldSymbols?: ReadonlySet<string>
 ): boolean {
   if (selected.size === 0) return true;
   if (isNumericBucketKey(key)) {
@@ -314,17 +333,24 @@ export function matchesColumnFilter(
       return selected.has(item.strategy_id);
     case "status":
       return selected.has(item.trade_status);
+    case "ibkr": {
+      const heldKey = isSymbolHeldInIbkr(item.symbol, ibkrHeldSymbols)
+        ? IBKR_FILTER_HELD_VALUE
+        : IBKR_FILTER_NOT_HELD_VALUE;
+      return selected.has(heldKey);
+    }
   }
 }
 
 export function matchesAllColumnFilters(
   item: RecentEntryItem,
   filters: ColumnFilterState,
-  excludeKey?: ColumnFilterKey
+  excludeKey?: ColumnFilterKey,
+  ibkrHeldSymbols?: ReadonlySet<string>
 ): boolean {
   for (const def of COLUMN_FILTER_DEFINITIONS) {
     if (def.key === excludeKey) continue;
-    if (!matchesColumnFilter(item, def.key, filters[def.key])) {
+    if (!matchesColumnFilter(item, def.key, filters[def.key], ibkrHeldSymbols)) {
       return false;
     }
   }
@@ -347,6 +373,10 @@ function formatDiscreteOptionValueLabel(
       return labelForStrategy(value);
     case "status":
       return statusLabels[value as RecentEntryTradeStatus] ?? value;
+    case "ibkr":
+      if (value === IBKR_FILTER_HELD_VALUE) return "In IBKR Portfolio";
+      if (value === IBKR_FILTER_NOT_HELD_VALUE) return "Not in IBKR";
+      return value;
     case "asset": {
       const hit = allEntries.find((e) => e.symbol.trim().toUpperCase() === value);
       return hit ? `${hit.symbol} · ${hit.name}` : value;
@@ -362,8 +392,25 @@ export function buildColumnFilterOptions(
   facetPool: readonly RecentEntryItem[],
   selected: ReadonlySet<string>,
   labelForStrategy: (strategyId: string) => string,
-  statusLabels: Record<RecentEntryTradeStatus, string>
+  statusLabels: Record<RecentEntryTradeStatus, string>,
+  ibkrHeldSymbols?: ReadonlySet<string>
 ): ColumnFilterOption[] {
+  if (key === "ibkr") {
+    let heldCount = 0;
+    let notHeldCount = 0;
+    for (const item of facetPool) {
+      if (isSymbolHeldInIbkr(item.symbol, ibkrHeldSymbols)) {
+        heldCount += 1;
+      } else {
+        notHeldCount += 1;
+      }
+    }
+    return [
+      { value: IBKR_FILTER_HELD_VALUE, label: "In IBKR Portfolio", count: heldCount },
+      { value: IBKR_FILTER_NOT_HELD_VALUE, label: "Not in IBKR", count: notHeldCount },
+    ];
+  }
+
   if (isNumericBucketKey(key)) {
     const buckets = NUMERIC_COLUMN_BUCKETS[key];
     return buckets.map((bucket) => {
@@ -500,6 +547,14 @@ export function formatColumnFilterChipSummary(
         labels.push(labelForStrategy(val));
       } else if (key === "status") {
         labels.push(statusLabels[val as RecentEntryTradeStatus] ?? val);
+      } else if (key === "ibkr") {
+        labels.push(
+          val === IBKR_FILTER_HELD_VALUE
+            ? "In IBKR Portfolio"
+            : val === IBKR_FILTER_NOT_HELD_VALUE
+              ? "Not in IBKR"
+              : val
+        );
       } else {
         labels.push(val);
       }

@@ -20,6 +20,8 @@ export interface RecentEntriesColumnFiltersProps {
   allEntries: readonly RecentEntryItem[];
   windowEntries: readonly RecentEntryItem[];
   filters: ColumnFilterState;
+  ibkrHeldSymbols?: ReadonlySet<string>;
+  ibkrHasSnapshot?: boolean;
   labelForStrategy: (strategyId: string) => string;
   statusLabels: Record<RecentEntryTradeStatus, string>;
   onChangeColumnFilter: (key: ColumnFilterKey, nextSelected: ReadonlySet<string>) => void;
@@ -32,6 +34,8 @@ export function RecentEntriesColumnFilters({
   allEntries,
   windowEntries,
   filters,
+  ibkrHeldSymbols,
+  ibkrHasSnapshot = false,
   labelForStrategy,
   statusLabels,
   onChangeColumnFilter,
@@ -90,12 +94,12 @@ export function RecentEntriesColumnFilters({
       setCoords({ top, left, width });
     }
 
-    const focusTimer =
-      activeCol?.kind === "discrete"
-        ? window.setTimeout(() => {
-            searchInputRef.current?.focus();
-          }, 0)
-        : undefined;
+    const isSearchable = activeCol?.kind === "discrete" && activeCol.searchable !== false;
+    const focusTimer = isSearchable
+      ? window.setTimeout(() => {
+          searchInputRef.current?.focus();
+        }, 0)
+      : undefined;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
@@ -121,12 +125,12 @@ export function RecentEntriesColumnFilters({
       window.removeEventListener("keydown", handleKeyDown, { capture: true });
       window.removeEventListener("mousedown", handleMouseDown);
     };
-  }, [openKey, isMobile, activeCol?.kind]);
+  }, [openKey, isMobile, activeCol?.kind, activeCol?.searchable]);
 
   const facetOptions = useMemo(() => {
     if (!openKey) return [];
     const facetPool = windowEntries.filter((item) =>
-      matchesAllColumnFilters(item, filters, openKey)
+      matchesAllColumnFilters(item, filters, openKey, ibkrHeldSymbols)
     );
     return buildColumnFilterOptions(
       openKey,
@@ -134,12 +138,23 @@ export function RecentEntriesColumnFilters({
       facetPool,
       filters[openKey],
       labelForStrategy,
-      statusLabels
+      statusLabels,
+      ibkrHeldSymbols
     );
-  }, [openKey, windowEntries, allEntries, filters, labelForStrategy, statusLabels]);
+  }, [
+    openKey,
+    windowEntries,
+    allEntries,
+    filters,
+    labelForStrategy,
+    statusLabels,
+    ibkrHeldSymbols,
+  ]);
 
   const visibleOptions = useMemo(() => {
-    if (!activeCol || activeCol.kind !== "discrete") return facetOptions;
+    if (!activeCol || activeCol.kind !== "discrete" || activeCol.searchable === false) {
+      return facetOptions;
+    }
     const q = searchQuery.trim().toLowerCase();
     if (!q) return facetOptions;
     return facetOptions.filter(
@@ -176,6 +191,8 @@ export function RecentEntriesColumnFilters({
     activeCol && typeof document !== "undefined" && document.body
       ? (() => {
           const selected = filters[activeCol.key];
+          const isSearchable =
+            activeCol.kind === "discrete" && activeCol.searchable !== false;
           const panel = (
             <div
               ref={popoverRef}
@@ -202,7 +219,13 @@ export function RecentEntriesColumnFilters({
                 <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                   {activeCol.label}{" "}
                   <span className="font-normal text-slate-500 dark:text-slate-400">
-                    ({activeCol.kind === "bucket" ? "Range Buckets" : "Multichoice"})
+                    (
+                    {activeCol.kind === "bucket"
+                      ? "Range Buckets"
+                      : activeCol.key === "ibkr"
+                        ? "Portfolio"
+                        : "Multichoice"}
+                    )
                   </span>
                 </span>
                 <button
@@ -215,7 +238,16 @@ export function RecentEntriesColumnFilters({
                 </button>
               </div>
 
-              {activeCol.kind === "discrete" && (
+              {activeCol.key === "ibkr" && !ibkrHasSnapshot && (
+                <div
+                  data-testid="ibkr-filter-disconnected-note"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-[#0b0f17] px-2.5 py-2 text-[11px] text-slate-600 dark:text-slate-400 shrink-0"
+                >
+                  Connect or sync your IBKR account on the IBKR tab to match held positions.
+                </div>
+              )}
+
+              {isSearchable && (
                 <label className="relative block shrink-0">
                   <Search
                     className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"

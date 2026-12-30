@@ -20,8 +20,13 @@ import {
   type RecentEntryTradeStatus,
   type RecentEntryWindow,
 } from "../types/entries";
+import type { IbkrHoldingSummary } from "../types/ibkr";
 import type { CatalogInstrument } from "../types/market";
-import { formatPrice, formatSignedPercent } from "../utils/format";
+import {
+  formatMoneyInCurrency,
+  formatPrice,
+  formatSignedPercent,
+} from "../utils/format";
 import {
   INDEX_TOP_PCT_OPTIONS,
   MARKET_CAP_TIER_OPTIONS,
@@ -60,8 +65,30 @@ const MOBILE_SORT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "market_cap:asc", label: "Market Cap (Low → High)" },
   { value: "return:desc", label: "% Since Entry (High → Low)" },
   { value: "entry_date:desc", label: "Entry Date (Newest)" },
+  { value: "ibkr:desc", label: "IBKR Value (High → Low)" },
+  { value: "ibkr:asc", label: "IBKR Value (Low → High)" },
   { value: "asset:asc", label: "Asset (A–Z)" },
 ];
+
+function formatIbkrTooltip(holding: IbkrHoldingSummary): string {
+  const qty = formatPrice(
+    holding.quantity,
+    Number.isInteger(holding.quantity) ? 0 : 4
+  );
+  const avgCost = formatMoneyInCurrency(holding.avgCost, holding.nativeCurrency, {
+    decimals: 2,
+  });
+  const pnlBase = formatMoneyInCurrency(
+    holding.unrealizedPnlBase,
+    holding.baseCurrency,
+    { signed: true, decimals: 2 }
+  );
+  const pnlPct = formatSignedPercent(holding.unrealizedPnlPct);
+  const mode = holding.usingLive ? "LIVE" : "EOD";
+  const accts =
+    holding.accountCount > 1 ? ` · ${holding.accountCount} accounts` : "";
+  return `Held in IBKR (${mode}): ${qty} @ ${avgCost} · Unrealized P&L: ${pnlBase} (${pnlPct})${accts}`;
+}
 
 const WINDOW_LABELS: Record<RecentEntryWindow, string> = {
   today: "Today",
@@ -130,6 +157,8 @@ export interface RecentEntriesViewProps {
   watchlists: readonly RecentEntriesWatchlist[];
   defaultWatchlistSymbols: ReadonlySet<string>;
   ibkrHeldSymbols?: ReadonlySet<string>;
+  ibkrHoldingsBySymbol?: ReadonlyMap<string, IbkrHoldingSummary>;
+  ibkrHasSnapshot?: boolean;
   onToggleWatchlist: (symbol: string) => void;
   onInspectEntry: (symbol: string, strategyId: string) => void;
 }
@@ -151,7 +180,8 @@ function compareEntries(
   sort: RecentEntriesSortState,
   a: RecentEntryItem,
   b: RecentEntryItem,
-  indexRankLookup: IndexRankLookup
+  indexRankLookup: IndexRankLookup,
+  ibkrHoldingsBySymbol: ReadonlyMap<string, IbkrHoldingSummary>
 ): number {
   const sign = sort.dir === "asc" ? 1 : -1;
   if (sort.key === "index") {
@@ -165,6 +195,16 @@ function compareEntries(
     if (am === null) return 1;
     if (bm === null) return -1;
     if (am !== bm) return sign * (am - bm);
+    return a.symbol.localeCompare(b.symbol);
+  }
+  if (sort.key === "ibkr") {
+    const av = ibkrHoldingsBySymbol.get(a.symbol.trim().toUpperCase())?.valueBase ?? null;
+    const bv = ibkrHoldingsBySymbol.get(b.symbol.trim().toUpperCase())?.valueBase ?? null;
+    // Keep unheld rows strictly last regardless of sort direction.
+    if (av === null && bv === null) return a.symbol.localeCompare(b.symbol);
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    if (av !== bv) return sign * (av - bv);
     return a.symbol.localeCompare(b.symbol);
   }
   switch (sort.key) {
@@ -212,6 +252,8 @@ export function RecentEntriesView({
   watchlists,
   defaultWatchlistSymbols,
   ibkrHeldSymbols,
+  ibkrHoldingsBySymbol,
+  ibkrHasSnapshot,
   onToggleWatchlist,
   onInspectEntry,
 }: RecentEntriesViewProps) {
@@ -231,6 +273,28 @@ export function RecentEntriesView({
   const [visible, setVisible] = useState(PAGE_SIZE);
 
   const indexRankLookup = useMemo(() => buildIndexRankLookup(catalog), [catalog]);
+
+  const { normalizedIbkrHoldings, effectiveIbkrHeldSet } = useMemo(() => {
+    const holdings = new Map<string, IbkrHoldingSummary>();
+    const held = new Set<string>();
+    if (ibkrHoldingsBySymbol) {
+      for (const [key, val] of ibkrHoldingsBySymbol.entries()) {
+        const sym = key.trim().toUpperCase();
+        if (!sym) continue;
+        holdings.set(sym, val);
+        held.add(sym);
+      }
+    }
+    if (ibkrHeldSymbols) {
+      for (const key of ibkrHeldSymbols) {
+        const sym = key.trim().toUpperCase();
+        if (sym) held.add(sym);
+      }
+    }
+    return { normalizedIbkrHoldings: holdings, effectiveIbkrHeldSet: held };
+  }, [ibkrHoldingsBySymbol, ibkrHeldSymbols]);
+
+  const effectiveIbkrHasSnapshot = ibkrHasSnapshot ?? effectiveIbkrHeldSet.size > 0;
 
   const strategyLabels = useMemo(() => {
     const map = new Map<string, string>();
@@ -308,8 +372,11 @@ export function RecentEntriesView({
   );
 
   const base = useMemo(
-    () => level1Base.filter((e) => matchesAllColumnFilters(e, columnFilters)),
-    [level1Base, columnFilters]
+    () =>
+      level1Base.filter((e) =>
+        matchesAllColumnFilters(e, columnFilters, undefined, effectiveIbkrHeldSet)
+      ),
+    [level1Base, columnFilters, effectiveIbkrHeldSet]
   );
 
   const windowCounts = useMemo(() => {
@@ -329,9 +396,9 @@ export function RecentEntriesView({
     const filtered = base.filter((e) => e.windows.includes(windowId));
     if (!sort) return filtered;
     return [...filtered].sort((a, b) =>
-      compareEntries(sort, a, b, indexRankLookup)
+      compareEntries(sort, a, b, indexRankLookup, normalizedIbkrHoldings)
     );
-  }, [base, windowId, sort, indexRankLookup]);
+  }, [base, windowId, sort, indexRankLookup, normalizedIbkrHoldings]);
 
   const activeColFilterCount = useMemo(
     () => countActiveColumnFilters(columnFilters),
@@ -385,7 +452,12 @@ export function RecentEntriesView({
   }, []);
 
   const handleExport = () => {
-    const csv = buildRecentEntriesCsv(rows, labelFor);
+    const csv = buildRecentEntriesCsv(
+      rows,
+      labelFor,
+      normalizedIbkrHoldings,
+      effectiveIbkrHeldSet
+    );
     downloadCsv(`recent-entries-${windowId}-${data?.as_of_date ?? "latest"}.csv`, csv);
   };
 
@@ -897,6 +969,8 @@ export function RecentEntriesView({
           allEntries={data?.entries ?? []}
           windowEntries={level1WindowEntries}
           filters={columnFilters}
+          ibkrHeldSymbols={effectiveIbkrHeldSet}
+          ibkrHasSnapshot={effectiveIbkrHasSnapshot}
           labelForStrategy={labelFor}
           statusLabels={STATUS_LABELS}
           onChangeColumnFilter={handleChangeColumnFilter}
@@ -961,6 +1035,12 @@ export function RecentEntriesView({
         <ul className="space-y-2" data-testid="entries-cards">
           {shown.map((item) => {
             const mc = formatMarketCapDisplay(item.market_cap, item.currency);
+            const sym = item.symbol.trim().toUpperCase();
+            const holding = normalizedIbkrHoldings.get(sym);
+            const isHeld = effectiveIbkrHeldSet.has(sym);
+            const ibkrTitle = holding
+              ? formatIbkrTooltip(holding)
+              : "Held in IBKR account";
             return (
               <li key={`${item.symbol}:${item.strategy_id}:${item.signal_date}`}>
                 <div
@@ -977,10 +1057,10 @@ export function RecentEntriesView({
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1 min-w-0">
                         <span className="font-semibold truncate">{item.symbol}</span>
-                        {ibkrHeldSymbols?.has(item.symbol) && (
+                        {isHeld && (
                           <span
                             data-testid={`entries-ibkr-${item.symbol}`}
-                            title="Held in IBKR account"
+                            title={ibkrTitle}
                             className="px-1 rounded border border-indigo-500/40 bg-indigo-500/10 text-[9px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0"
                           >
                             IBKR
@@ -991,12 +1071,25 @@ export function RecentEntriesView({
                       {renderIndexCell(item)}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className="font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-300"
-                        title={mc.tooltip ?? undefined}
-                      >
-                        {mc.text}
-                      </span>
+                      <div className="text-right font-mono tabular-nums space-y-0.5">
+                        <div
+                          className="text-[11px] text-slate-600 dark:text-slate-300"
+                          title={mc.tooltip ?? undefined}
+                        >
+                          {mc.text}
+                        </div>
+                        {holding && (
+                          <div
+                            data-testid={`entries-ibkr-value-${item.symbol}`}
+                            title={ibkrTitle}
+                            className="text-[11px] font-medium text-indigo-700 dark:text-indigo-300 whitespace-nowrap"
+                          >
+                            {formatMoneyInCurrency(holding.valueBase, holding.baseCurrency, {
+                              decimals: 2,
+                            })}
+                          </div>
+                        )}
+                      </div>
                       {watchlistButton(item)}
                     </div>
                   </div>
@@ -1034,6 +1127,7 @@ export function RecentEntriesView({
                 {header("return", "% Since Entry", "text-right")}
                 {header("strategy", "Strategy")}
                 {header("status", "Status")}
+                {header("ibkr", "IBKR Value", "text-right")}
                 <th scope="col" className="px-3 py-2 w-10">
                   <span className="sr-only">Watchlist</span>
                 </th>
@@ -1042,6 +1136,12 @@ export function RecentEntriesView({
             <tbody>
               {shown.map((item) => {
                 const mc = formatMarketCapDisplay(item.market_cap, item.currency);
+                const sym = item.symbol.trim().toUpperCase();
+                const holding = normalizedIbkrHoldings.get(sym);
+                const isHeld = effectiveIbkrHeldSet.has(sym);
+                const ibkrTitle = holding
+                  ? formatIbkrTooltip(holding)
+                  : "Held in IBKR account";
                 return (
                   <tr
                     key={`${item.symbol}:${item.strategy_id}:${item.signal_date}`}
@@ -1057,10 +1157,10 @@ export function RecentEntriesView({
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-1.5">
                         <span className="font-semibold">{item.symbol}</span>
-                        {ibkrHeldSymbols?.has(item.symbol) && (
+                        {isHeld && (
                           <span
                             data-testid={`entries-ibkr-${item.symbol}`}
-                            title="Held in IBKR account"
+                            title={ibkrTitle}
                             className="px-1 rounded border border-indigo-500/40 bg-indigo-500/10 text-[9px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 shrink-0"
                           >
                             IBKR
@@ -1099,6 +1199,25 @@ export function RecentEntriesView({
                       </span>
                     </td>
                     <td className="px-3 py-2">{statusBadge(item)}</td>
+                    <td
+                      className={`px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap ${
+                        isHeld
+                          ? "font-medium text-indigo-700 dark:text-indigo-300"
+                          : "text-slate-400"
+                      }`}
+                      title={isHeld ? ibkrTitle : undefined}
+                      data-testid={
+                        isHeld ? `entries-ibkr-value-${item.symbol}` : undefined
+                      }
+                    >
+                      {holding
+                        ? formatMoneyInCurrency(holding.valueBase, holding.baseCurrency, {
+                            decimals: 2,
+                          })
+                        : isHeld
+                          ? "Held"
+                          : "—"}
+                    </td>
                     <td className="px-3 py-2">{watchlistButton(item)}</td>
                   </tr>
                 );

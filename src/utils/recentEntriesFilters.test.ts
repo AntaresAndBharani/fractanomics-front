@@ -4,6 +4,8 @@ import type { CatalogInstrument } from "../types/market";
 import { buildIndexRankLookup } from "./marketCap";
 import {
   ENTRY_DATE_SIGNAL_VALUE,
+  IBKR_FILTER_HELD_VALUE,
+  IBKR_FILTER_NOT_HELD_VALUE,
   buildColumnFilterOptions,
   compareEntriesByIndex,
   countActiveColumnFilters,
@@ -244,5 +246,60 @@ describe("recentEntriesFilters", () => {
       "BTCUSD",
       "SPY",
     ]);
+  });
+
+  it("filters, facets, and formats chips for the IBKR Portfolio column", () => {
+    const aapl = makeEntry({ symbol: "aapl", trade_status: "open" });
+    const msft = makeEntry({ symbol: "MSFT", trade_status: "open" });
+    const btc = makeEntry({ symbol: "BTCUSD", group: "crypto", indices: [], trade_status: "closed_tp" });
+    const held = new Set(["AAPL"]);
+
+    expect(matchesColumnFilter(aapl, "ibkr", new Set([IBKR_FILTER_HELD_VALUE]), held)).toBe(true);
+    expect(matchesColumnFilter(aapl, "ibkr", new Set([IBKR_FILTER_NOT_HELD_VALUE]), held)).toBe(false);
+    expect(matchesColumnFilter(msft, "ibkr", new Set([IBKR_FILTER_NOT_HELD_VALUE]), held)).toBe(true);
+    expect(
+      matchesColumnFilter(
+        btc,
+        "ibkr",
+        new Set([IBKR_FILTER_HELD_VALUE, IBKR_FILTER_NOT_HELD_VALUE]),
+        held
+      )
+    ).toBe(true);
+
+    const filters = createEmptyColumnFilters();
+    filters.status = new Set(["open"]);
+    const facetPool = [aapl, msft, btc].filter((e) =>
+      matchesAllColumnFilters(e, filters, "ibkr", held)
+    );
+    const options = buildColumnFilterOptions(
+      "ibkr",
+      [aapl, msft, btc],
+      facetPool,
+      filters.ibkr,
+      (id) => id,
+      STATUS_LABELS,
+      held
+    );
+    expect(options).toEqual([
+      { value: IBKR_FILTER_HELD_VALUE, label: "In IBKR Portfolio", count: 1 },
+      { value: IBKR_FILTER_NOT_HELD_VALUE, label: "Not in IBKR", count: 1 },
+    ]);
+
+    expect(
+      formatColumnFilterChipSummary(
+        "ibkr",
+        new Set([IBKR_FILTER_HELD_VALUE]),
+        (id) => id,
+        STATUS_LABELS
+      )
+    ).toBe("In IBKR Portfolio");
+    expect(
+      formatColumnFilterChipSummary(
+        "ibkr",
+        new Set([IBKR_FILTER_NOT_HELD_VALUE]),
+        (id) => id,
+        STATUS_LABELS
+      )
+    ).toBe("Not in IBKR");
   });
 });

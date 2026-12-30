@@ -164,6 +164,7 @@ function makeBaseIbkr(overrides: Partial<UseIbkrAccountResult> = {}): UseIbkrAcc
     setSelectedAccountId: vi.fn(),
     activeValuation: null,
     ibkrHeldBySymbol: new Map(),
+    ibkrHoldingsBySymbol: new Map(),
     ibkrHeldSymbols: [],
     ibkrVirtualWatchlist: null,
     ibkrCatalogInstruments: [],
