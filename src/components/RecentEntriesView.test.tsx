@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MOBILE_MEDIA_QUERY } from "../hooks/useIsMobile";
 import type { RecentEntriesPayload, RecentEntryItem } from "../types/entries";
+import type { CatalogInstrument } from "../types/market";
 import { RecentEntriesView } from "./RecentEntriesView";
 
 function makeEntry(overrides: Partial<RecentEntryItem>): RecentEntryItem {
@@ -407,5 +408,355 @@ describe("RecentEntriesView", () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-url");
+  });
+
+  function makeCatalogItem(
+    symbol: string,
+    indices: string[],
+    market_cap: number | null,
+    currency = "USD"
+  ): CatalogInstrument {
+    return {
+      symbol,
+      name: symbol,
+      category: "Stocks",
+      group: "stocks",
+      asset_class: "equity",
+      currency,
+      decimals: 2,
+      provider: "yahoo",
+      upstream_symbol: symbol,
+      default_pinned: false,
+      curated: true,
+      indices,
+      market_cap,
+    };
+  }
+
+  function buildMarketCapFixtures() {
+    const us500Filler = Array.from({ length: 98 }, (_, i) =>
+      makeCatalogItem(`US${i + 3}`, ["US500"], (98 - i) * 1e9, "USD")
+    );
+    const catalog: CatalogInstrument[] = [
+      makeCatalogItem("AAPL", ["US500", "US100"], 5_000_000_000_000, "USD"),
+      makeCatalogItem("MIDCO", ["US500"], 5_000_000_000, "USD"),
+      ...us500Filler,
+      makeCatalogItem("7203.T", ["NIKKEI225"], 41_921_640_660_992, "JPY"),
+      makeCatalogItem("SMALLJP.T", ["NIKKEI225"], 200_000_000_000, "JPY"),
+      makeCatalogItem("ITX.MC", ["IBEX35"], 184_000_000_000, "EUR"),
+      makeCatalogItem("SAP.DE", ["DAX40"], 274_000_000_000, "EUR"),
+    ];
+    const entries: RecentEntryItem[] = [
+      makeEntry({
+        symbol: "7203.T",
+        name: "Toyota Motor Corp.",
+        indices: ["NIKKEI225"],
+        currency: "JPY",
+        market_cap: 41_921_640_660_992, // ~$272B
+        windows: ["today", "3d", "1w", "2w"],
+      }),
+      makeEntry({
+        symbol: "BTCUSD",
+        name: "Bitcoin",
+        group: "crypto",
+        indices: [],
+        currency: "USD",
+        market_cap: null,
+        windows: ["1w", "2w"],
+      }),
+      makeEntry({
+        symbol: "AAPL",
+        name: "Apple Inc.",
+        indices: ["US500", "US100"],
+        currency: "USD",
+        market_cap: 5_000_000_000_000,
+        windows: ["today", "3d", "1w", "2w"],
+      }),
+      makeEntry({
+        symbol: "ITX.MC",
+        name: "Inditex S.A.",
+        indices: ["IBEX35"],
+        currency: "EUR",
+        market_cap: 184_000_000_000, // ~$199B
+        windows: ["3d", "1w", "2w"],
+      }),
+      makeEntry({
+        symbol: "MIDCO",
+        name: "Mid Corp.",
+        indices: ["US500"],
+        currency: "USD",
+        market_cap: 5_000_000_000,
+        windows: ["2w"],
+      }),
+      makeEntry({
+        symbol: "SMALLJP.T",
+        name: "Small JP Corp.",
+        indices: ["NIKKEI225"],
+        currency: "JPY",
+        market_cap: 200_000_000_000, // ~$1.3B
+        windows: ["2w"],
+      }),
+    ];
+    return { catalog, entries };
+  }
+
+  it("displays USD-equivalent Market Cap with native tooltip, index rank pill, and sorts cross-currency with nulls last", () => {
+    const { catalog, entries } = buildMarketCapFixtures();
+    render(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        catalog={catalog}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    const toyotaCapCell = screen.getByText("~$272B");
+    expect(toyotaCapCell).toHaveAttribute(
+      "title",
+      "Native: 41.9T JPY (approx. USD)"
+    );
+    expect(screen.getByText("$5.00T")).toBeInTheDocument();
+    expect(screen.getByText("US500 · #1")).toHaveAttribute(
+      "title",
+      "US500: #1 of 100 · US100: #1 of 1"
+    );
+
+    const sortBtn = screen.getByRole("button", { name: "Sort by Market Cap" });
+
+    // Desc: AAPL ($5T) > Toyota (~$272B) > ITX.MC (~$199B) > MIDCO ($5B) > SMALLJP.T (~$1.3B) > BTCUSD (null last)
+    fireEvent.click(sortBtn);
+    let bodyRows = within(screen.getByTestId("entries-table")).getAllByRole("row").slice(1);
+    expect(bodyRows.map((r) => r.textContent?.split(" ")[0])).toHaveLength(6);
+    expect(bodyRows[0]).toHaveTextContent("AAPL");
+    expect(bodyRows[1]).toHaveTextContent("7203.T");
+    expect(bodyRows[2]).toHaveTextContent("ITX.MC");
+    expect(bodyRows[5]).toHaveTextContent("BTCUSD");
+
+    // Asc: SMALLJP.T (~$1.3B) first, AAPL ($5T) before BTCUSD (null STILL last)
+    fireEvent.click(sortBtn);
+    bodyRows = within(screen.getByTestId("entries-table")).getAllByRole("row").slice(1);
+    expect(bodyRows[0]).toHaveTextContent("SMALLJP.T");
+    expect(bodyRows[4]).toHaveTextContent("AAPL");
+    expect(bodyRows[5]).toHaveTextContent("BTCUSD");
+
+    // Cleared: back to original payload order (7203.T first)
+    fireEvent.click(sortBtn);
+    bodyRows = within(screen.getByTestId("entries-table")).getAllByRole("row").slice(1);
+    expect(bodyRows[0]).toHaveTextContent("7203.T");
+  });
+
+  it("filters by Market Cap tier dropdown and updates KPI counts with Reset filters", () => {
+    const { catalog, entries } = buildMarketCapFixtures();
+    render(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        catalog={catalog}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    const mcapSelect = screen.getByLabelText("Market Cap");
+
+    fireEvent.change(mcapSelect, { target: { value: "mega" } });
+    expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("2");
+    expect(screen.getByText("AAPL")).toBeInTheDocument();
+    expect(screen.getByText("7203.T")).toBeInTheDocument();
+    expect(screen.queryByText("BTCUSD")).not.toBeInTheDocument();
+
+    fireEvent.change(mcapSelect, { target: { value: "large" } });
+    expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("1");
+    expect(screen.getByText("ITX.MC")).toBeInTheDocument();
+
+    fireEvent.change(mcapSelect, { target: { value: "mid" } });
+    expect(screen.getByText("MIDCO")).toBeInTheDocument();
+
+    fireEvent.change(mcapSelect, { target: { value: "small" } });
+    expect(screen.getByText("SMALLJP.T")).toBeInTheDocument();
+
+    fireEvent.change(mcapSelect, { target: { value: "gte_100b" } });
+    expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("3");
+
+    fireEvent.change(mcapSelect, { target: { value: "all" } });
+    expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("6");
+  });
+
+  it("filters by Top 1%, 3%, 5%, 10%, and 25% of indices and disables buttons without catalog", () => {
+    const { catalog, entries } = buildMarketCapFixtures();
+    const { rerender } = render(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Top 1%" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Top 25%" })).toBeDisabled();
+
+    rerender(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        catalog={catalog}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Top 1%" })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Top 1%" }));
+    // AAPL (#1/100 US500, #1/1 US100), 7203.T (#1/2 NIKKEI225), ITX.MC (#1/1 IBEX35); MIDCO/SMALLJP.T/BTCUSD excluded
+    expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("3");
+    expect(screen.queryByText("BTCUSD")).not.toBeInTheDocument();
+    expect(screen.queryByText("MIDCO")).not.toBeInTheDocument();
+    expect(screen.queryByText("SMALLJP.T")).not.toBeInTheDocument();
+
+    // Scoped to US500 with Top 5% (cutoff 5 of 100): only AAPL passes
+    fireEvent.change(screen.getByLabelText("Scope"), {
+      target: { value: "index:US500" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Top 5%" }));
+    expect(screen.getByTestId("entries-kpi-2w")).toHaveTextContent("1");
+    expect(screen.getByText("AAPL")).toBeInTheDocument();
+  });
+
+  it("renders collapsible By Index view with multi-index membership, tier badge, empty toggle, and safe row actions", () => {
+    const { catalog, entries } = buildMarketCapFixtures();
+    const onInspectEntry = vi.fn();
+    const onToggleWatchlist = vi.fn();
+
+    render(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        catalog={catalog}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set(["AAPL"])}
+        onToggleWatchlist={onToggleWatchlist}
+        onInspectEntry={onInspectEntry}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "By Index" }));
+    expect(screen.getByTestId("entries-by-index")).toBeInTheDocument();
+
+    // Active indices appear (US500, US100, NIKKEI225, IBEX35); empty DAX40 hidden behind toggle
+    expect(screen.getByTestId("index-section-US500")).toBeInTheDocument();
+    expect(screen.getByTestId("index-section-US100")).toBeInTheDocument();
+    expect(screen.queryByTestId("index-section-DAX40")).not.toBeInTheDocument();
+
+    // Multi-index AAPL appears in BOTH US500 and US100
+    expect(within(screen.getByTestId("index-section-US500")).getByText("AAPL")).toBeInTheDocument();
+    expect(within(screen.getByTestId("index-section-US100")).getByText("AAPL")).toBeInTheDocument();
+
+    // Apply Top 5% and verify tier badge updates
+    fireEvent.click(screen.getByRole("button", { name: "Top 5%" }));
+    expect(screen.getByTestId("index-section-US500")).toHaveTextContent(
+      "Top 5% · top 5 of 100"
+    );
+
+    // Toggle collapse on US500
+    const us500Toggle = within(screen.getByTestId("index-section-US500")).getByRole(
+      "button",
+      { name: /US500/ }
+    );
+    expect(us500Toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(us500Toggle);
+    expect(us500Toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(screen.getByTestId("index-section-US500")).queryByText("AAPL")).not.toBeInTheDocument();
+
+    // Reveal empty index (DAX40)
+    fireEvent.click(screen.getByTestId("toggle-empty-indices"));
+    expect(screen.getByTestId("index-section-DAX40")).toBeInTheDocument();
+
+    // Watchlist button inside By Index does not trigger inspect
+    const us100Section = screen.getByTestId("index-section-US100");
+    fireEvent.click(
+      within(us100Section).getByRole("button", { name: "Remove AAPL from watchlist" })
+    );
+    expect(onToggleWatchlist).toHaveBeenCalledWith("AAPL");
+    expect(onInspectEntry).not.toHaveBeenCalled();
+
+    // Row click triggers inspect
+    const us100Rows = within(us100Section).getAllByRole("row").slice(1);
+    fireEvent.click(us100Rows[0]);
+    expect(onInspectEntry).toHaveBeenCalledWith("AAPL", "norm200_1s");
+
+    // Empty state + Reset filters in By Index mode
+    fireEvent.change(screen.getByLabelText("Search entries"), {
+      target: { value: "zzzz-no-match" },
+    });
+    expect(screen.getByText(/No index entries in this window/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(screen.getByTestId("index-section-US500")).toBeInTheDocument();
+  });
+
+  it("supports mobile sort selector and Market Cap display on cards and By Index view", () => {
+    const { catalog, entries } = buildMarketCapFixtures();
+    mockMobileViewport();
+    render(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        catalog={catalog}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    const sortSelect = screen.getByLabelText("Sort entries");
+    fireEvent.change(sortSelect, { target: { value: "market_cap:desc" } });
+    let items = within(screen.getByTestId("entries-cards")).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("AAPL");
+    expect(items[0]).toHaveTextContent("$5.00T");
+    expect(items[5]).toHaveTextContent("BTCUSD");
+
+    fireEvent.change(sortSelect, { target: { value: "market_cap:asc" } });
+    items = within(screen.getByTestId("entries-cards")).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("SMALLJP.T");
+    expect(items[5]).toHaveTextContent("BTCUSD");
+
+    // Mobile By Index cards
+    fireEvent.click(screen.getByRole("button", { name: "By Index" }));
+    expect(screen.getByTestId("entries-by-index")).toBeInTheDocument();
+    expect(within(screen.getByTestId("index-section-US500")).getByText("#1")).toBeInTheDocument();
   });
 });

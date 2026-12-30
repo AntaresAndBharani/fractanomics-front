@@ -1,5 +1,6 @@
 import type { RecentEntryItem } from "../types/entries";
 import { neutralizeCsvFormula } from "./csvSafety";
+import { toUsdMarketCap } from "./marketCap";
 
 const HEADERS = [
   "Symbol",
@@ -16,6 +17,8 @@ const HEADERS = [
   "Exit Date",
   "Exit Price",
   "Currency",
+  "Market Cap (USD)",
+  "Market Cap (Native)",
 ] as const;
 
 export function csvEscape(value: string | number | null | undefined): string {
@@ -34,6 +37,7 @@ export function buildRecentEntriesCsv(
 ): string {
   const lines = [HEADERS.join(",")];
   for (const r of rows) {
+    const usdCap = toUsdMarketCap(r.market_cap, r.currency);
     lines.push(
       [
         r.symbol,
@@ -52,6 +56,8 @@ export function buildRecentEntriesCsv(
         r.exit_date,
         r.exit_price,
         r.currency,
+        usdCap === null ? null : Math.round(usdCap),
+        r.market_cap === null ? null : Math.round(r.market_cap),
       ]
         .map(csvEscape)
         .join(",")

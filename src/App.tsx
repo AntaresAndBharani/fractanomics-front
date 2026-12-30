@@ -2050,6 +2050,7 @@ function AuthenticatedApp({
       ) : view === "entries" ? (
         <RecentEntriesView
           data={recentEntries.data}
+          catalog={catalog}
           loading={recentEntries.loading}
           refreshing={recentEntries.refreshing}
           cacheSource={recentEntries.cacheSource}
