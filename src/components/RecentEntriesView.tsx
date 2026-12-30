@@ -41,6 +41,15 @@ import {
 export type { RecentEntriesSortKey, RecentEntriesSortState };
 
 const PAGE_SIZE = 50;
+const EMPTY_CATALOG: readonly CatalogInstrument[] = [];
+
+const MOBILE_SORT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "market_cap:desc", label: "Market Cap (High → Low)" },
+  { value: "market_cap:asc", label: "Market Cap (Low → High)" },
+  { value: "return:desc", label: "% Since Entry (High → Low)" },
+  { value: "entry_date:desc", label: "Entry Date (Newest)" },
+  { value: "asset:asc", label: "Asset (A–Z)" },
+];
 
 const WINDOW_LABELS: Record<RecentEntryWindow, string> = {
   today: "Today",
@@ -187,7 +196,7 @@ function returnClass(value: number | null): string {
 
 export function RecentEntriesView({
   data,
-  catalog = [],
+  catalog = EMPTY_CATALOG,
   loading,
   refreshing = false,
   cacheSource = null,
@@ -800,11 +809,15 @@ export function RecentEntriesView({
                 className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2b] text-xs text-slate-800 dark:text-slate-200"
               >
                 <option value="default">Default order</option>
-                <option value="market_cap:desc">Market Cap (High → Low)</option>
-                <option value="market_cap:asc">Market Cap (Low → High)</option>
-                <option value="return:desc">% Since Entry (High → Low)</option>
-                <option value="entry_date:desc">Entry Date (Newest)</option>
-                <option value="asset:asc">Asset (A–Z)</option>
+                {mobileSortValue !== "default" &&
+                  !MOBILE_SORT_OPTIONS.some((o) => o.value === mobileSortValue) && (
+                    <option value={mobileSortValue}>Current column sort</option>
+                  )}
+                {MOBILE_SORT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
               </select>
             </label>
           )}
