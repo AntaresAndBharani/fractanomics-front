@@ -83,22 +83,22 @@ describe("recentEntriesCsv", () => {
     const lines = csv.split("\r\n").filter((l) => l.length > 0);
     expect(lines).toHaveLength(4);
     expect(lines[0]).toBe(
-      "Symbol,Name,Market,Strategy,Kind,Status,Signal Date,Entry Date,Entry Price,Current Price,Return Since Entry %,Exit Date,Exit Price,Currency,Market Cap (USD),Market Cap (Native),In IBKR Portfolio,IBKR Value,IBKR Currency,Confluence"
+      "Symbol,Name,Market,Strategy,Kind,Status,Signal Date,Entry Date,Entry Price,Current Price,Return Since Entry %,Exit Date,Exit Price,Currency,Market Cap (USD),Market Cap (Native),In IBKR Portfolio,IBKR Value,IBKR Currency,IBKR Weight (% NAV),Confluence"
     );
     expect(lines[1]).toBe(
-      'AAPL,"Apple, ""Inc.""",US500|US100,Norm200 1σ,signal,signal_pending,2026-12-27,,,245.5,,,,USD,3000000000000,3000000000000,No,,,No'
+      'AAPL,"Apple, ""Inc.""",US500|US100,Norm200 1σ,signal,signal_pending,2026-12-27,,,245.5,,,,USD,3000000000000,3000000000000,No,,,,No'
     );
     expect(lines[2]).toBe(
       `7203.T,Toyota Motor Corp.,NIKKEI225,Norm200 1σ,executed,open,2026-12-20,2026-12-21,92000,95450.25,3.75,,,JPY,${Math.round(
         41_921_640_660_992 * 0.0065
-      )},41921640660992,No,,,No`
+      )},41921640660992,No,,,,No`
     );
     expect(lines[3]).toBe(
-      "BTCUSD,Bitcoin,crypto,Norm200 1σ,executed,open,2026-12-20,2026-12-21,92000,95450.25,3.75,,,USD,,,No,,,No"
+      "BTCUSD,Bitcoin,crypto,Norm200 1σ,executed,open,2026-12-20,2026-12-21,92000,95450.25,3.75,,,USD,,,No,,,,No"
     );
   });
 
-  it("exports IBKR portfolio membership, value, and base currency when holdings are provided", () => {
+  it("exports IBKR portfolio membership, value, base currency, and weight when holdings are provided", () => {
     const holdings = new Map([
       [
         "AAPL",
@@ -113,6 +113,7 @@ describe("recentEntriesCsv", () => {
           unrealizedPnlPct: 4.55,
           usingLive: true,
           accountCount: 1,
+          weightNavPct: 14.8205,
         },
       ],
     ]);
@@ -125,7 +126,7 @@ describe("recentEntriesCsv", () => {
       new Set(["AAPL"])
     );
     const lines = csv.split("\r\n").filter((l) => l.length > 0);
-    expect(lines[1].endsWith(",Yes,14820.50,EUR,Yes")).toBe(true);
-    expect(lines[2].endsWith(",No,,,No")).toBe(true);
+    expect(lines[1].endsWith(",Yes,14820.50,EUR,14.82,Yes")).toBe(true);
+    expect(lines[2].endsWith(",No,,,,No")).toBe(true);
   });
 });

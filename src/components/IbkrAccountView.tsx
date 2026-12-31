@@ -632,6 +632,12 @@ export function IbkrAccountView({
                     <th className="py-2.5 px-3 font-medium text-right">
                       Value ({baseCur})
                     </th>
+                    <th
+                      className="py-2.5 px-3 font-medium text-right"
+                      title="Position value as a percentage of total account NAV (positions + cash)"
+                    >
+                      Weight
+                    </th>
                     <th className="py-2.5 px-3 font-medium text-right">
                       Unrealized P&amp;L
                     </th>
@@ -642,6 +648,13 @@ export function IbkrAccountView({
                   {positions.map((pos, idx) => {
                     const positive = pos.displayUnrealizedBase >= 0;
                     const displaySym = pos.portal_symbol ?? pos.ibkr_symbol;
+                    const w = pos.weightNavPct;
+                    const hasWeight = w !== null && Number.isFinite(w);
+                    const barWidth = hasWeight ? Math.min(100, Math.abs(w)) : 0;
+                    const isShort = hasWeight && w < 0;
+                    const weightTitle = hasWeight
+                      ? `${w.toFixed(2)}% of ${formatMoneyInCurrency(navBase, baseCur, { decimals: 2 })} NAV`
+                      : "Weight unavailable (NAV ≤ 0)";
                     return (
                       <tr
                         key={`${pos.account_id}-${pos.conid || pos.ibkr_symbol}-${idx}`}
@@ -688,6 +701,38 @@ export function IbkrAccountView({
                           {formatMoneyInCurrency(pos.displayValueBase, baseCur, {
                             decimals: 2,
                           })}
+                        </td>
+                        <td
+                          className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap"
+                          title={weightTitle}
+                          data-testid={`ibkr-position-weight-${displaySym}`}
+                        >
+                          <div className="inline-flex flex-col items-end gap-1 min-w-[56px]">
+                            <span
+                              className={
+                                !hasWeight
+                                  ? "text-slate-400"
+                                  : isShort
+                                    ? "font-medium text-rose-600 dark:text-rose-400"
+                                    : "font-medium text-indigo-700 dark:text-indigo-300"
+                              }
+                            >
+                              {hasWeight ? `${w.toFixed(1)}%` : "—"}
+                            </span>
+                            <div
+                              className="w-14 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
+                              aria-hidden="true"
+                            >
+                              <div
+                                className={`h-full rounded-full ${
+                                  isShort
+                                    ? "bg-rose-500/80 dark:bg-rose-400/80"
+                                    : "bg-indigo-500/80 dark:bg-indigo-400/80"
+                                }`}
+                                style={{ width: `${barWidth.toFixed(1)}%` }}
+                              />
+                            </div>
+                          </div>
                         </td>
                         <td
                           className={`py-2.5 px-3 text-right font-mono tabular-nums ${
