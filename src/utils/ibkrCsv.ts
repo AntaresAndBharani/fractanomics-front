@@ -29,7 +29,7 @@ function triggerDownload(filename: string, csv: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function downloadIbkrTabCsv(
+export function buildIbkrTabCsv(
   tab: IbkrTabKey,
   accountLabel: string,
   baseCurrency: string,
@@ -39,8 +39,7 @@ export function downloadIbkrTabCsv(
     cashBalances: readonly IbkrCashBalance[];
     cashFlows: readonly IbkrCashFlow[];
   }
-): void {
-  const dateStamp = new Date().toISOString().slice(0, 10);
+): string {
   const rows: Array<Array<string | number | null | undefined>> = [];
 
   if (tab === "positions") {
@@ -55,6 +54,7 @@ export function downloadIbkrTabCsv(
       "Mark Price",
       "Price Source",
       `Value (${baseCurrency})`,
+      "Weight (% NAV)",
       `Unrealized P&L (${baseCurrency})`,
       "Unrealized %",
     ]);
@@ -70,6 +70,9 @@ export function downloadIbkrTabCsv(
         p.markPrice.toFixed(4),
         p.usingLive ? "LIVE" : "EOD",
         p.displayValueBase.toFixed(2),
+        p.weightNavPct !== null && Number.isFinite(p.weightNavPct)
+          ? p.weightNavPct.toFixed(2)
+          : "",
         p.displayUnrealizedBase.toFixed(2),
         p.displayUnrealizedPct.toFixed(2),
       ]);
@@ -147,6 +150,21 @@ export function downloadIbkrTabCsv(
     }
   }
 
-  const csv = rows.map((r) => r.map(escapeCsvCell).join(",")).join("\n") + "\n";
+  return rows.map((r) => r.map(escapeCsvCell).join(",")).join("\n") + "\n";
+}
+
+export function downloadIbkrTabCsv(
+  tab: IbkrTabKey,
+  accountLabel: string,
+  baseCurrency: string,
+  data: {
+    positions: readonly IbkrPositionViewRow[];
+    trades: readonly IbkrTrade[];
+    cashBalances: readonly IbkrCashBalance[];
+    cashFlows: readonly IbkrCashFlow[];
+  }
+): void {
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const csv = buildIbkrTabCsv(tab, accountLabel, baseCurrency, data);
   triggerDownload(`ibkr-${tab}-${dateStamp}.csv`, csv);
 }

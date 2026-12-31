@@ -23,6 +23,7 @@ const HEADERS = [
   "In IBKR Portfolio",
   "IBKR Value",
   "IBKR Currency",
+  "IBKR Weight (% NAV)",
   "Confluence",
 ] as const;
 
@@ -75,6 +76,9 @@ export function buildRecentEntriesCsv(
         inIbkr ? "Yes" : "No",
         holding ? holding.valueBase.toFixed(2) : null,
         holding ? holding.baseCurrency : null,
+        holding?.weightNavPct != null && Number.isFinite(holding.weightNavPct)
+          ? holding.weightNavPct.toFixed(2)
+          : null,
         isConfluence ? "Yes" : "No",
       ]
         .map(csvEscape)

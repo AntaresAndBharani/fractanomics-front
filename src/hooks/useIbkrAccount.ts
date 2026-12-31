@@ -106,6 +106,7 @@ export function buildIbkrHoldingsBySymbol(
   }
 
   const accMap = new Map<string, Accumulator>();
+  const totalNavByCurrency = new Map<string, number>();
   if (!snapshot || snapshot.accounts.length === 0) {
     return new Map();
   }
@@ -120,12 +121,13 @@ export function buildIbkrHoldingsBySymbol(
   for (const acct of orderedAccounts) {
     const accountId = acct.summary.account_id;
     const baseCurrency = (acct.summary.base_currency || "USD").trim().toUpperCase() || "USD";
-    for (const pos of acct.positions) {
-      if (!pos.portal_symbol) continue;
-      const sym = pos.portal_symbol.trim().toUpperCase();
-      if (!sym) continue;
+    let acctIntradayDeltaBase = 0;
 
-      const quote = quotesBySymbol?.[pos.portal_symbol] ?? quotesBySymbol?.[sym];
+    for (const pos of acct.positions) {
+      const sym = pos.portal_symbol ? pos.portal_symbol.trim().toUpperCase() : "";
+      const quote = pos.portal_symbol
+        ? quotesBySymbol?.[pos.portal_symbol] ?? (sym ? quotesBySymbol?.[sym] : undefined)
+        : undefined;
       const canUseLive =
         liveOverlay &&
         pos.mapped &&
@@ -134,6 +136,12 @@ export function buildIbkrHoldingsBySymbol(
         quote.price > 0;
       const mult = pos.multiplier || 1;
       const fx = pos.fx_rate_to_base || 1;
+      if (canUseLive) {
+        acctIntradayDeltaBase += pos.quantity * mult * (quote.price - pos.eod_price) * fx;
+      }
+
+      if (!sym) continue;
+
       const valueBase = canUseLive
         ? pos.quantity * mult * quote.price * fx
         : pos.position_value_base;
@@ -176,6 +184,12 @@ export function buildIbkrHoldingsBySymbol(
           existing.absQty > 1e-9 ? existing.nativeCostWeighted / existing.absQty : existing.avgCost;
       }
     }
+
+    const acctNavBase = acct.summary.nav_base + (liveOverlay ? acctIntradayDeltaBase : 0);
+    totalNavByCurrency.set(
+      baseCurrency,
+      (totalNavByCurrency.get(baseCurrency) ?? 0) + acctNavBase
+    );
   }
 
   const result = new Map<string, IbkrHoldingSummary>();
@@ -185,6 +199,8 @@ export function buildIbkrHoldingsBySymbol(
       Math.abs(acc.costBasisBase) > 1e-9
         ? (unrealizedPnlBase / Math.abs(acc.costBasisBase)) * 100
         : 0;
+    const navDenom = totalNavByCurrency.get(acc.baseCurrency) ?? 0;
+    const weightNavPct = navDenom > 0 ? (acc.valueBase / navDenom) * 100 : null;
     result.set(sym, {
       symbol: acc.symbol,
       valueBase: acc.valueBase,
@@ -196,6 +212,7 @@ export function buildIbkrHoldingsBySymbol(
       unrealizedPnlPct,
       usingLive: acc.usingLive,
       accountCount: acc.accountIds.size,
+      weightNavPct,
     });
   }
   return result;
@@ -439,48 +456,53 @@ export function useIbkrAccount(
     let intradayDeltaBase = 0;
     let liveMappedCount = 0;
 
-    const positions: IbkrPositionViewRow[] = activeAccount.positions.map((pos) => {
-      const quote = pos.portal_symbol ? quotesBySymbol?.[pos.portal_symbol] : undefined;
-      const canUseLive =
-        liveOverlay &&
-        pos.mapped &&
-        quote !== undefined &&
-        Number.isFinite(quote.price) &&
-        quote.price > 0;
-      const markPrice = canUseLive ? quote.price : pos.eod_price;
-      const mult = pos.multiplier || 1;
-      const fx = pos.fx_rate_to_base || 1;
-      const displayValueBase = canUseLive
-        ? pos.quantity * mult * markPrice * fx
-        : pos.position_value_base;
-      const deltaBase = canUseLive
-        ? pos.quantity * mult * (markPrice - pos.eod_price) * fx
-        : 0;
-      const displayUnrealizedBase = displayValueBase - pos.cost_basis_base;
-      const displayUnrealizedPct =
-        Math.abs(pos.cost_basis_base) > 1e-9
-          ? (displayUnrealizedBase / Math.abs(pos.cost_basis_base)) * 100
+    const rawPositions: Array<Omit<IbkrPositionViewRow, "weightNavPct">> =
+      activeAccount.positions.map((pos) => {
+        const quote = pos.portal_symbol ? quotesBySymbol?.[pos.portal_symbol] : undefined;
+        const canUseLive =
+          liveOverlay &&
+          pos.mapped &&
+          quote !== undefined &&
+          Number.isFinite(quote.price) &&
+          quote.price > 0;
+        const markPrice = canUseLive ? quote.price : pos.eod_price;
+        const mult = pos.multiplier || 1;
+        const fx = pos.fx_rate_to_base || 1;
+        const displayValueBase = canUseLive
+          ? pos.quantity * mult * markPrice * fx
+          : pos.position_value_base;
+        const deltaBase = canUseLive
+          ? pos.quantity * mult * (markPrice - pos.eod_price) * fx
           : 0;
+        const displayUnrealizedBase = displayValueBase - pos.cost_basis_base;
+        const displayUnrealizedPct =
+          Math.abs(pos.cost_basis_base) > 1e-9
+            ? (displayUnrealizedBase / Math.abs(pos.cost_basis_base)) * 100
+            : 0;
 
-      investedBase += displayValueBase;
-      costTotalBase += pos.cost_basis_base;
-      intradayDeltaBase += deltaBase;
-      if (canUseLive) liveMappedCount += 1;
+        investedBase += displayValueBase;
+        costTotalBase += pos.cost_basis_base;
+        intradayDeltaBase += deltaBase;
+        if (canUseLive) liveMappedCount += 1;
 
-      return {
-        ...pos,
-        markPrice,
-        usingLive: canUseLive,
-        displayValueBase,
-        displayUnrealizedBase,
-        displayUnrealizedPct,
-        intradayDeltaBase: deltaBase,
-      };
-    });
+        return {
+          ...pos,
+          markPrice,
+          usingLive: canUseLive,
+          displayValueBase,
+          displayUnrealizedBase,
+          displayUnrealizedPct,
+          intradayDeltaBase: deltaBase,
+        };
+      });
 
     const cashBase = activeAccount.summary.cash_base;
     const navBase =
       activeAccount.summary.nav_base + (liveOverlay ? intradayDeltaBase : 0);
+    const positions: IbkrPositionViewRow[] = rawPositions.map((pos) => ({
+      ...pos,
+      weightNavPct: navBase > 0 ? (pos.displayValueBase / navBase) * 100 : null,
+    }));
     const unrealizedBase = investedBase - costTotalBase;
     const unrealizedPct =
       Math.abs(costTotalBase) > 1e-9

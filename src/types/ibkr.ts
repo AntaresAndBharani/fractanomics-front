@@ -165,6 +165,7 @@ export interface IbkrPositionViewRow extends IbkrPosition {
   displayUnrealizedBase: number;
   displayUnrealizedPct: number;
   intradayDeltaBase: number;
+  weightNavPct: number | null;
 }
 
 export interface IbkrHoldingSummary {
@@ -178,6 +179,7 @@ export interface IbkrHoldingSummary {
   unrealizedPnlPct: number;
   usingLive: boolean;
   accountCount: number;
+  weightNavPct?: number | null;
 }
 
 export function maskIbkrAccountId(accountId: string, masked: boolean): string {

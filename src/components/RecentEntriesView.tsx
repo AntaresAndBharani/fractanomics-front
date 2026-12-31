@@ -87,9 +87,13 @@ function formatIbkrTooltip(holding: IbkrHoldingSummary): string {
   );
   const pnlPct = formatSignedPercent(holding.unrealizedPnlPct);
   const mode = holding.usingLive ? "LIVE" : "EOD";
+  const weight =
+    holding.weightNavPct != null && Number.isFinite(holding.weightNavPct)
+      ? ` · ${holding.weightNavPct.toFixed(2)}% of NAV`
+      : "";
   const accts =
     holding.accountCount > 1 ? ` · ${holding.accountCount} accounts` : "";
-  return `Held in IBKR (${mode}): ${qty} @ ${avgCost} · Unrealized P&L: ${pnlBase} (${pnlPct})${accts}`;
+  return `Held in IBKR (${mode}): ${qty} @ ${avgCost}${weight} · Unrealized P&L: ${pnlBase} (${pnlPct})${accts}`;
 }
 
 const WINDOW_LABELS: Record<RecentEntryWindow, string> = {
@@ -1113,9 +1117,20 @@ export function RecentEntriesView({
                             title={ibkrTitle}
                             className="text-[11px] font-medium text-indigo-700 dark:text-indigo-300 whitespace-nowrap"
                           >
-                            {formatMoneyInCurrency(holding.valueBase, holding.baseCurrency, {
-                              decimals: 2,
-                            })}
+                            <div>
+                              {formatMoneyInCurrency(holding.valueBase, holding.baseCurrency, {
+                                decimals: 2,
+                              })}
+                            </div>
+                            {holding.weightNavPct != null &&
+                              Number.isFinite(holding.weightNavPct) && (
+                                <div
+                                  data-testid={`entries-ibkr-weight-${item.symbol}`}
+                                  className="text-[10px] font-normal text-slate-500 dark:text-slate-400"
+                                >
+                                  {holding.weightNavPct.toFixed(1)}%
+                                </div>
+                              )}
                           </div>
                         )}
                       </div>
@@ -1238,13 +1253,28 @@ export function RecentEntriesView({
                         isHeld ? `entries-ibkr-value-${item.symbol}` : undefined
                       }
                     >
-                      {holding
-                        ? formatMoneyInCurrency(holding.valueBase, holding.baseCurrency, {
-                            decimals: 2,
-                          })
-                        : isHeld
-                          ? "Held"
-                          : "—"}
+                      {holding ? (
+                        <div>
+                          <div>
+                            {formatMoneyInCurrency(holding.valueBase, holding.baseCurrency, {
+                              decimals: 2,
+                            })}
+                          </div>
+                          {holding.weightNavPct != null &&
+                            Number.isFinite(holding.weightNavPct) && (
+                              <div
+                                data-testid={`entries-ibkr-weight-${item.symbol}`}
+                                className="text-[11px] font-normal text-slate-500 dark:text-slate-400"
+                              >
+                                {holding.weightNavPct.toFixed(1)}%
+                              </div>
+                            )}
+                        </div>
+                      ) : isHeld ? (
+                        "Held"
+                      ) : (
+                        "—"
+                      )}
                     </td>
                     <td className="px-3 py-2">{watchlistButton(item)}</td>
                   </tr>

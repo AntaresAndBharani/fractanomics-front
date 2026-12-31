@@ -865,6 +865,7 @@ describe("RecentEntriesView", () => {
           unrealizedPnlPct: 4.55,
           usingLive: true,
           accountCount: 1,
+          weightNavPct: 14.8205,
         },
       ],
       [
@@ -880,6 +881,7 @@ describe("RecentEntriesView", () => {
           unrealizedPnlPct: 4.09,
           usingLive: false,
           accountCount: 2,
+          weightNavPct: null,
         },
       ],
     ]);
@@ -904,12 +906,15 @@ describe("RecentEntriesView", () => {
 
     const aaplVal = screen.getByTestId("entries-ibkr-value-AAPL");
     expect(aaplVal).toHaveTextContent("14,820.50 EUR");
+    expect(screen.getByTestId("entries-ibkr-weight-AAPL")).toHaveTextContent("14.8%");
     expect(aaplVal).toHaveAttribute("title", expect.stringContaining("LIVE"));
     expect(aaplVal).toHaveAttribute("title", expect.stringContaining("70 @ $218.40"));
+    expect(aaplVal).toHaveAttribute("title", expect.stringContaining("14.82% of NAV"));
     expect(aaplVal).toHaveAttribute("title", expect.stringContaining("+645.20 EUR (+4.55%)"));
 
     const itxVal = screen.getByTestId("entries-ibkr-value-ITX.MC");
     expect(itxVal).toHaveTextContent("7,248.00 EUR");
+    expect(screen.queryByTestId("entries-ibkr-weight-ITX.MC")).not.toBeInTheDocument();
     expect(itxVal).toHaveAttribute("title", expect.stringContaining("EOD"));
     expect(itxVal).toHaveAttribute("title", expect.stringContaining("2 accounts"));
 
@@ -994,6 +999,7 @@ describe("RecentEntriesView", () => {
           unrealizedPnlPct: 4.09,
           usingLive: false,
           accountCount: 1,
+          weightNavPct: 7.248,
         },
       ],
     ]);
@@ -1022,6 +1028,9 @@ describe("RecentEntriesView", () => {
     expect(items[0]).toHaveTextContent("ITX.MC");
     expect(within(items[0]).getByTestId("entries-ibkr-value-ITX.MC")).toHaveTextContent(
       "7,248.00 EUR"
+    );
+    expect(within(items[0]).getByTestId("entries-ibkr-weight-ITX.MC")).toHaveTextContent(
+      "7.2%"
     );
   });
 });

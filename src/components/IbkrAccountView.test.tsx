@@ -219,6 +219,7 @@ describe("IbkrAccountView", () => {
           displayUnrealizedBase: p.unrealized_pnl_base,
           displayUnrealizedPct: p.unrealized_pnl_pct,
           intradayDeltaBase: 0,
+          weightNavPct: (p.position_value_base / 10000) * 100,
         })),
         navBase: 10000,
         investedBase: 6000,
@@ -241,6 +242,14 @@ describe("IbkrAccountView", () => {
 
     expect(screen.getByText(/U\*\*\*4821/)).toBeInTheDocument();
     expect(screen.getByText("IBKR-only")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Weight" })).toBeInTheDocument();
+    const nvdaWeight = screen.getByTestId("ibkr-position-weight-NVDA");
+    expect(nvdaWeight).toHaveTextContent("12.6%");
+    expect(nvdaWeight).toHaveAttribute(
+      "title",
+      expect.stringContaining("12.60% of 10,000.00 EUR NAV")
+    );
+    expect(screen.getByTestId("ibkr-position-weight-SPX C6000")).toHaveTextContent("13.5%");
 
     fireEvent.click(screen.getByTestId("ibkr-live-toggle"));
     expect(setLiveOverlay).toHaveBeenCalledWith(false);
@@ -256,6 +265,48 @@ describe("IbkrAccountView", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: /Dividends & Flows/i }));
     expect(screen.getByText("Dividends")).toBeInTheDocument();
+  });
+
+  it("renders dash for unavailable weight and signed percentage for short positions", () => {
+    const acct = SAMPLE_SNAPSHOT.accounts[0];
+    const ibkr = makeBaseIbkr({
+      snapshot: SAMPLE_SNAPSHOT,
+      activeValuation: {
+        account: acct,
+        positions: acct.positions.map((p, idx) => ({
+          ...p,
+          markPrice: p.eod_price,
+          usingLive: false,
+          displayValueBase: idx === 1 ? -500 : p.position_value_base,
+          displayUnrealizedBase: p.unrealized_pnl_base,
+          displayUnrealizedPct: p.unrealized_pnl_pct,
+          intradayDeltaBase: 0,
+          weightNavPct: idx === 0 ? null : -5,
+        })),
+        navBase: 10000,
+        investedBase: 760,
+        cashBase: 4000,
+        unrealizedBase: 1000,
+        unrealizedPct: 20,
+        realizedBase: 500,
+        intradayDeltaBase: 0,
+        liveMappedCount: 0,
+      },
+    });
+    render(
+      <IbkrAccountView
+        theme="dark"
+        ibkr={ibkr}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+
+    const nvdaWeight = screen.getByTestId("ibkr-position-weight-NVDA");
+    expect(nvdaWeight).toHaveTextContent("—");
+    expect(nvdaWeight).toHaveAttribute("title", "Weight unavailable (NAV ≤ 0)");
+
+    const spxWeight = screen.getByTestId("ibkr-position-weight-SPX C6000");
+    expect(spxWeight).toHaveTextContent("-5.0%");
   });
 
   it("renders error banner while preserving cached snapshot", () => {
@@ -274,6 +325,7 @@ describe("IbkrAccountView", () => {
           displayUnrealizedBase: p.unrealized_pnl_base,
           displayUnrealizedPct: p.unrealized_pnl_pct,
           intradayDeltaBase: 0,
+          weightNavPct: (p.position_value_base / 10000) * 100,
         })),
         navBase: 10000,
         investedBase: 6000,

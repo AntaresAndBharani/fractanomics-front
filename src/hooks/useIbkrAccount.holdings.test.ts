@@ -117,6 +117,7 @@ describe("buildIbkrHoldingsBySymbol", () => {
       unrealizedPnlPct: 25,
       usingLive: false,
       accountCount: 1,
+      weightNavPct: 25,
     });
   });
 
@@ -128,6 +129,7 @@ describe("buildIbkrHoldingsBySymbol", () => {
           mapped: true,
           quantity: 10,
           multiplier: 1,
+          eod_price: 220,
           fx_rate_to_base: 0.9,
           cost_basis_base: 1800,
           position_value_base: 1980,
@@ -141,6 +143,8 @@ describe("buildIbkrHoldingsBySymbol", () => {
     expect(aapl?.valueBase).toBeCloseTo(2250, 6);
     expect(aapl?.unrealizedPnlBase).toBeCloseTo(450, 6);
     expect(aapl?.unrealizedPnlPct).toBeCloseTo(25, 6);
+    // Live delta = 10 * (250 - 220) * 0.9 = 270 -> adjusted NAV = 10270
+    expect(aapl?.weightNavPct).toBeCloseTo((2250 / 10270) * 100, 6);
   });
 
   it("aggregates matching base currencies across multiple accounts and ignores incompatible ones", () => {
@@ -188,5 +192,17 @@ describe("buildIbkrHoldingsBySymbol", () => {
     expect(aapl?.unrealizedPnlBase).toBe(1000);
     expect(aapl?.unrealizedPnlPct).toBeCloseTo(20, 6);
     expect(aapl?.accountCount).toBe(2);
+    // Combined EUR NAV = 10000 + 10000 = 20000 (USD account NAV excluded)
+    expect(aapl?.weightNavPct).toBeCloseTo(30, 6);
+  });
+
+  it("returns null weightNavPct when account NAV is zero or negative", () => {
+    const acct = makeAccount("U1", "USD", [
+      makePosition({ portal_symbol: "AAPL", position_value_base: 500 }),
+    ]);
+    acct.summary.nav_base = 0;
+
+    const map = buildIbkrHoldingsBySymbol(makeSnapshot([acct]), false);
+    expect(map.get("AAPL")?.weightNavPct).toBeNull();
   });
 });
