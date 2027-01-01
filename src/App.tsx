@@ -367,6 +367,9 @@ function AuthenticatedApp({
         if (item.group === watchlistTab) set.add(item.symbol);
       }
     }
+    if (view === "ibkr") {
+      for (const item of ibkrCatalogShadow) set.add(item.symbol);
+    }
     return Array.from(set);
   }, [
     knownCatalog,
@@ -378,6 +381,8 @@ function AuthenticatedApp({
     constituentsByIndex,
     selectedStockIndex,
     stockPage,
+    view,
+    ibkrCatalogShadow,
   ]);
 
   const {

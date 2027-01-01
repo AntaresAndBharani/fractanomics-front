@@ -70,14 +70,18 @@ function makeAccount(
   };
 }
 
-function makeQuote(symbol: string, price: number): InstrumentSummary {
+function makeQuote(
+  symbol: string,
+  price: number,
+  currency = "USD"
+): InstrumentSummary {
   return {
     symbol,
     name: symbol,
     category: "Stocks",
     group: "stocks",
     asset_class: "equity",
-    currency: "USD",
+    currency,
     decimals: 2,
     provider: "yahoo",
     upstream_symbol: symbol,
@@ -95,10 +99,16 @@ describe("buildIbkrHoldingsBySymbol", () => {
     expect(buildIbkrHoldingsBySymbol(makeSnapshot([]), true).size).toBe(0);
   });
 
-  it("computes EOD values, skips null portal_symbol, and normalizes symbol keys", () => {
+  it("preserves official IBKR EOD unrealized P&L, skips null portal_symbol, and normalizes symbol keys", () => {
     const snap = makeSnapshot([
       makeAccount("U1", "eur", [
-        makePosition({ portal_symbol: " aapl ", position_value_base: 2500, cost_basis_base: 2000 }),
+        makePosition({
+          portal_symbol: " aapl ",
+          position_value_base: 2500,
+          cost_basis_base: 2000,
+          unrealized_pnl_base: 480,
+          unrealized_pnl_pct: 24,
+        }),
         makePosition({ portal_symbol: null, ibkr_symbol: "UNMAPPED" }),
       ]),
     ]);
@@ -112,32 +122,36 @@ describe("buildIbkrHoldingsBySymbol", () => {
       baseCurrency: "EUR",
       quantity: 10,
       avgCost: 200,
+      costBasisAvailable: true,
       nativeCurrency: "USD",
-      unrealizedPnlBase: 500,
-      unrealizedPnlPct: 25,
+      unrealizedPnlBase: 480,
+      unrealizedPnlPct: 24,
       usingLive: false,
       accountCount: 1,
       weightNavPct: 25,
     });
   });
 
-  it("applies live quote overlay when enabled and mapped", () => {
+  it("applies delta-based live quote overlay when enabled, mapped, and currency matches", () => {
     const snap = makeSnapshot([
       makeAccount("U1", "EUR", [
         makePosition({
           portal_symbol: "AAPL",
           mapped: true,
+          currency: "USD",
           quantity: 10,
           multiplier: 1,
           eod_price: 220,
           fx_rate_to_base: 0.9,
           cost_basis_base: 1800,
           position_value_base: 1980,
+          unrealized_pnl_base: 180,
+          unrealized_pnl_pct: 10,
         }),
       ]),
     ]);
 
-    const map = buildIbkrHoldingsBySymbol(snap, true, { AAPL: makeQuote("AAPL", 250) });
+    const map = buildIbkrHoldingsBySymbol(snap, true, { AAPL: makeQuote("AAPL", 250, "USD") });
     const aapl = map.get("AAPL");
     expect(aapl?.usingLive).toBe(true);
     expect(aapl?.valueBase).toBeCloseTo(2250, 6);
@@ -145,6 +159,73 @@ describe("buildIbkrHoldingsBySymbol", () => {
     expect(aapl?.unrealizedPnlPct).toBeCloseTo(25, 6);
     // Live delta = 10 * (250 - 220) * 0.9 = 270 -> adjusted NAV = 10270
     expect(aapl?.weightNavPct).toBeCloseTo((2250 / 10270) * 100, 6);
+  });
+
+  it("skips live quote overlay when quote currency mismatches holding currency (incl. GBp vs GBP)", () => {
+    const snap = makeSnapshot([
+      makeAccount("U1", "EUR", [
+        makePosition({
+          portal_symbol: "RACE.MI",
+          mapped: true,
+          currency: "USD",
+          eod_price: 400,
+          position_value_base: 380,
+          cost_basis_base: 350,
+          unrealized_pnl_base: 30,
+          fx_rate_to_base: 0.95,
+        }),
+        makePosition({
+          portal_symbol: "AZN.L",
+          mapped: true,
+          currency: "GBP",
+          eod_price: 100,
+          position_value_base: 1150,
+          cost_basis_base: 1000,
+          unrealized_pnl_base: 150,
+          fx_rate_to_base: 1.15,
+        }),
+      ]),
+    ]);
+
+    const map = buildIbkrHoldingsBySymbol(snap, true, {
+      "RACE.MI": makeQuote("RACE.MI", 388, "EUR"),
+      "AZN.L": makeQuote("AZN.L", 10050, "GBp"),
+    });
+    expect(map.get("RACE.MI")?.usingLive).toBe(false);
+    expect(map.get("RACE.MI")?.valueBase).toBe(380);
+    expect(map.get("AZN.L")?.usingLive).toBe(false);
+    expect(map.get("AZN.L")?.valueBase).toBe(1150);
+  });
+
+  it("returns null avgCost and unrealized P&L when cost basis is missing (flag or legacy zeros)", () => {
+    const snap = makeSnapshot([
+      makeAccount("U1", "EUR", [
+        makePosition({
+          portal_symbol: "NEWFLAG",
+          cost_basis_available: false,
+          avg_cost: 0,
+          cost_basis_base: 0,
+          position_value_base: 4430.56,
+          unrealized_pnl_base: 0,
+        }),
+        makePosition({
+          portal_symbol: "LEGACY",
+          avg_cost: 0,
+          cost_basis_base: 0,
+          position_value_base: 591.85,
+          unrealized_pnl_base: 591.85,
+        }),
+      ]),
+    ]);
+
+    const map = buildIbkrHoldingsBySymbol(snap, false);
+    for (const sym of ["NEWFLAG", "LEGACY"]) {
+      const h = map.get(sym);
+      expect(h?.costBasisAvailable).toBe(false);
+      expect(h?.avgCost).toBeNull();
+      expect(h?.unrealizedPnlBase).toBeNull();
+      expect(h?.unrealizedPnlPct).toBeNull();
+    }
   });
 
   it("aggregates matching base currencies across multiple accounts and ignores incompatible ones", () => {
@@ -157,6 +238,7 @@ describe("buildIbkrHoldingsBySymbol", () => {
           avg_cost: 150,
           position_value_base: 1000,
           cost_basis_base: 750,
+          unrealized_pnl_base: 250,
         }),
       ]),
       makeAccount("U_EUR_1", "EUR", [
@@ -167,6 +249,7 @@ describe("buildIbkrHoldingsBySymbol", () => {
           avg_cost: 180,
           position_value_base: 2000,
           cost_basis_base: 1600,
+          unrealized_pnl_base: 400,
         }),
       ]),
       makeAccount("U_EUR_2", "EUR", [
@@ -177,6 +260,7 @@ describe("buildIbkrHoldingsBySymbol", () => {
           avg_cost: 210,
           position_value_base: 4000,
           cost_basis_base: 3400,
+          unrealized_pnl_base: 600,
         }),
       ]),
     ]);
@@ -189,6 +273,7 @@ describe("buildIbkrHoldingsBySymbol", () => {
     expect(aapl?.quantity).toBe(30);
     expect(aapl?.valueBase).toBe(6000);
     expect(aapl?.avgCost).toBe(200);
+    expect(aapl?.costBasisAvailable).toBe(true);
     expect(aapl?.unrealizedPnlBase).toBe(1000);
     expect(aapl?.unrealizedPnlPct).toBeCloseTo(20, 6);
     expect(aapl?.accountCount).toBe(2);

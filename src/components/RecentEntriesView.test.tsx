@@ -860,6 +860,7 @@ describe("RecentEntriesView", () => {
           baseCurrency: "EUR",
           quantity: 70,
           avgCost: 218.4,
+          costBasisAvailable: true,
           nativeCurrency: "USD",
           unrealizedPnlBase: 645.2,
           unrealizedPnlPct: 4.55,
@@ -876,6 +877,7 @@ describe("RecentEntriesView", () => {
           baseCurrency: "EUR",
           quantity: 30,
           avgCost: 232.1,
+          costBasisAvailable: true,
           nativeCurrency: "EUR",
           unrealizedPnlBase: 285,
           unrealizedPnlPct: 4.09,
@@ -994,6 +996,7 @@ describe("RecentEntriesView", () => {
           baseCurrency: "EUR",
           quantity: 30,
           avgCost: 232.1,
+          costBasisAvailable: true,
           nativeCurrency: "EUR",
           unrealizedPnlBase: 285,
           unrealizedPnlPct: 4.09,
@@ -1031,6 +1034,54 @@ describe("RecentEntriesView", () => {
     );
     expect(within(items[0]).getByTestId("entries-ibkr-weight-ITX.MC")).toHaveTextContent(
       "7.2%"
+    );
+  });
+
+  it("shows Cost basis unavailable tooltip when IBKR holding lacks cost basis", () => {
+    const { catalog, entries } = buildMarketCapFixtures();
+    const holdings = new Map([
+      [
+        "AAPL",
+        {
+          symbol: "AAPL",
+          valueBase: 4430.56,
+          baseCurrency: "EUR",
+          quantity: 64.4445,
+          avgCost: null,
+          costBasisAvailable: false,
+          nativeCurrency: "EUR",
+          unrealizedPnlBase: null,
+          unrealizedPnlPct: null,
+          usingLive: false,
+          accountCount: 1,
+          weightNavPct: 39.1,
+        },
+      ],
+    ]);
+
+    render(
+      <RecentEntriesView
+        data={makePayload(entries)}
+        catalog={catalog}
+        loading={false}
+        progress={null}
+        error={null}
+        onRefresh={vi.fn()}
+        onRetry={vi.fn()}
+        watchlists={[]}
+        defaultWatchlistSymbols={new Set()}
+        ibkrHoldingsBySymbol={holdings}
+        ibkrHasSnapshot={true}
+        onToggleWatchlist={vi.fn()}
+        onInspectEntry={vi.fn()}
+      />
+    );
+
+    const badges = screen.getAllByTitle(/Cost basis unavailable/i);
+    expect(badges.length).toBeGreaterThanOrEqual(1);
+    expect(badges[0]).toHaveAttribute(
+      "title",
+      expect.stringContaining("39.10% of NAV")
     );
   });
 });

@@ -29,6 +29,9 @@ function makePositionRow(
     report_date: "2026-12-29",
     markPrice: 600,
     usingLive: true,
+    liveSkippedReason: null,
+    liveQuoteCurrency: null,
+    costBasisAvailable: true,
     displayValueBase: 596.97,
     displayUnrealizedBase: 96.97,
     displayUnrealizedPct: 19.394,
@@ -65,6 +68,31 @@ describe("buildIbkrTabCsv", () => {
     );
     expect(lines[2]).toBe(
       "U***4821,NVDA,NVDA,STK,USD,1,500.0000,600.0000,EOD,596.97,,96.97,19.39"
+    );
+  });
+
+  it("exports blank Avg Cost and Unrealized P&L cells when cost basis is unavailable", () => {
+    const csv = buildIbkrTabCsv("positions", "U***4821", "EUR", {
+      positions: [
+        makePositionRow({
+          portal_symbol: "IGLN.DE",
+          ibkr_symbol: "IGLN",
+          currency: "EUR",
+          avg_cost: 0,
+          costBasisAvailable: false,
+          displayUnrealizedBase: null,
+          displayUnrealizedPct: null,
+          displayValueBase: 4430.56,
+          weightNavPct: 39.1,
+        }),
+      ],
+      trades: [],
+      cashBalances: [],
+      cashFlows: [],
+    });
+    const lines = csv.trim().split("\n");
+    expect(lines[1]).toBe(
+      "U***4821,IGLN.DE,IGLN,STK,EUR,1,,600.0000,LIVE,4430.56,39.10,,"
     );
   });
 });

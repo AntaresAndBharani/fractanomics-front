@@ -244,9 +244,27 @@ export function IbkrConnectionModal({
                   </li>
                   <li>
                     Create an <strong>Activity Flex Query</strong> in{" "}
-                    <strong>XML</strong> format enabling: <em>Open Positions</em>,{" "}
-                    <em>Trades</em>, <em>Cash Report</em>,{" "}
-                    <em>Equity Summary in Base</em>, and <em>Cash Transactions</em>.
+                    <strong>XML</strong> format enabling:
+                    <ul className="mt-1 ml-4 list-disc space-y-0.5 text-slate-600 dark:text-slate-400">
+                      <li>
+                        <strong>Account Information</strong> (<em>Currency</em>,{" "}
+                        <em>Account Alias</em> — ensures your true base currency such as
+                        EUR is reported)
+                      </li>
+                      <li>
+                        <strong>Open Positions</strong> (<em>Summary</em>:{" "}
+                        <em>Quantity</em>, <em>Mark Price</em>, <em>Position Value</em>,{" "}
+                        <em>Cost Basis Price</em>, <em>Cost Basis Money</em>,{" "}
+                        <em>FIFO Unrealized PNL</em>, <em>FX Rate to Base</em>,{" "}
+                        <em>ISIN</em>, <em>Listing Exchange</em> — or click{" "}
+                        <em>Select All</em>)
+                      </li>
+                      <li>
+                        <strong>Trades</strong>, <strong>Cash Report</strong>,{" "}
+                        <strong>Equity Summary in Base</strong>, and{" "}
+                        <strong>Cash Transactions</strong>
+                      </li>
+                    </ul>
                   </li>
                   <li>
                     Save the query and paste its numeric <strong>Query ID</strong> below.

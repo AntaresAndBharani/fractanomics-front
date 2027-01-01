@@ -215,6 +215,9 @@ describe("IbkrAccountView", () => {
           ...p,
           markPrice: p.eod_price,
           usingLive: idx === 0,
+          liveSkippedReason: idx === 1 ? "currency_mismatch" : null,
+          liveQuoteCurrency: idx === 1 ? "EUR" : null,
+          costBasisAvailable: true,
           displayValueBase: p.position_value_base,
           displayUnrealizedBase: p.unrealized_pnl_base,
           displayUnrealizedPct: p.unrealized_pnl_pct,
@@ -226,6 +229,8 @@ describe("IbkrAccountView", () => {
         cashBase: 4000,
         unrealizedBase: 1000,
         unrealizedPct: 20,
+        costBasisCoveredCount: 2,
+        missingCostBasisCount: 0,
         realizedBase: 500,
         intradayDeltaBase: 0,
         liveMappedCount: 1,
@@ -243,6 +248,8 @@ describe("IbkrAccountView", () => {
     expect(screen.getByText(/U\*\*\*4821/)).toBeInTheDocument();
     expect(screen.getByText("IBKR-only")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Weight" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Unrealized P&L (EUR)" })).toBeInTheDocument();
+    expect(screen.queryByTestId("ibkr-missing-cost-basis-banner")).not.toBeInTheDocument();
     const nvdaWeight = screen.getByTestId("ibkr-position-weight-NVDA");
     expect(nvdaWeight).toHaveTextContent("12.6%");
     expect(nvdaWeight).toHaveAttribute(
@@ -250,6 +257,9 @@ describe("IbkrAccountView", () => {
       expect.stringContaining("12.60% of 10,000.00 EUR NAV")
     );
     expect(screen.getByTestId("ibkr-position-weight-SPX C6000")).toHaveTextContent("13.5%");
+    expect(
+      screen.getByTitle(/Live quote currency \(EUR\) differs from IBKR holding currency \(USD\)/i)
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("ibkr-live-toggle"));
     expect(setLiveOverlay).toHaveBeenCalledWith(false);
@@ -267,6 +277,121 @@ describe("IbkrAccountView", () => {
     expect(screen.getByText("Dividends")).toBeInTheDocument();
   });
 
+  it("renders amber guidance banner and em-dash cells when cost basis is missing", () => {
+    const syncNow = vi.fn(async () => ({ ok: true }));
+    const acct = SAMPLE_SNAPSHOT.accounts[0];
+    const ibkr = makeBaseIbkr({
+      snapshot: SAMPLE_SNAPSHOT,
+      status: {
+        ...makeBaseIbkr().status,
+        connected: true,
+        has_snapshot: true,
+        token_hint: "••••4821",
+        query_id: "1048291",
+      },
+      syncNow,
+      activeValuation: {
+        account: acct,
+        positions: acct.positions.map((p) => ({
+          ...p,
+          avg_cost: 0,
+          cost_basis_base: 0,
+          cost_basis_available: false,
+          markPrice: p.eod_price,
+          usingLive: false,
+          liveSkippedReason: null,
+          liveQuoteCurrency: null,
+          costBasisAvailable: false,
+          displayValueBase: p.position_value_base,
+          displayUnrealizedBase: null,
+          displayUnrealizedPct: null,
+          intradayDeltaBase: 0,
+          weightNavPct: (p.position_value_base / 10000) * 100,
+        })),
+        navBase: 10000,
+        investedBase: 6000,
+        cashBase: 4000,
+        unrealizedBase: null,
+        unrealizedPct: null,
+        costBasisCoveredCount: 0,
+        missingCostBasisCount: 2,
+        realizedBase: 0,
+        intradayDeltaBase: 0,
+        liveMappedCount: 0,
+      },
+    });
+    render(
+      <IbkrAccountView
+        theme="dark"
+        ibkr={ibkr}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+
+    const banner = screen.getByTestId("ibkr-missing-cost-basis-banner");
+    expect(banner).toHaveTextContent(/Cost basis is missing from your IBKR Flex statement/i);
+    expect(banner).toHaveTextContent(/Cost Basis Price/i);
+    expect(banner).toHaveTextContent(/Account Information/i);
+
+    const kpi = screen.getByTestId("ibkr-kpi-unrealized");
+    expect(kpi).toHaveTextContent("—");
+    expect(kpi).toHaveTextContent(/Cost basis missing in Flex XML/i);
+
+    // Clicking Sync Now in banner triggers syncNow
+    const syncButtons = screen.getAllByRole("button", { name: /^Sync Now$/i });
+    fireEvent.click(syncButtons[0]);
+    expect(syncNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders partial cost basis coverage count in KPI card", () => {
+    const acct = SAMPLE_SNAPSHOT.accounts[0];
+    const ibkr = makeBaseIbkr({
+      snapshot: SAMPLE_SNAPSHOT,
+      activeValuation: {
+        account: acct,
+        positions: acct.positions.map((p, idx) => ({
+          ...p,
+          avg_cost: idx === 0 ? 0 : p.avg_cost,
+          cost_basis_base: idx === 0 ? 0 : p.cost_basis_base,
+          markPrice: p.eod_price,
+          usingLive: false,
+          liveSkippedReason: null,
+          liveQuoteCurrency: null,
+          costBasisAvailable: idx !== 0,
+          displayValueBase: p.position_value_base,
+          displayUnrealizedBase: idx === 0 ? null : p.unrealized_pnl_base,
+          displayUnrealizedPct: idx === 0 ? null : p.unrealized_pnl_pct,
+          intradayDeltaBase: 0,
+          weightNavPct: (p.position_value_base / 10000) * 100,
+        })),
+        navBase: 10000,
+        investedBase: 6000,
+        cashBase: 4000,
+        unrealizedBase: 450,
+        unrealizedPct: 50,
+        costBasisCoveredCount: 1,
+        missingCostBasisCount: 1,
+        realizedBase: 0,
+        intradayDeltaBase: 0,
+        liveMappedCount: 0,
+      },
+    });
+    render(
+      <IbkrAccountView
+        theme="dark"
+        ibkr={ibkr}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId("ibkr-missing-cost-basis-banner")).toHaveTextContent(
+      /1 of 2 open positions/i
+    );
+    expect(screen.getByTestId("ibkr-kpi-unrealized")).toHaveTextContent(
+      /\+50\.00% on cost \(1 of 2 with cost\)/i
+    );
+  });
+
   it("renders dash for unavailable weight and signed percentage for short positions", () => {
     const acct = SAMPLE_SNAPSHOT.accounts[0];
     const ibkr = makeBaseIbkr({
@@ -277,6 +402,9 @@ describe("IbkrAccountView", () => {
           ...p,
           markPrice: p.eod_price,
           usingLive: false,
+          liveSkippedReason: null,
+          liveQuoteCurrency: null,
+          costBasisAvailable: true,
           displayValueBase: idx === 1 ? -500 : p.position_value_base,
           displayUnrealizedBase: p.unrealized_pnl_base,
           displayUnrealizedPct: p.unrealized_pnl_pct,
@@ -288,6 +416,8 @@ describe("IbkrAccountView", () => {
         cashBase: 4000,
         unrealizedBase: 1000,
         unrealizedPct: 20,
+        costBasisCoveredCount: 2,
+        missingCostBasisCount: 0,
         realizedBase: 500,
         intradayDeltaBase: 0,
         liveMappedCount: 0,
@@ -321,6 +451,9 @@ describe("IbkrAccountView", () => {
           ...p,
           markPrice: p.eod_price,
           usingLive: false,
+          liveSkippedReason: null,
+          liveQuoteCurrency: null,
+          costBasisAvailable: true,
           displayValueBase: p.position_value_base,
           displayUnrealizedBase: p.unrealized_pnl_base,
           displayUnrealizedPct: p.unrealized_pnl_pct,
@@ -332,6 +465,8 @@ describe("IbkrAccountView", () => {
         cashBase: 4000,
         unrealizedBase: 1000,
         unrealizedPct: 20,
+        costBasisCoveredCount: 2,
+        missingCostBasisCount: 0,
         realizedBase: 500,
         intradayDeltaBase: 0,
         liveMappedCount: 0,

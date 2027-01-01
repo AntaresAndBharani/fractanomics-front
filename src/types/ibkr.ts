@@ -61,6 +61,7 @@ export interface IbkrPosition {
   position_value_native: number;
   position_value_base: number;
   cost_basis_base: number;
+  cost_basis_available?: boolean;
   unrealized_pnl_base: number;
   unrealized_pnl_pct: number;
   fx_rate_to_base: number;
@@ -132,6 +133,8 @@ export interface IbkrAccountSummary {
   realized_pnl_base: number;
   mapped_positions_count: number;
   unmapped_positions_count: number;
+  cost_basis_positions_count?: number;
+  missing_cost_basis_count?: number;
 }
 
 export interface IbkrAccountData {
@@ -161,9 +164,12 @@ export interface IbkrSyncResponse {
 export interface IbkrPositionViewRow extends IbkrPosition {
   markPrice: number;
   usingLive: boolean;
+  liveSkippedReason: "currency_mismatch" | null;
+  liveQuoteCurrency: string | null;
+  costBasisAvailable: boolean;
   displayValueBase: number;
-  displayUnrealizedBase: number;
-  displayUnrealizedPct: number;
+  displayUnrealizedBase: number | null;
+  displayUnrealizedPct: number | null;
   intradayDeltaBase: number;
   weightNavPct: number | null;
 }
@@ -173,10 +179,11 @@ export interface IbkrHoldingSummary {
   valueBase: number;
   baseCurrency: string;
   quantity: number;
-  avgCost: number;
+  avgCost: number | null;
+  costBasisAvailable: boolean;
   nativeCurrency: string;
-  unrealizedPnlBase: number;
-  unrealizedPnlPct: number;
+  unrealizedPnlBase: number | null;
+  unrealizedPnlPct: number | null;
   usingLive: boolean;
   accountCount: number;
   weightNavPct?: number | null;

@@ -32,11 +32,23 @@ export function formatMoneyInCurrency(
   currency = "USD",
   options?: { signed?: boolean; decimals?: number }
 ): string {
-  const cleanCcy = (currency || "USD").trim().toUpperCase() || "USD";
+  if (!Number.isFinite(value)) return "—";
+  const rawCcy = (currency || "USD").trim() || "USD";
+  const cleanCcy = rawCcy === "GBp" ? "GBp" : rawCcy.toUpperCase();
   const decimals = options?.decimals ?? 2;
   const signed = options?.signed ?? false;
-  const absFormatted = formatPrice(Math.abs(value), decimals);
-  const sign = signed ? (value > 0 ? "+" : value < 0 ? "-" : "") : value < 0 ? "-" : "";
+  const threshold = 0.5 * Math.pow(10, -decimals);
+  const cleanVal = Math.abs(value) < threshold ? 0 : value;
+  const absFormatted = formatPrice(Math.abs(cleanVal), decimals);
+  const sign = signed
+    ? cleanVal > 0
+      ? "+"
+      : cleanVal < 0
+        ? "-"
+        : ""
+    : cleanVal < 0
+      ? "-"
+      : "";
   if (cleanCcy === "USD") {
     return `${sign}$${absFormatted}`;
   }
@@ -91,8 +103,10 @@ export function formatSignedSpeed(
 }
 
 export function formatSignedPercent(value: number): string {
-  const sign = value >= 0 ? "+" : "";
-  return `${sign}${value.toFixed(2)}%`;
+  if (!Number.isFinite(value)) return "—";
+  const clean = Math.abs(value) < 0.005 ? 0 : value;
+  const sign = clean >= 0 ? "+" : "";
+  return `${sign}${clean.toFixed(2)}%`;
 }
 
 export function formatVolume(value: number): string {

@@ -78,11 +78,35 @@ export interface IbkrAccountValuation {
   navBase: number;
   investedBase: number;
   cashBase: number;
-  unrealizedBase: number;
-  unrealizedPct: number;
+  unrealizedBase: number | null;
+  unrealizedPct: number | null;
+  costBasisCoveredCount: number;
+  missingCostBasisCount: number;
   realizedBase: number;
   intradayDeltaBase: number;
   liveMappedCount: number;
+}
+
+export function hasPositionCostBasis(pos: IbkrPosition): boolean {
+  if (pos.cost_basis_available === false) return false;
+  return Math.abs(pos.cost_basis_base) > 1e-9 || Math.abs(pos.avg_cost) > 1e-9;
+}
+
+export function normalizeCurrencyForParity(raw: string | null | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "";
+  if (trimmed === "GBp" || trimmed.toUpperCase() === "GBX") return "GBX";
+  return trimmed.toUpperCase();
+}
+
+export function isQuoteCurrencyCompatible(
+  posCurrency: string,
+  quoteCurrency?: string | null
+): boolean {
+  const p = normalizeCurrencyForParity(posCurrency);
+  const q = normalizeCurrencyForParity(quoteCurrency);
+  if (!p || !q) return false;
+  return p === q;
 }
 
 export function buildIbkrHoldingsBySymbol(
@@ -95,7 +119,9 @@ export function buildIbkrHoldingsBySymbol(
     symbol: string;
     valueBase: number;
     baseCurrency: string;
-    costBasisBase: number;
+    costBasisAbs: number;
+    unrealizedPnlBase: number;
+    costBasisAvailable: boolean;
     quantity: number;
     nativeCostWeighted: number;
     absQty: number;
@@ -128,24 +154,29 @@ export function buildIbkrHoldingsBySymbol(
       const quote = pos.portal_symbol
         ? quotesBySymbol?.[pos.portal_symbol] ?? (sym ? quotesBySymbol?.[sym] : undefined)
         : undefined;
-      const canUseLive =
+      const hasValidQuote =
         liveOverlay &&
         pos.mapped &&
         quote !== undefined &&
         Number.isFinite(quote.price) &&
         quote.price > 0;
+      const canUseLive =
+        hasValidQuote && isQuoteCurrencyCompatible(pos.currency, quote.currency);
       const mult = pos.multiplier || 1;
       const fx = pos.fx_rate_to_base || 1;
+      const deltaBase = canUseLive
+        ? pos.quantity * mult * (quote.price - pos.eod_price) * fx
+        : 0;
       if (canUseLive) {
-        acctIntradayDeltaBase += pos.quantity * mult * (quote.price - pos.eod_price) * fx;
+        acctIntradayDeltaBase += deltaBase;
       }
 
       if (!sym) continue;
 
-      const valueBase = canUseLive
-        ? pos.quantity * mult * quote.price * fx
-        : pos.position_value_base;
-      const costBasisBase = pos.cost_basis_base;
+      const valueBase = pos.position_value_base + deltaBase;
+      const posHasCost = hasPositionCostBasis(pos);
+      const posUnrealBase = posHasCost ? pos.unrealized_pnl_base + deltaBase : 0;
+      const posCostAbs = posHasCost ? Math.abs(pos.cost_basis_base) : 0;
       const absQty = Math.abs(pos.quantity);
       const nativeCurrency = (pos.currency || baseCurrency).trim().toUpperCase() || baseCurrency;
 
@@ -155,11 +186,13 @@ export function buildIbkrHoldingsBySymbol(
           symbol: sym,
           valueBase,
           baseCurrency,
-          costBasisBase,
+          costBasisAbs: posCostAbs,
+          unrealizedPnlBase: posUnrealBase,
+          costBasisAvailable: posHasCost,
           quantity: pos.quantity,
-          nativeCostWeighted: pos.avg_cost * absQty,
+          nativeCostWeighted: posHasCost ? pos.avg_cost * absQty : 0,
           absQty,
-          avgCost: pos.avg_cost,
+          avgCost: posHasCost ? pos.avg_cost : 0,
           nativeCurrency,
           usingLive: canUseLive,
           accountIds: new Set([accountId]),
@@ -173,11 +206,13 @@ export function buildIbkrHoldingsBySymbol(
       }
 
       existing.valueBase += valueBase;
-      existing.costBasisBase += costBasisBase;
+      existing.costBasisAbs += posCostAbs;
+      existing.unrealizedPnlBase += posUnrealBase;
+      existing.costBasisAvailable = existing.costBasisAvailable && posHasCost;
       existing.quantity += pos.quantity;
       existing.usingLive = existing.usingLive || canUseLive;
       existing.accountIds.add(accountId);
-      if (existing.nativeCurrency === nativeCurrency) {
+      if (existing.nativeCurrency === nativeCurrency && posHasCost) {
         existing.nativeCostWeighted += pos.avg_cost * absQty;
         existing.absQty += absQty;
         existing.avgCost =
@@ -194,11 +229,11 @@ export function buildIbkrHoldingsBySymbol(
 
   const result = new Map<string, IbkrHoldingSummary>();
   for (const [sym, acc] of accMap.entries()) {
-    const unrealizedPnlBase = acc.valueBase - acc.costBasisBase;
+    const unrealizedPnlBase = acc.costBasisAvailable ? acc.unrealizedPnlBase : null;
     const unrealizedPnlPct =
-      Math.abs(acc.costBasisBase) > 1e-9
-        ? (unrealizedPnlBase / Math.abs(acc.costBasisBase)) * 100
-        : 0;
+      acc.costBasisAvailable && acc.costBasisAbs > 1e-9
+        ? (acc.unrealizedPnlBase / acc.costBasisAbs) * 100
+        : null;
     const navDenom = totalNavByCurrency.get(acc.baseCurrency) ?? 0;
     const weightNavPct = navDenom > 0 ? (acc.valueBase / navDenom) * 100 : null;
     result.set(sym, {
@@ -206,7 +241,8 @@ export function buildIbkrHoldingsBySymbol(
       valueBase: acc.valueBase,
       baseCurrency: acc.baseCurrency,
       quantity: acc.quantity,
-      avgCost: acc.avgCost,
+      avgCost: acc.costBasisAvailable ? acc.avgCost : null,
+      costBasisAvailable: acc.costBasisAvailable,
       nativeCurrency: acc.nativeCurrency,
       unrealizedPnlBase,
       unrealizedPnlPct,
@@ -452,36 +488,57 @@ export function useIbkrAccount(
   const activeValuation = useMemo<IbkrAccountValuation | null>(() => {
     if (!activeAccount) return null;
     let investedBase = 0;
-    let costTotalBase = 0;
+    let unrealizedBaseSum = 0;
+    let costTotalAbs = 0;
+    let costBasisCoveredCount = 0;
+    let missingCostBasisCount = 0;
     let intradayDeltaBase = 0;
     let liveMappedCount = 0;
 
     const rawPositions: Array<Omit<IbkrPositionViewRow, "weightNavPct">> =
       activeAccount.positions.map((pos) => {
-        const quote = pos.portal_symbol ? quotesBySymbol?.[pos.portal_symbol] : undefined;
-        const canUseLive =
+        const normSym = pos.portal_symbol ? pos.portal_symbol.trim().toUpperCase() : "";
+        const quote = pos.portal_symbol
+          ? quotesBySymbol?.[pos.portal_symbol] ?? (normSym ? quotesBySymbol?.[normSym] : undefined)
+          : undefined;
+        const hasValidQuote =
           liveOverlay &&
           pos.mapped &&
           quote !== undefined &&
           Number.isFinite(quote.price) &&
           quote.price > 0;
+        const currencyMatch =
+          hasValidQuote && isQuoteCurrencyCompatible(pos.currency, quote.currency);
+        const canUseLive = hasValidQuote && currencyMatch;
+        const liveSkippedReason =
+          hasValidQuote && !currencyMatch ? "currency_mismatch" : null;
+        const liveQuoteCurrency =
+          hasValidQuote && !currencyMatch ? (quote.currency || null) : null;
         const markPrice = canUseLive ? quote.price : pos.eod_price;
         const mult = pos.multiplier || 1;
         const fx = pos.fx_rate_to_base || 1;
-        const displayValueBase = canUseLive
-          ? pos.quantity * mult * markPrice * fx
-          : pos.position_value_base;
         const deltaBase = canUseLive
           ? pos.quantity * mult * (markPrice - pos.eod_price) * fx
           : 0;
-        const displayUnrealizedBase = displayValueBase - pos.cost_basis_base;
-        const displayUnrealizedPct =
-          Math.abs(pos.cost_basis_base) > 1e-9
-            ? (displayUnrealizedBase / Math.abs(pos.cost_basis_base)) * 100
-            : 0;
+        const displayValueBase = pos.position_value_base + deltaBase;
+        const costBasisAvailable = hasPositionCostBasis(pos);
+        const displayUnrealizedBase = costBasisAvailable
+          ? pos.unrealized_pnl_base + deltaBase
+          : null;
+        const displayUnrealizedPct = costBasisAvailable
+          ? Math.abs(pos.cost_basis_base) > 1e-9
+            ? (displayUnrealizedBase! / Math.abs(pos.cost_basis_base)) * 100
+            : pos.unrealized_pnl_pct
+          : null;
 
         investedBase += displayValueBase;
-        costTotalBase += pos.cost_basis_base;
+        if (costBasisAvailable && displayUnrealizedBase !== null) {
+          unrealizedBaseSum += displayUnrealizedBase;
+          costTotalAbs += Math.abs(pos.cost_basis_base);
+          costBasisCoveredCount += 1;
+        } else {
+          missingCostBasisCount += 1;
+        }
         intradayDeltaBase += deltaBase;
         if (canUseLive) liveMappedCount += 1;
 
@@ -489,6 +546,9 @@ export function useIbkrAccount(
           ...pos,
           markPrice,
           usingLive: canUseLive,
+          liveSkippedReason,
+          liveQuoteCurrency,
+          costBasisAvailable,
           displayValueBase,
           displayUnrealizedBase,
           displayUnrealizedPct,
@@ -503,11 +563,11 @@ export function useIbkrAccount(
       ...pos,
       weightNavPct: navBase > 0 ? (pos.displayValueBase / navBase) * 100 : null,
     }));
-    const unrealizedBase = investedBase - costTotalBase;
+    const unrealizedBase = costBasisCoveredCount > 0 ? unrealizedBaseSum : null;
     const unrealizedPct =
-      Math.abs(costTotalBase) > 1e-9
-        ? (unrealizedBase / Math.abs(costTotalBase)) * 100
-        : activeAccount.summary.unrealized_pnl_pct;
+      unrealizedBase !== null && costTotalAbs > 1e-9
+        ? (unrealizedBase / costTotalAbs) * 100
+        : null;
 
     return {
       account: activeAccount,
@@ -517,6 +577,8 @@ export function useIbkrAccount(
       cashBase,
       unrealizedBase,
       unrealizedPct,
+      costBasisCoveredCount,
+      missingCostBasisCount,
       realizedBase: activeAccount.summary.realized_pnl_base,
       intradayDeltaBase,
       liveMappedCount,

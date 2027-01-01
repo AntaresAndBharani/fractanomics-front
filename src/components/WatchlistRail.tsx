@@ -38,7 +38,9 @@ import type {
   WatchlistStrategyEntry,
   WatchlistStrategyProgress,
 } from "../hooks/useWatchlistStrategy";
+import { hasPositionCostBasis } from "../hooks/useIbkrAccount";
 import { isReadOnlyWatchlistId, type IbkrPosition } from "../types/ibkr";
+import { formatMoneyInCurrency } from "../utils/format";
 import type {
   CatalogInstrument,
   InstrumentSummary,
@@ -989,7 +991,9 @@ export function WatchlistRail({
 
     const ibkrPos = ibkrHeldBySymbol?.get(row.symbol);
     const ibkrHeldTitle = ibkrPos
-      ? `Held in IBKR: ${ibkrPos.quantity} @ ${ibkrPos.avg_cost.toFixed(2)} ${ibkrPos.currency}`
+      ? hasPositionCostBasis(ibkrPos)
+        ? `Held in IBKR: ${ibkrPos.quantity} @ ${formatMoneyInCurrency(ibkrPos.avg_cost, ibkrPos.currency, { decimals: 2 })}`
+        : `Held in IBKR: ${ibkrPos.quantity} (cost basis unavailable)`
       : null;
     const isReadOnlyActive =
       activeTab === "pinned" && isReadOnlyWatchlistId(activeWatchlist?.id);

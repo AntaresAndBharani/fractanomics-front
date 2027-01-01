@@ -77,6 +77,21 @@ function formatIbkrTooltip(holding: IbkrHoldingSummary): string {
     holding.quantity,
     Number.isInteger(holding.quantity) ? 0 : 4
   );
+  const mode = holding.usingLive ? "LIVE" : "EOD";
+  const weight =
+    holding.weightNavPct != null && Number.isFinite(holding.weightNavPct)
+      ? ` · ${holding.weightNavPct.toFixed(2)}% of NAV`
+      : "";
+  const accts =
+    holding.accountCount > 1 ? ` · ${holding.accountCount} accounts` : "";
+  if (
+    !holding.costBasisAvailable ||
+    holding.avgCost === null ||
+    holding.unrealizedPnlBase === null ||
+    holding.unrealizedPnlPct === null
+  ) {
+    return `Held in IBKR (${mode}): ${qty}${weight} · Cost basis unavailable${accts}`;
+  }
   const avgCost = formatMoneyInCurrency(holding.avgCost, holding.nativeCurrency, {
     decimals: 2,
   });
@@ -86,13 +101,6 @@ function formatIbkrTooltip(holding: IbkrHoldingSummary): string {
     { signed: true, decimals: 2 }
   );
   const pnlPct = formatSignedPercent(holding.unrealizedPnlPct);
-  const mode = holding.usingLive ? "LIVE" : "EOD";
-  const weight =
-    holding.weightNavPct != null && Number.isFinite(holding.weightNavPct)
-      ? ` · ${holding.weightNavPct.toFixed(2)}% of NAV`
-      : "";
-  const accts =
-    holding.accountCount > 1 ? ` · ${holding.accountCount} accounts` : "";
   return `Held in IBKR (${mode}): ${qty} @ ${avgCost}${weight} · Unrealized P&L: ${pnlBase} (${pnlPct})${accts}`;
 }
 
