@@ -51,6 +51,13 @@ describe("format utilities", () => {
     expect(formatSignedPercent(-0.83)).toBe("-0.83%");
   });
 
+  it("hardens signed percent against non-finite values and negative-zero rounding", () => {
+    expect(formatSignedPercent(Number.NaN)).toBe("—");
+    expect(formatSignedPercent(Number.POSITIVE_INFINITY)).toBe("—");
+    expect(formatSignedPercent(-0.001)).toBe("+0.00%");
+    expect(formatSignedPercent(0)).toBe("+0.00%");
+  });
+
   it("formats signed MA speed with decimals + 1 precision and safe zero/non-finite handling", () => {
     expect(formatSignedSpeed(1234.5678, 2)).toBe("+1,234.568");
     expect(formatSignedSpeed(-0.8124, 2)).toBe("-0.812");
@@ -109,6 +116,11 @@ describe("format utilities", () => {
     expect(formatMoneyInCurrency(1234.56, "EUR")).toBe("1,234.56 EUR");
     expect(formatMoneyInCurrency(-88.5, "EUR", { signed: true })).toBe("-88.50 EUR");
     expect(formatMoneyInCurrency(15000, "JPY", { decimals: 0 })).toBe("15,000 JPY");
+    expect(formatMoneyInCurrency(Number.NaN, "EUR")).toBe("—");
+    expect(formatMoneyInCurrency(-0.001, "USD", { signed: true })).toBe("$0.00");
+    expect(formatMoneyInCurrency(-0.001, "EUR")).toBe("0.00 EUR");
+    expect(formatMoneyInCurrency(123.45, "GBp")).toBe("123.45 GBp");
+    expect(formatMoneyInCurrency(123.45, "gbp")).toBe("123.45 GBP");
 
     expect(formatAllocationChip(5000, "USD")).toBe("$5,000");
     expect(formatAllocationChip(5000, "EUR")).toBe("5,000 EUR");
