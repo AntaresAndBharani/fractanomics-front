@@ -229,7 +229,13 @@ export function IbkrConnectionModal({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold">{errorMeta.title}</span>
                       {localErrorCode && (
-                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-current/25">
+                        <span
+                          className={`font-mono text-[10px] px-1.5 py-0.5 rounded border ${
+                            isWarningError
+                              ? "border-amber-500/30 bg-amber-500/10"
+                              : "border-rose-500/30 bg-rose-500/10"
+                          }`}
+                        >
                           {localErrorCode}
                         </span>
                       )}
