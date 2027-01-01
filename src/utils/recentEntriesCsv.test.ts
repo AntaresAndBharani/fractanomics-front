@@ -108,6 +108,7 @@ describe("recentEntriesCsv", () => {
           baseCurrency: "EUR",
           quantity: 70,
           avgCost: 218.4,
+          costBasisAvailable: true,
           nativeCurrency: "USD",
           unrealizedPnlBase: 645.2,
           unrealizedPnlPct: 4.55,

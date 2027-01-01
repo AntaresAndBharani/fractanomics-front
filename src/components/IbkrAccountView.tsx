@@ -18,7 +18,11 @@ import {
   type IbkrConnectionUpsertPayload,
 } from "../types/ibkr";
 import type { ThemeMode } from "../types/market";
-import { formatMoneyInCurrency, formatPrice } from "../utils/format";
+import {
+  formatMoneyInCurrency,
+  formatPrice,
+  formatSignedPercent,
+} from "../utils/format";
 import { downloadIbkrTabCsv, type IbkrTabKey } from "../utils/ibkrCsv";
 import { IbkrConnectionModal } from "./IbkrConnectionModal";
 import { IbkrNavChart } from "./IbkrNavChart";
@@ -265,8 +269,20 @@ export function IbkrAccountView({
     );
   }
 
-  const { account, positions, navBase, investedBase, cashBase, unrealizedBase, unrealizedPct, realizedBase, intradayDeltaBase, liveMappedCount } =
-    activeValuation;
+  const {
+    account,
+    positions,
+    navBase,
+    investedBase,
+    cashBase,
+    unrealizedBase,
+    unrealizedPct,
+    costBasisCoveredCount,
+    missingCostBasisCount,
+    realizedBase,
+    intradayDeltaBase,
+    liveMappedCount,
+  } = activeValuation;
   const baseCur = account.summary.base_currency;
   const displayAcctId = maskIbkrAccountId(account.summary.account_id, maskIds);
   const tabs: Array<{ id: IbkrTabKey; label: string }> = [
@@ -360,6 +376,69 @@ export function IbkrAccountView({
         </div>
       )}
 
+      {/* Missing cost basis guidance banner */}
+      {missingCostBasisCount > 0 && (
+        <div
+          role="status"
+          data-testid="ibkr-missing-cost-basis-banner"
+          className="rounded-xl border border-amber-500/50 bg-amber-500/15 p-3.5 flex flex-wrap items-start justify-between gap-3 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="space-y-1.5 min-w-0">
+              <div className="font-semibold">
+                {missingCostBasisCount >= positions.length
+                  ? "Cost basis is missing from your IBKR Flex statement — Unrealized P&L is hidden"
+                  : `Cost basis is missing for ${missingCostBasisCount} of ${positions.length} open positions`}
+              </div>
+              <p className="leading-relaxed">
+                Avg Cost and Unrealized P&amp;L show{" "}
+                <span className="font-mono font-semibold">—</span> instead of misleading
+                gains when cost-basis fields are not exported. In{" "}
+                <strong>IBKR Client Portal &rarr; Performance &amp; Reports &rarr; Flex Queries</strong>,
+                edit your Activity Flex Query and enable:
+              </p>
+              <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
+                <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-white/60 dark:bg-[#0b0f17]/60">
+                  Open Positions: Cost Basis Price
+                </span>
+                <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-white/60 dark:bg-[#0b0f17]/60">
+                  Cost Basis Money
+                </span>
+                <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-white/60 dark:bg-[#0b0f17]/60">
+                  Open Price
+                </span>
+                <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-white/60 dark:bg-[#0b0f17]/60">
+                  FIFO Unrealized PNL
+                </span>
+                <span className="px-2 py-0.5 rounded border border-amber-500/40 bg-white/60 dark:bg-[#0b0f17]/60">
+                  Account Information (Currency)
+                </span>
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {status.connected && (
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={() => void ibkr.syncNow()}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold disabled:opacity-50"
+              >
+                Sync Now
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openModal("flex")}
+              className="px-3 py-1.5 rounded-lg border border-amber-600/40 bg-white/70 dark:bg-[#0b0f17]/70 hover:bg-white dark:hover:bg-[#0b0f17] font-medium"
+            >
+              Open Flex Setup
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Toolbar */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
@@ -402,6 +481,8 @@ export function IbkrAccountView({
               <button
                 type="button"
                 data-testid="ibkr-live-toggle"
+                aria-pressed={liveOverlay}
+                title="Toggle live intraday quote overlay (requires matching quote currency)"
                 onClick={() => setLiveOverlay(!liveOverlay)}
                 className={`px-2 py-0.5 rounded-full border font-mono text-[10px] font-semibold transition-colors ${
                   liveOverlay
@@ -519,29 +600,47 @@ export function IbkrAccountView({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-3.5 space-y-1">
+        <div
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-3.5 space-y-1"
+          data-testid="ibkr-kpi-unrealized"
+        >
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Unrealized P&amp;L
           </div>
-          <div
-            className={`text-base sm:text-lg font-bold font-mono tabular-nums ${
-              unrealizedBase >= 0
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-rose-600 dark:text-rose-400"
-            }`}
-          >
-            {formatMoneyInCurrency(unrealizedBase, baseCur, { signed: true, decimals: 2 })}
-          </div>
-          <div
-            className={`text-[11px] font-mono tabular-nums ${
-              unrealizedBase >= 0
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-rose-600 dark:text-rose-400"
-            }`}
-          >
-            {unrealizedBase >= 0 ? "+" : ""}
-            {unrealizedPct.toFixed(2)}% on cost
-          </div>
+          {unrealizedBase === null ? (
+            <>
+              <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                —
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Cost basis missing in Flex XML
+              </div>
+            </>
+          ) : (
+            <>
+              <div
+                className={`text-base sm:text-lg font-bold font-mono tabular-nums ${
+                  unrealizedBase >= 0
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
+                }`}
+              >
+                {formatMoneyInCurrency(unrealizedBase, baseCur, { signed: true, decimals: 2 })}
+              </div>
+              <div
+                className={`text-[11px] font-mono tabular-nums ${
+                  unrealizedBase >= 0
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
+                }`}
+              >
+                {unrealizedPct !== null ? formatSignedPercent(unrealizedPct) : "—"} on cost
+                {missingCostBasisCount > 0
+                  ? ` (${costBasisCoveredCount} of ${positions.length} with cost)`
+                  : ""}
+              </div>
+            </>
+          )}
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-3.5 space-y-1 col-span-2 xl:col-span-1">
@@ -623,30 +722,32 @@ export function IbkrAccountView({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
-                    <th className="py-2.5 px-3 font-medium">Instrument</th>
-                    <th className="py-2.5 px-3 font-medium text-right">Qty</th>
-                    <th className="py-2.5 px-3 font-medium text-right">Avg Cost</th>
-                    <th className="py-2.5 px-3 font-medium text-right">
+                    <th scope="col" className="py-2.5 px-3 font-medium">Instrument</th>
+                    <th scope="col" className="py-2.5 px-3 font-medium text-right">Qty</th>
+                    <th scope="col" className="py-2.5 px-3 font-medium text-right">Avg Cost</th>
+                    <th scope="col" className="py-2.5 px-3 font-medium text-right">
                       {liveOverlay ? "Mark Price" : "IBKR EOD"}
                     </th>
-                    <th className="py-2.5 px-3 font-medium text-right">
+                    <th scope="col" className="py-2.5 px-3 font-medium text-right">
                       Value ({baseCur})
                     </th>
                     <th
+                      scope="col"
                       className="py-2.5 px-3 font-medium text-right"
                       title="Position value as a percentage of total account NAV (positions + cash)"
                     >
                       Weight
                     </th>
-                    <th className="py-2.5 px-3 font-medium text-right">
-                      Unrealized P&amp;L
+                    <th scope="col" className="py-2.5 px-3 font-medium text-right">
+                      Unrealized P&amp;L ({baseCur})
                     </th>
-                    <th className="py-2.5 px-3 font-medium text-right">Chart</th>
+                    <th scope="col" className="py-2.5 px-3 font-medium text-right">Chart</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {positions.map((pos, idx) => {
-                    const positive = pos.displayUnrealizedBase >= 0;
+                    const hasCost = pos.costBasisAvailable && pos.displayUnrealizedBase !== null;
+                    const positive = hasCost && (pos.displayUnrealizedBase ?? 0) >= 0;
                     const displaySym = pos.portal_symbol ?? pos.ibkr_symbol;
                     const w = pos.weightNavPct;
                     const hasWeight = w !== null && Number.isFinite(w);
@@ -655,6 +756,12 @@ export function IbkrAccountView({
                     const weightTitle = hasWeight
                       ? `${w.toFixed(2)}% of ${formatMoneyInCurrency(navBase, baseCur, { decimals: 2 })} NAV`
                       : "Weight unavailable (NAV ≤ 0)";
+                    const badgeTitle =
+                      pos.liveSkippedReason === "currency_mismatch"
+                        ? `Live quote currency (${pos.liveQuoteCurrency ?? "unknown"}) differs from IBKR holding currency (${pos.currency}) — showing official IBKR EOD price.`
+                        : pos.usingLive
+                          ? "Live intraday quote"
+                          : "Official IBKR EOD price";
                     return (
                       <tr
                         key={`${pos.account_id}-${pos.conid || pos.ibkr_symbol}-${idx}`}
@@ -669,6 +776,7 @@ export function IbkrAccountView({
                               {pos.currency}
                             </span>
                             <span
+                              title={badgeTitle}
                               className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold ${
                                 pos.usingLive
                                   ? "bg-blue-500/10 text-blue-700 dark:text-blue-300"
@@ -691,8 +799,17 @@ export function IbkrAccountView({
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                           {formatPrice(pos.quantity, Number.isInteger(pos.quantity) ? 0 : 4)}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                          {formatMoneyInCurrency(pos.avg_cost, pos.currency, { decimals: 2 })}
+                        <td
+                          className={`py-2.5 px-3 text-right font-mono tabular-nums ${
+                            hasCost
+                              ? "text-slate-600 dark:text-slate-300"
+                              : "text-slate-400 dark:text-slate-500"
+                          }`}
+                          title={hasCost ? undefined : "Cost basis not included in IBKR Flex XML"}
+                        >
+                          {hasCost
+                            ? formatMoneyInCurrency(pos.avg_cost, pos.currency, { decimals: 2 })
+                            : "—"}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-100">
                           {formatMoneyInCurrency(pos.markPrice, pos.currency, { decimals: 2 })}
@@ -736,21 +853,31 @@ export function IbkrAccountView({
                         </td>
                         <td
                           className={`py-2.5 px-3 text-right font-mono tabular-nums ${
-                            positive
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-rose-600 dark:text-rose-400"
+                            !hasCost
+                              ? "text-slate-400 dark:text-slate-500"
+                              : positive
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
                           }`}
+                          title={hasCost ? undefined : "Unavailable without cost basis in Flex XML"}
                         >
-                          <div>
-                            {formatMoneyInCurrency(pos.displayUnrealizedBase, baseCur, {
-                              signed: true,
-                              decimals: 2,
-                            })}
-                          </div>
-                          <div className="text-[11px]">
-                            {positive ? "+" : ""}
-                            {pos.displayUnrealizedPct.toFixed(2)}%
-                          </div>
+                          {hasCost ? (
+                            <>
+                              <div>
+                                {formatMoneyInCurrency(pos.displayUnrealizedBase!, baseCur, {
+                                  signed: true,
+                                  decimals: 2,
+                                })}
+                              </div>
+                              <div className="text-[11px]">
+                                {pos.displayUnrealizedPct !== null
+                                  ? formatSignedPercent(pos.displayUnrealizedPct)
+                                  : "—"}
+                              </div>
+                            </>
+                          ) : (
+                            <div>—</div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-right">
                           {pos.mapped && pos.portal_symbol ? (

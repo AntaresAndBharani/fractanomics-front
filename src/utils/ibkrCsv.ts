@@ -59,6 +59,7 @@ export function buildIbkrTabCsv(
       "Unrealized %",
     ]);
     for (const p of data.positions) {
+      const hasCost = p.costBasisAvailable && p.displayUnrealizedBase !== null;
       rows.push([
         accountLabel,
         p.portal_symbol ?? p.ibkr_symbol,
@@ -66,15 +67,17 @@ export function buildIbkrTabCsv(
         p.asset_category,
         p.currency,
         p.quantity,
-        p.avg_cost.toFixed(4),
+        hasCost ? p.avg_cost.toFixed(4) : "",
         p.markPrice.toFixed(4),
         p.usingLive ? "LIVE" : "EOD",
         p.displayValueBase.toFixed(2),
         p.weightNavPct !== null && Number.isFinite(p.weightNavPct)
           ? p.weightNavPct.toFixed(2)
           : "",
-        p.displayUnrealizedBase.toFixed(2),
-        p.displayUnrealizedPct.toFixed(2),
+        hasCost ? p.displayUnrealizedBase!.toFixed(2) : "",
+        hasCost && p.displayUnrealizedPct !== null
+          ? p.displayUnrealizedPct.toFixed(2)
+          : "",
       ]);
     }
   } else if (tab === "trades") {

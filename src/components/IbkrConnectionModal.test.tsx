@@ -101,4 +101,23 @@ describe("IbkrConnectionModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /Confirm Disconnect/i }));
     await waitFor(() => expect(onDisconnect).toHaveBeenCalledWith(false));
   });
+
+  it("lists Account Information and Open Positions cost-basis fields in setup instructions", () => {
+    render(
+      <IbkrConnectionModal
+        open={true}
+        status={BASE_STATUS}
+        syncing={false}
+        onClose={vi.fn()}
+        onSaveConnection={vi.fn(async () => ({ ok: true }))}
+        onDisconnect={vi.fn(async () => ({ ok: true }))}
+        onUploadXml={vi.fn(async () => ({ ok: true }))}
+      />
+    );
+
+    expect(screen.getByText(/Account Information/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cost Basis Price/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cost Basis Money/i)).toBeInTheDocument();
+    expect(screen.getByText(/FIFO Unrealized PNL/i)).toBeInTheDocument();
+  });
 });
