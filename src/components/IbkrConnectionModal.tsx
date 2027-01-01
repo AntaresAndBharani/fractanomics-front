@@ -14,6 +14,7 @@ import {
   type IbkrConnectionStatus,
   type IbkrConnectionUpsertPayload,
 } from "../types/ibkr";
+import { describeIbkrError } from "../utils/ibkrErrors";
 import { acquireBodyScrollLock } from "../utils/scrollLock";
 
 interface IbkrConnectionModalProps {
@@ -44,6 +45,7 @@ export function IbkrConnectionModal({
   const [queryId, setQueryId] = useState(status.query_id ?? "");
   const [tokenExpiry, setTokenExpiry] = useState(status.token_expires_at ?? "");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [localErrorCode, setLocalErrorCode] = useState<string | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [deleteSnapOnDisconnect, setDeleteSnapOnDisconnect] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -56,6 +58,7 @@ export function IbkrConnectionModal({
     setQueryId(status.query_id ?? "");
     setTokenExpiry(status.token_expires_at ?? "");
     setLocalError(null);
+    setLocalErrorCode(null);
     setConfirmDisconnect(false);
     setDeleteSnapOnDisconnect(false);
     return acquireBodyScrollLock();
@@ -79,6 +82,7 @@ export function IbkrConnectionModal({
   const handleFlexSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setLocalError(null);
+    setLocalErrorCode(null);
     const cleanedQuery = queryId.trim();
     if (!/^\d+$/.test(cleanedQuery)) {
       setLocalError("IBKR Activity Flex Query ID must contain digits only.");
@@ -99,12 +103,14 @@ export function IbkrConnectionModal({
       onClose();
     } else {
       setLocalError(res.error ?? "Could not connect to IBKR Flex Web Service.");
+      setLocalErrorCode(res.code ?? null);
     }
   };
 
   const handleFileSelected = async (file: File | null | undefined) => {
     if (!file) return;
     setLocalError(null);
+    setLocalErrorCode(null);
     if (file.size > IBKR_MAX_UPLOAD_BYTES) {
       setLocalError("Flex XML file exceeds the 10 MiB limit.");
       return;
@@ -114,11 +120,13 @@ export function IbkrConnectionModal({
       onClose();
     } else {
       setLocalError(res.error ?? "Could not import Flex XML file.");
+      setLocalErrorCode(res.code ?? null);
     }
   };
 
   const handleDisconnect = async () => {
     setLocalError(null);
+    setLocalErrorCode(null);
     const res = await onDisconnect(deleteSnapOnDisconnect);
     if (res.ok) {
       onClose();
@@ -126,6 +134,11 @@ export function IbkrConnectionModal({
       setLocalError(res.error ?? "Failed to disconnect IBKR account.");
     }
   };
+
+  const errorMeta = localError && localErrorCode
+    ? describeIbkrError(localErrorCode, localError)
+    : null;
+  const isWarningError = errorMeta?.tone === "warning";
 
   return createPortal(
     <div
@@ -169,6 +182,7 @@ export function IbkrConnectionModal({
             onClick={() => {
               setTab("flex");
               setLocalError(null);
+              setLocalErrorCode(null);
             }}
             className={`pb-2.5 border-b-2 font-medium transition-colors flex items-center gap-1.5 ${
               tab === "flex"
@@ -184,6 +198,7 @@ export function IbkrConnectionModal({
             onClick={() => {
               setTab("xml");
               setLocalError(null);
+              setLocalErrorCode(null);
             }}
             className={`pb-2.5 border-b-2 font-medium transition-colors flex items-center gap-1.5 ${
               tab === "xml"
@@ -201,10 +216,31 @@ export function IbkrConnectionModal({
           {localError && (
             <div
               role="alert"
-              className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 flex items-start gap-2 text-rose-700 dark:text-rose-300"
+              className={`rounded-lg border p-3 flex items-start gap-2 ${
+                isWarningError
+                  ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                  : "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+              }`}
             >
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{localError}</span>
+              <div className="space-y-1 min-w-0">
+                {errorMeta ? (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">{errorMeta.title}</span>
+                      {localErrorCode && (
+                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-current/25">
+                          {localErrorCode}
+                        </span>
+                      )}
+                    </div>
+                    <p>{errorMeta.description}</p>
+                    {errorMeta.hint && <p className="opacity-90">{errorMeta.hint}</p>}
+                  </>
+                ) : (
+                  <span>{localError}</span>
+                )}
+              </div>
             </div>
           )}
 
@@ -239,7 +275,8 @@ export function IbkrConnectionModal({
                   </li>
                   <li>
                     Enable <strong>Flex Web Service Configuration</strong>, generate a
-                    read-only token (valid up to 1 year), and copy the{" "}
+                    read-only token (valid up to 1 year), leave{" "}
+                    <strong>Valid For IP Address</strong> blank, and copy the{" "}
                     <strong>Current Token</strong>.
                   </li>
                   <li>

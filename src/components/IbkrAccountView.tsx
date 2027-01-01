@@ -11,6 +11,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Upload,
+  X,
 } from "lucide-react";
 import type { UseIbkrAccountResult } from "../hooks/useIbkrAccount";
 import {
@@ -24,6 +25,7 @@ import {
   formatSignedPercent,
 } from "../utils/format";
 import { downloadIbkrTabCsv, type IbkrTabKey } from "../utils/ibkrCsv";
+import { describeIbkrError } from "../utils/ibkrErrors";
 import { IbkrConnectionModal } from "./IbkrConnectionModal";
 import { IbkrNavChart } from "./IbkrNavChart";
 
@@ -62,11 +64,96 @@ export function IbkrAccountView({
     selectedAccountId,
     setSelectedAccountId,
     activeValuation,
+    syncNow,
+    clearError,
   } = ibkr;
 
   const openModal = (targetTab: "flex" | "xml") => {
     setModalTab(targetTab);
     setModalOpen(true);
+  };
+
+  const renderSyncErrorBanner = (hasSnapshot: boolean) => {
+    if (!error) return null;
+    const meta = describeIbkrError(errorCode, error);
+    const isWarning = meta.tone === "warning";
+    const containerClasses = isWarning
+      ? "rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 flex flex-wrap items-start justify-between gap-3 text-xs text-amber-900 dark:text-amber-200"
+      : "rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 flex flex-wrap items-start justify-between gap-3 text-xs text-rose-700 dark:text-rose-300";
+    const badgeClasses = isWarning
+      ? "px-1.5 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 font-mono text-[10px]"
+      : "px-1.5 py-0.5 rounded border border-rose-500/30 bg-rose-500/10 font-mono text-[10px]";
+    const primaryBtnClasses = isWarning
+      ? "px-3 py-1.5 rounded-lg bg-amber-600 text-white font-medium hover:bg-amber-500 disabled:opacity-60 inline-flex items-center gap-1.5"
+      : "px-3 py-1.5 rounded-lg bg-rose-600 text-white font-medium hover:bg-rose-500";
+    const secondaryBtnClasses = isWarning
+      ? "px-3 py-1.5 rounded-lg border border-amber-500/40 font-medium hover:bg-amber-500/10"
+      : "px-3 py-1.5 rounded-lg border border-rose-500/40 font-medium hover:bg-rose-500/10";
+    const dismissBtnClasses = isWarning
+      ? "p-1.5 rounded-lg hover:bg-amber-500/15"
+      : "p-1.5 rounded-lg hover:bg-rose-500/15";
+
+    return (
+      <div role="alert" className={containerClasses}>
+        <div className="flex items-start gap-2 min-w-0 flex-1">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">{meta.title}</span>
+              {errorCode && <span className={badgeClasses}>{errorCode}</span>}
+            </div>
+            <p>
+              {meta.description}
+              {hasSnapshot && snapshot ? (
+                <>
+                  {" "}
+                  Showing last successful snapshot from{" "}
+                  <span className="font-mono">{formatSyncTimestamp(snapshot.synced_at)}</span>.
+                </>
+              ) : null}
+            </p>
+            {meta.hint && <p className="opacity-90">{meta.hint}</p>}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {meta.primaryAction === "retry" && status.connected ? (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={() => void syncNow()}
+              className={primaryBtnClasses}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+              <span>{syncing ? "Syncing…" : "Retry Sync"}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openModal("flex")}
+              className={primaryBtnClasses}
+            >
+              {meta.primaryAction === "token" ? "Update Flex Token" : "Connect Flex API"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => openModal("xml")}
+            className={secondaryBtnClasses}
+          >
+            Upload XML Fallback
+          </button>
+          <button
+            type="button"
+            onClick={clearError}
+            aria-label="Dismiss error"
+            title="Dismiss"
+            className={dismissBtnClasses}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    );
   };
 
   const tradeSymbols = useMemo(() => {
@@ -140,29 +227,7 @@ export function IbkrAccountView({
         data-testid="ibkr-account-view"
         className="space-y-4"
       >
-        {error && (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-700 dark:text-rose-300"
-          >
-            <div className="flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div>
-                <div className="font-semibold">
-                  {errorCode ? `IBKR error (${errorCode})` : "IBKR sync error"}
-                </div>
-                <p>{error}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => openModal("flex")}
-              className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-medium hover:bg-rose-500"
-            >
-              Update Connection
-            </button>
-          </div>
-        )}
+        {renderSyncErrorBanner(false)}
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-5 sm:p-8 space-y-6">
           <div className="max-w-2xl space-y-2.5">
@@ -340,41 +405,7 @@ export function IbkrAccountView({
       )}
 
       {/* Sync error banner (preserving last snapshot below) */}
-      {error && (
-        <div
-          role="alert"
-          className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-700 dark:text-rose-300"
-        >
-          <div className="flex items-start gap-2 min-w-0">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <div className="font-semibold">
-                {errorCode ? `Sync failed (${errorCode})` : "Sync failed"}
-              </div>
-              <p>
-                {error} Showing last successful snapshot from{" "}
-                <span className="font-mono">{formatSyncTimestamp(snapshot.synced_at)}</span>.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => openModal("flex")}
-              className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-medium hover:bg-rose-500"
-            >
-              Update Flex Token
-            </button>
-            <button
-              type="button"
-              onClick={() => openModal("xml")}
-              className="px-3 py-1.5 rounded-lg border border-rose-500/40 font-medium hover:bg-rose-500/10"
-            >
-              Upload XML Fallback
-            </button>
-          </div>
-        </div>
-      )}
+      {renderSyncErrorBanner(true)}
 
       {/* Missing cost basis guidance banner */}
       {missingCostBasisCount > 0 && (
