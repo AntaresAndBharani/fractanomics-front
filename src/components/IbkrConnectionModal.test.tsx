@@ -116,8 +116,42 @@ describe("IbkrConnectionModal", () => {
     );
 
     expect(screen.getByText(/Account Information/i)).toBeInTheDocument();
+    expect(screen.getByText(/Valid For IP Address/i)).toBeInTheDocument();
     expect(screen.getByText(/Cost Basis Price/i)).toBeInTheDocument();
     expect(screen.getByText(/Cost Basis Money/i)).toBeInTheDocument();
     expect(screen.getByText(/FIFO Unrealized PNL/i)).toBeInTheDocument();
+  });
+
+  it("renders tailored HTTP 403 guidance when test sync fails with IBKR_UPSTREAM_UNAVAILABLE", async () => {
+    const onSave = vi.fn(async () => ({
+      ok: false,
+      code: "IBKR_UPSTREAM_UNAVAILABLE",
+      error: "IBKR Flex Web Service returned HTTP 403.",
+    }));
+    render(
+      <IbkrConnectionModal
+        open={true}
+        status={BASE_STATUS}
+        syncing={false}
+        onClose={vi.fn()}
+        onSaveConnection={onSave}
+        onDisconnect={vi.fn(async () => ({ ok: true }))}
+        onUploadXml={vi.fn(async () => ({ ok: true }))}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Paste IBKR Flex Token"), {
+      target: { value: "VALID-TOKEN-9999" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("e.g. 1048291"), {
+      target: { value: "1048291" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Test & Connect/i }));
+
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/HTTP 403/i);
+    expect(alert).toHaveTextContent(/likely still valid/i);
+    expect(alert).toHaveTextContent(/IBKR_UPSTREAM_UNAVAILABLE/i);
   });
 });

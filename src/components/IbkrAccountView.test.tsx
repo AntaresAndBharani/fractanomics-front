@@ -479,7 +479,129 @@ describe("IbkrAccountView", () => {
         onInspectSymbol={vi.fn()}
       />
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(/IBKR_TOKEN_INVALID/i);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/IBKR_TOKEN_INVALID/i);
+    expect(screen.getByRole("button", { name: /Update Flex Token/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Retry Sync/i })).not.toBeInTheDocument();
     expect(screen.getByText("NVDA")).toBeInTheDocument();
+  });
+
+  it("renders amber Retry Sync and Dismiss controls for HTTP 403 upstream error", () => {
+    const syncNow = vi.fn(async () => ({ ok: true }));
+    const clearError = vi.fn();
+    const acct = SAMPLE_SNAPSHOT.accounts[0];
+    const ibkr = makeBaseIbkr({
+      snapshot: SAMPLE_SNAPSHOT,
+      status: {
+        ...makeBaseIbkr().status,
+        connected: true,
+        has_snapshot: true,
+      },
+      error: "IBKR Flex Web Service returned HTTP 403.",
+      errorCode: "IBKR_UPSTREAM_UNAVAILABLE",
+      syncNow,
+      clearError,
+      activeValuation: {
+        account: acct,
+        positions: acct.positions.map((p) => ({
+          ...p,
+          markPrice: p.eod_price,
+          usingLive: false,
+          liveSkippedReason: null,
+          liveQuoteCurrency: null,
+          costBasisAvailable: true,
+          displayValueBase: p.position_value_base,
+          displayUnrealizedBase: p.unrealized_pnl_base,
+          displayUnrealizedPct: p.unrealized_pnl_pct,
+          intradayDeltaBase: 0,
+          weightNavPct: (p.position_value_base / 10000) * 100,
+        })),
+        navBase: 10000,
+        investedBase: 6000,
+        cashBase: 4000,
+        unrealizedBase: 1000,
+        unrealizedPct: 20,
+        costBasisCoveredCount: 2,
+        missingCostBasisCount: 0,
+        realizedBase: 500,
+        intradayDeltaBase: 0,
+        liveMappedCount: 0,
+      },
+    });
+    render(
+      <IbkrAccountView
+        theme="dark"
+        ibkr={ibkr}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/HTTP 403/i);
+    expect(alert).toHaveTextContent(/likely still valid/i);
+    expect(alert).toHaveTextContent(/Valid For IP Address/i);
+    expect(screen.queryByRole("button", { name: /Update Flex Token/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry Sync/i }));
+    expect(syncNow).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /Dismiss error/i }));
+    expect(clearError).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("NVDA")).toBeInTheDocument();
+  });
+
+  it("renders error-aware Retry Sync banner in empty state when connected and HTTP 403 occurs", () => {
+    const syncNow = vi.fn(async () => ({ ok: true }));
+    const ibkr = makeBaseIbkr({
+      snapshot: null,
+      status: {
+        ...makeBaseIbkr().status,
+        connected: true,
+      },
+      error: "IBKR Flex Web Service returned HTTP 403.",
+      errorCode: "IBKR_UPSTREAM_UNAVAILABLE",
+      syncNow,
+    });
+    render(
+      <IbkrAccountView
+        theme="dark"
+        ibkr={ibkr}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/HTTP 403/i);
+    expect(alert).not.toHaveTextContent(/Showing last successful snapshot/i);
+    fireEvent.click(screen.getByRole("button", { name: /Retry Sync/i }));
+    expect(syncNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Connect Flex API instead of Retry Sync when disconnected after initial HTTP 403", () => {
+    const syncNow = vi.fn(async () => ({ ok: true }));
+    const ibkr = makeBaseIbkr({
+      snapshot: null,
+      status: {
+        ...makeBaseIbkr().status,
+        connected: false,
+      },
+      error: "IBKR Flex Web Service returned HTTP 403.",
+      errorCode: "IBKR_UPSTREAM_UNAVAILABLE",
+      syncNow,
+    });
+    render(
+      <IbkrAccountView
+        theme="dark"
+        ibkr={ibkr}
+        onInspectSymbol={vi.fn()}
+      />
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/HTTP 403/i);
+    expect(screen.queryByRole("button", { name: /Retry Sync/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Connect Flex API/i }));
+    expect(screen.getByTestId("ibkr-connection-modal")).toBeInTheDocument();
+    expect(syncNow).not.toHaveBeenCalled();
   });
 });
